@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import briefs, codex_fallback, herdr_verify, oversee_herdr
+from agent_ops import briefs, codex_fallback, herdr_verify, oversee_herdr, oversee_host
 from agent_ops.codex_fallback import check_pane as real_check_pane
 from agent_ops.codex_hook_gate import HookCheck
 from agent_ops.commands import CommandResult
@@ -247,7 +247,7 @@ def test_leader_rotation_with_untrusted_hooks_reports_claude(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, division: str
 ) -> None:
 
-    monkeypatch.setattr(oversee_herdr, "pick_oversee", lambda *_a, **_k: ("codex", ()))
+    monkeypatch.setattr(oversee_host, "pick_oversee", lambda *_a, **_k: ("codex", ()))
     _real_check_pane(monkeypatch, UNTRUSTED)
     spec = _rotation_spec("wH2", tmp_path, "codex")
     herdr = Herdr(tmp_path)
@@ -262,7 +262,7 @@ def test_leader_rotation_replaces_a_stuck_codex_pane_with_the_picked_host(
 ) -> None:
 
     calls = _quota_pick(monkeypatch, tmp_path, "grok")
-    monkeypatch.setattr(oversee_herdr, "pick_oversee", lambda *_a, **_k: ("codex", ()))
+    monkeypatch.setattr(oversee_host, "pick_oversee", lambda *_a, **_k: ("codex", ()))
     _real_check_pane(monkeypatch, HookCheck())
     spec = _rotation_spec("w1", tmp_path, "codex")
     herdr = Herdr(tmp_path, stuck=True)
@@ -283,7 +283,7 @@ def test_failed_rotation_closes_the_replacement_pane_too(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, division: str
 ) -> None:
 
-    monkeypatch.setattr(oversee_herdr, "pick_oversee", lambda *_a, **_k: ("codex", ()))
+    monkeypatch.setattr(oversee_host, "pick_oversee", lambda *_a, **_k: ("codex", ()))
     _real_check_pane(monkeypatch, HookCheck())
     spec = _rotation_spec("w1", tmp_path)
 

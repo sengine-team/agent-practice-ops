@@ -1046,7 +1046,9 @@ consumers = ["agent_ops.leader_lifecycle", "agent_ops.oversee", "agent_ops.promp
 [[module]]
 name = "agent_ops.leader_lifecycle"
 paths = [
+    "plugin/scripts/agent_ops/leader_resume.py",
     "plugin/scripts/agent_ops/oversee_herdr.py",
+    "plugin/scripts/agent_ops/oversee_host.py",
     "plugin/scripts/agent_ops/oversee_target.py",
     "plugin/scripts/agent_ops/oversee_workspace.py",
     "plugin/scripts/agent_ops/rotate.py",

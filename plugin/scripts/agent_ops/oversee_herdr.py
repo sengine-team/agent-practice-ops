@@ -12,23 +12,18 @@ from agent_ops import (
     herdr_launch,
     herdr_trust,
     herdr_verify,
-    oversee_sessions,
     prompt_snapshot,
     prompts,
     rotate,
     rotate_herdr,
 )
+from agent_ops.oversee_host import rotation_host
+from agent_ops.oversee_host import standing_host as standing_host
 from agent_ops.oversee_target import (
     OverseeError,
     OverseeTarget,
     general_target,
     herdr,
-)
-from agent_ops.oversee_workspace import (
-    apply_model as apply_model,
-)
-from agent_ops.oversee_workspace import (
-    clean_model as clean_model,
 )
 from agent_ops.oversee_workspace import (
     create_or_reopen as create_or_reopen,
@@ -40,11 +35,6 @@ from agent_ops.oversee_workspace import (
     find_workspace as find_workspace,
 )
 from agent_ops.plugin_scope_launch import CatalogError, ScopeLaunch, scoped_herdr
-from agent_ops.quota_select import (
-    OverrideError,
-    active_override,
-    pick_oversee,
-)
 
 if TYPE_CHECKING:
     from agent_ops.commands import Runner
@@ -60,6 +50,7 @@ class LaunchTarget:
     extra_args: tuple[str, ...] = ()
     reopen: herdr_verify.Reopen | None = None  # where a stuck Codex leader moves
     allow_host_fallback: bool = True
+    resumed: bool = False  # an existing conversation: no fresh brief or handoff
 
 
 def launch_agent(spec: LaunchTarget, runner: Runner) -> herdr_verify.VerifiedLaunch:
@@ -114,6 +105,11 @@ def _finish_launch(
         _ = runner(
             [tk, "report-metadata", "--source", "agent-ops", "--token", token, tid]
         )
+    if spec.resumed:
+        rotate.record_session_start(
+            target.session_label or target.workspace_label, pane_id, now=time.time()
+        )
+        return
     div = dict(target.env).get("AGENT_OPS_DIVISION", "")
     full = prompt_snapshot.render_oversee_prompt(
         target.agent_name, target.brief, division_name=div, runner=runner
@@ -143,7 +139,7 @@ def relaunch_in_workspace(
 ) -> tuple[str, str]:
     """Start a replacement on the engine rotation picks, or close it, raise, and keep the old one."""
     target = spec.target if isinstance(spec.target, OverseeTarget) else general_target()
-    kind, extra, fallback = _rotation_host(spec, target)
+    kind, extra, fallback = rotation_host(spec, target)
     new_ws, pane_id, _ = create_or_reopen(
         spec.ws_id, spec.cwd, runner, target, close_existing=False
     )
@@ -166,6 +162,7 @@ def relaunch_in_workspace(
             extra,
             reopen,
             allow_host_fallback=fallback,
+            resumed=bool(spec.resume_conversation),
         )
         launched = _start_leader(launch, target, runner)
         if not launched.ready:
@@ -194,39 +191,6 @@ def _screen_tail(runner: Runner, name: str) -> str:
     read = herdr_trust.read_startup_pane(runner, name)
     text = " ".join(read.stdout.split()) if read.returncode == 0 else ""
     return f"; screen: ...{text[-400:]}" if text else ""
-
-
-def _rotation_host(
-    spec: rotate_herdr.RelaunchSpec, target: OverseeTarget
-) -> tuple[str, tuple[str, ...], bool]:
-    try:
-        kind, extra, fallback = standing_host(
-            target,
-            spec.explicit_kind or spec.configured_kind or "",
-            spec.explicit_model,
-            explicit=bool(spec.explicit_kind),
-        )
-        return kind, extra, fallback and not spec.explicit_kind
-    except OverrideError as exc:
-        raise OverseeError(str(exc)) from exc
-
-
-def standing_host(
-    target: OverseeTarget, kind: str, model: str, *, explicit: bool = False
-) -> tuple[str, tuple[str, ...], bool]:
-    """Choose a permitted host for a fresh or rotating standing desk."""
-    role = "oversee" if target.pin_top else "route"
-    model = clean_model(model)
-    if (explicit and kind == "grok") or model.startswith("grok-"):
-        raise OverseeError("The standing desk pool excludes Grok.")
-    pinned = None if explicit else active_override(role)
-    if pinned and pinned[0] != "grok":
-        return pinned[0], apply_model(*pinned, model, role), False
-    slot = oversee_sessions.session_starts(
-        target.session_label or target.workspace_label
-    )
-    chosen, extra = pick_oversee(role, kind, slot=slot, fixed_model=bool(model))
-    return chosen, apply_model(chosen, extra, model, role), not model
 
 
 @dataclass
