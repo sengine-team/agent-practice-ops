@@ -51,6 +51,7 @@ The owner answered five of the eight design questions on 2026-12-13 in `practice
 | Q4: who approves dependency, guarantee, permission or check changes? | The division lead, after review by the division's staff or expert reviewer. | `dependency-or-check-change` moves from staff to lead. It requires a recorded expert review. |
 | Q7: add `[[sprawl_delegations]]` for agent-practice? | Yes, matching decision 20261210 routine-sprawl-division-remit. | Add an agent-practice entry to `[[sprawl_delegations]]` so the December 10 remit works in code. |
 | Q3: do PRs or issues on the owner's own repos count as external communication? | PRs and issues get agent triage. A real bug may be worked by an agent. Enhancements need clear gates, set by size and scope. | Six issue and PR rows, below. `external-communication` stays owner-tier, narrowed so triage labels and status replies are carved out. |
+| Later owner record, brief b-20261213-2159-2de0: may agents push to the knowledge repo? | "agent should be able to push too. why not. just need authority to go to sys + oversee and escalate only when experts say they must" | New lead row `knowledge-repo-code-push`. Its conditions follow the approved decision "Agents may push code to the common repo" in `agents/AGENTS.md`. |
 
 The owner added a guard at about 12:32 EST, brief b-20261213-1719-0472: "we have to be careful because prompt injection of external sources". The section on issue and PR rows applies it.
 
@@ -128,9 +129,11 @@ These delegations become grant rows:
 | `acknowledge-landed-work` | Landed, checked and revertible | owner-preferences.md |
 | `sprawl-within-remit` | An agent-practice `[[sprawl_delegations]]` grant | Decision 20261210; Q7 answer |
 | `expired-monitor-cleanup` | Attestation that the monitor expired | Decision 20261211 |
+| `archive-superseded-branch` | Lead decision brief and independent expert info brief; the expert cites the exact superseding or re-landing master commit per branch and verifies nothing still needed; a `refs/archive/` ref verified at the exact branch tip before removal; active or unverified branches kept | Owner ruling 2026-12-18, handoff h-20261219-0329-dd4d; AGENTS.md |
 | `outage-report` | None beyond the decision | Decision 20261211 outage reporting |
 | `push-ff-no-ci` | Fast-forward, no CI trigger, no release, no deploy | Leader prompt paragraph 1 |
 | `push-starts-ci` | Passing local Windows VM run; passing Mac simulator run; a stated reason public CI is needed | Q1 answer |
+| `knowledge-repo-code-push` | Fast-forward, rebased onto `origin/master`; no path under `agents/` or a `knowledge/` subfolder; top-level `knowledge/` files added or changed, never deleted or renamed; on a server refusal before basement runs the hook, tell the owner | Decision "Agents may push code to the common repo", `agents/AGENTS.md`; brief b-20261213-2159-2de0 |
 | `dependency-or-check-change` | A recorded review by the division's staff or expert reviewer | oversee decision queue; Q4 answer |
 | `folder-trust` | None yet | oversee skill, dispatching section |
 | `host-config-edit` | Placement is clear under the sort rule | AGENTS.md, "Sort each change" |
@@ -151,7 +154,7 @@ The owner's answers moved both former staff rows to the lead. Staff keeps the ti
 | `plan-change-outside-run-policy` | Conflicts with the lead remit; see Q6 | agent-ops skill, units |
 | `release-tag` | The owner names the repo, tag and commit | oversee skill, release bullet |
 | `spend` | Any new paid charge: paid API beyond subscriptions, paid CI minutes, purchases, bulk billable-mount operations. Normal subscription use is not spend. | Q2 answer |
-| `destructive-delete` | Except the rows that carve it out, such as `expired-monitor-cleanup` | Leader prompt paragraph 1 |
+| `destructive-delete` | Except the rows that carve it out, such as `expired-monitor-cleanup` and `archive-superseded-branch` | Leader prompt paragraph 1 |
 | `external-communication` | Narrowed by the Q3 answer: issue and PR triage labels and status replies are carved out by `issue-triage` and `public-reply` | Leader prompt paragraph 1; Q3 answer |
 | `enhancement-new-scope` | An issue or PR that adds scope, a public API or a new dependency | Q3 answer |
 | `personal-identifier-external` | Any personal identifier sent to an external API | AGENTS.md; owner preferences |

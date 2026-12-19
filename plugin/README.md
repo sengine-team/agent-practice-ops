@@ -425,9 +425,9 @@ Launch a new worker to pick up a changed delegation or approval.
 The owner remains the approval authority in independent sessions. Creative
 direction, non-preapproved live installs, external/production releases (normal
 fast-forward git pushes stay lead tier), spending, destructive actions (except
-carved-out lead dispositions such as `expired-monitor-cleanup` and
-`host-clean-dead-tmp`), and external communications each require separate owner
-approval.
+carved-out lead dispositions such as `expired-monitor-cleanup`,
+`host-clean-dead-tmp` and `archive-superseded-branch`), and external
+communications each require separate owner approval.
 
 ## State layout
 

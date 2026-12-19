@@ -139,6 +139,7 @@ def evidence_refusal(grant: Grant, source: str) -> str:
 _LOCAL_CLASSES = {
     "expired-monitor": "expired-monitor-cleanup",
     "dead-tmp-clean": "host-clean-dead-tmp",
+    "superseded-branch": "archive-superseded-branch",
 }
 
 
