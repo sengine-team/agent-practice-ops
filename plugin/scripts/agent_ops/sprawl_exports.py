@@ -2,26 +2,23 @@
 
 from __future__ import annotations
 
-import itertools
 import json
 from typing import TYPE_CHECKING
 
 from agent_ops import sprawl_repo
-from agent_ops.jsontypes import is_list
 from agent_ops.sprawl_delegations import (
     added_edges_bounded,
     baseline_edges,
     max_accepted,
 )
-from agent_ops.sprawl_scopes import ACCEPTED_CAP, CAPABILITIES, budget_keys, opt_int
+from agent_ops.sprawl_scopes import ACCEPTED_CAP, CAPABILITIES, budget_keys
+from agent_ops.sprawl_splits import carve_keys, split_tree_clean
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Sequence
     from pathlib import Path
 
     from agent_ops.sprawl_repo import Charters
-
-_MIN_SPLIT_MODS = 2
 
 
 def _widens_only(
@@ -45,6 +42,8 @@ def edge_lines(
     residuals: set[str] = set()
     for target in targets:
         source, _, dest = target.partition("->")
+        if not {source, dest} <= charts[1].keys():
+            continue
         fields.setdefault((source, "may_import"), set()).add(dest)
         fields.setdefault((dest, "consumers"), set()).add(source)
         # A split can widen a public-import exemption without changing either allowlist.
@@ -63,83 +62,27 @@ def edge_lines(
     return tuple(f"limit-weakening:{key}={division}" for key in keys)
 
 
-def _charter_contained(
-    parent_tbl: Mapping[str, object],
-    child_tbl: Mapping[str, object],
-    siblings: set[str],
-) -> bool:
-    for field, extra in (
-        ("capabilities", set[str]()),
-        ("external", set[str]()),
-        ("public", set[str]()),
-        ("may_import", siblings),
-        ("consumers", siblings),
-    ):
-        parent_vals, child_vals = (
-            sprawl_repo.str_set(parent_tbl, field),
-            sprawl_repo.str_set(child_tbl, field),
-        )
-        if parent_vals is None:
-            if all((field == "external", bool(child_vals))):
-                return False
-            continue
-        if child_vals is None or not child_vals <= (parent_vals | extra):
-            return False
-    child_exc, parent_exc = child_tbl.get("exceptions"), parent_tbl.get("exceptions")
-    if not child_exc:
-        return True
-    return (
-        is_list(child_exc)
-        and is_list(parent_exc)
-        and all(item in parent_exc for item in child_exc)
-    )
-
-
-def _split_tree_clean(
-    roots: tuple[Path, Path],
-    names: tuple[str, str],
-    charts: tuple[Charters, Charters],
-) -> bool:
-    parent_tbl, child_tbl = charts[0][names[0]], charts[1][names[1]]
-    parent_files = sprawl_repo.existing_files(roots[0], parent_tbl)
-    tree_by_mod = {
-        m: sprawl_repo.existing_files(roots[1], t) for m, t in charts[1].items()
-    }
-    new_mods = {
-        m
-        for m, files in tree_by_mod.items()
-        if all((m not in charts[0], bool(files & parent_files)))
-    }
-    split_mods = new_mods | ({names[0]} & charts[1].keys())
-    covered = set(itertools.chain.from_iterable(tree_by_mod[m] for m in split_mods))
-    budgets = filter(
-        None, (opt_int(charts[1][m].get("budget_lines")) for m in split_mods)
-    )
-    return all(
-        (
-            len(split_mods) >= _MIN_SPLIT_MODS,
-            names[1] in split_mods,
-            bool(tree_by_mod.get(names[1])),
-            covered == parent_files,
-            sprawl_repo.globs_contained(parent_tbl, child_tbl),
-            _charter_contained(parent_tbl, child_tbl, split_mods),
-            sum(budgets) <= sprawl_repo.module_size(roots[0], parent_tbl),
-            sprawl_repo.files_unchanged(roots[0], roots[1], parent_files),
-        )
-    )
-
-
 def _new_module_keys(
-    target: str, roots: tuple[Path, Path], charts: tuple[Charters, Charters]
+    target: str,
+    roots: tuple[Path, Path],
+    charts: tuple[Charters, Charters],
+    edges: frozenset[str] = frozenset(),
 ) -> list[str]:
     main, tree = charts
     if "->" not in target:
         ok = all((target not in main, sprawl_repo.external_clean(main, tree, target)))
-        return [f"module.{target}.budget_lines"] if ok else []
+        return (
+            [
+                f"module.{target}.budget_lines",
+                *carve_keys(target, roots, charts, edges),
+            ]
+            if ok
+            else []
+        )
     parent, _, child = target.partition("->")
     if any((parent not in main, child in main)):
         return []
-    ok = child not in tree or _split_tree_clean(roots, (parent, child), charts)
+    ok = child not in tree or split_tree_clean(roots, (parent, child), charts)
     return [f"module.{child}.budget_lines", f"module.{parent}.split"] if ok else []
 
 
@@ -191,8 +134,10 @@ _KEY_BUILDERS = {
 }
 
 
-def sprawl_lines(grant: str, repo: Path, checkout: Path) -> tuple[str, ...]:
-    """The Sprawl lines a verified grant still needs to export."""
+def sprawl_lines(
+    grant: str, repo: Path, checkout: Path, edges: frozenset[str] = frozenset()
+) -> tuple[str, ...]:
+    """The Sprawl lines a verified grant still needs; ``edges`` are its division's edge grants."""
     scope, _, division = grant.rpartition("=")
     kind, _, target = scope.partition(":")
     if kind == "edge":
@@ -201,5 +146,25 @@ def sprawl_lines(grant: str, repo: Path, checkout: Path) -> tuple[str, ...]:
     if builder is None:
         return (grant,)
     charts = sprawl_repo.charters(repo), sprawl_repo.charters(checkout)
-    keys = builder(target, (repo, checkout), charts)
+    roots = (repo, checkout)
+    keys = (
+        _new_module_keys(target, roots, charts, edges)
+        if kind == "new-module"
+        else builder(target, roots, charts)
+    )
     return tuple(f"limit-weakening:{key}={division}" for key in keys)
+
+
+def grant_lines(grants: set[str], main: Path, tree: Path) -> set[str]:
+    """Every line verified grants export; edge grants also back new-module consumers."""
+    edges: dict[str, list[str]] = {}
+    for grant in (g for g in grants if g.startswith("edge:")):
+        target, _, division = grant.removeprefix("edge:").rpartition("=")
+        edges.setdefault(division, []).append(target)
+    lines: set[str] = set()
+    for grant in (g for g in grants if not g.startswith("edge:")):
+        owned = frozenset(edges.get(grant.rpartition("=")[2], ()))
+        lines.update(sprawl_lines(grant, main, tree, owned))
+    for division, targets in edges.items():
+        lines.update(edge_lines(targets, (main, tree), division))
+    return lines

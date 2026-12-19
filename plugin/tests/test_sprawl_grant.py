@@ -430,3 +430,60 @@ def test_hand_written_row_outside_remit_exports_nothing(setup: Setup) -> None:
     row |= {"decision": decision, "expert_opinion": expert, "delegation": "b-missing"}
     divisions.write_json_list(divisions.state_path() / "sprawl-approvals.json", [row])
     assert not sprawl_approvals.env_pairs(setup.repo, setup.repo)
+
+
+def _mods(setup: Setup, tree: Path) -> list[str]:
+    return [x for x in _lines(setup, tree) if x.startswith("limit-weakening:module.")]
+
+
+def test_new_module_under_catch_all_exports_split_only_for_new_files(
+    setup: Setup, tree: Path
+) -> None:
+    misc = '[[module]]\nname = "agent_ops.misc"\npaths = ["src/misc/**"]\nbudget_lines = 50\nconsumers = []\n'
+    (setup.repo / "src" / "misc").mkdir()
+    _ = (setup.repo / "src" / "misc" / "old.py").write_text("x = 1\n", "utf-8")
+    _charter(setup.repo, extra=misc)
+    scope = "new-module:agent_ops.carved"
+    assert _grant(setup, scope, _pair(setup.repo, scope)) == 0
+    edge = "edge:agent_ops.tools->agent_ops.carved"
+    assert _grant(setup, edge, _pair(setup.repo, edge)) == 0
+    for bad in (
+        "edge:agent_ops.ghost->agent_ops.carved",
+        "edge:agent_ops.tools->agent_ops.nope",
+    ):
+        assert _grant(setup, bad, _pair(setup.repo, bad)) == 1
+    other = _pair(setup.repo, edge, division="other")
+    assert _grant(setup, edge, other) == 1
+    tree = shutil.copytree(setup.repo, tree.parent / "tree2")
+    (tree / "src" / "misc" / "carved").mkdir()
+    _ = (tree / "src" / "misc" / "carved" / "a.py").write_text("y = 1\n", "utf-8")
+    child = '[[module]]\nname = "agent_ops.carved"\npaths = ["src/misc/carved/**"]\nbudget_lines = 30\nexternal = []\n'
+    _charter(tree, extra=misc + child + 'consumers = ["agent_ops.tools"]\n')
+    split = [
+        "limit-weakening:module.agent_ops.carved.budget_lines=practice",
+        "limit-weakening:module.agent_ops.carved.consumers=practice",
+        "limit-weakening:module.agent_ops.misc.split=practice",
+    ]
+    assert _mods(setup, tree) == split
+    plain = split[:1]
+    _charter(tree, extra=misc + child + 'consumers = ["agent_ops.parser"]\n')
+    assert _mods(setup, tree) == plain
+    _charter(tree, extra=misc.replace("50", "60") + child)
+    assert _mods(setup, tree) == plain
+    _charter(tree, extra=misc + child.replace("carved/**", "**"))
+    assert _mods(setup, tree) == plain
+    _charter(tree, extra=misc + child)
+    (tree / "src" / "misc" / "old.py").rename(
+        tree / "src" / "misc" / "carved" / "old.py"
+    )
+    assert _mods(setup, tree) == plain
+    (tree / "src" / "misc" / "carved" / "old.py").rename(
+        tree / "src" / "misc" / "old.py"
+    )
+    _charter(tree, extra=misc)
+    assert not [
+        x for x in _lines(setup, tree) if "-> agent_ops.carved" in x or "residual" in x
+    ]
+    twin = child.replace('"agent_ops.carved"', '"agent_ops.twin"')
+    _charter(tree, extra=misc + child + twin)
+    assert _mods(setup, tree) == plain
