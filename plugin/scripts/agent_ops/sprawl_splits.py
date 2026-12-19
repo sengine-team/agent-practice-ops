@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import itertools
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeGuard
 
 from agent_ops import sprawl_repo
-from agent_ops.jsontypes import is_list
 from agent_ops.sprawl_scopes import opt_int
 
 if TYPE_CHECKING:
@@ -16,6 +15,10 @@ if TYPE_CHECKING:
     from agent_ops.sprawl_repo import Charters
 
 _MIN_SPLIT_MODS = 2
+
+
+def _is_list(value: object) -> TypeGuard[list[object]]:
+    return isinstance(value, list)
 
 
 def _charter_contained(
@@ -44,8 +47,8 @@ def _charter_contained(
     if not child_exc:
         return True
     return (
-        is_list(child_exc)
-        and is_list(parent_exc)
+        _is_list(child_exc)
+        and _is_list(parent_exc)
         and all(item in parent_exc for item in child_exc)
     )
 
