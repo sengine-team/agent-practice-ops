@@ -34,7 +34,7 @@ Execution may start when all of these hold:
 
 1. The owner approves the charter, its 740-line cap, its three imports and
    its four consumers.
-2. The lead grants the eight existing-module raises and the four new import
+2. The lead grants the ten existing-module raises and the four new import
    edges listed under [Budget raises and import edges by unit](#budget-raises-and-import-edges-by-unit),
    with independent expert evidence.
 3. The execution copy of this plan replaces `unassigned` with
@@ -285,13 +285,17 @@ until the owner approves its charter. Plan lint accepts only modules that
 `agent-practice-sprawl.toml` declares. Every unit stays held until the
 execution copy names the module.
 
+Each check runs, by path, every test file that imports a module the unit
+changes, as plan-lint finds them at `a7234ca`. Re-run plan-lint before
+dispatching a unit and add any newly reported files.
+
 | id | title | modules | depends_on | skeleton | check |
 | --- | --- | --- | --- | --- | --- |
-| t1 | Classify a diff, resolve scoped recipes and add agent-ops verify | unassigned, agent_ops.cli | | yes | `just test plugin/tests/test_verification.py plugin/tests/test_cli.py` |
-| t2 | Run and verify evidence on both merge paths | unassigned, agent_ops.dispatch_worktree, agent_ops.landing, tests.dispatch_worktree, tests.integrate | t1 | no | `just test plugin/tests/test_verification.py plugin/tests/test_dispatch_worktree.py plugin/tests/test_integrate.py` |
-| t3 | Verify batches and recover on red | unassigned, agent_ops.dispatch_worktree, agent_ops.landing, agent_ops.workers, tests.dispatch_worktree, tests.integrate, tests.dispatch | t2 | no | `just test plugin/tests/test_verification.py plugin/tests/test_dispatch_worktree.py plugin/tests/test_integrate.py plugin/tests/test_dispatch.py` |
-| t4 | Require the full result at install and release | agent_ops.release, tests.dispatch-release | t3 | no | `just test-install test plugin/tests/test_release_guard.py plugin/tests/test_dispatch_release.py` |
-| t5 | Render verification guidance in worker prompts | agent_ops.dispatch_worktree, agent_ops.workers, tests.dispatch_worktree, tests.oversee-dispatch | t2, t3, t4 | no | `just test plugin/tests/test_dispatch_worktree.py plugin/tests/test_oversee_dispatch.py plugin/tests/test_dispatch_worker.py` |
+| t1 | Classify a diff, resolve scoped recipes and add agent-ops verify | unassigned, agent_ops.cli | | yes | `just test plugin/tests/test_verification.py plugin/tests/test_cli.py plugin/tests/_claims_helpers.py plugin/tests/_decision_helpers.py plugin/tests/recipe_runner/test_recipe_exec.py plugin/tests/test_bounded_lists_and_garden_prune.py plugin/tests/test_chat.py plugin/tests/test_claims.py plugin/tests/test_cleanup.py plugin/tests/test_codex_config.py plugin/tests/test_decision_dashboard.py plugin/tests/test_decision_queue.py plugin/tests/test_desks.py plugin/tests/test_dispatch.py plugin/tests/test_dispatch_queue.py plugin/tests/test_dispatch_worker.py plugin/tests/test_dispatch_worktree.py plugin/tests/test_division_pause.py plugin/tests/test_divisions.py plugin/tests/test_executor_recovery.py plugin/tests/test_fleet.py plugin/tests/test_garden.py plugin/tests/test_garden_determinism.py plugin/tests/test_handoffs.py plugin/tests/test_host_clean.py plugin/tests/test_host_pin.py plugin/tests/test_inbox_cutover.py plugin/tests/test_integrate.py plugin/tests/test_layout_auto.py plugin/tests/test_leader_guard.py plugin/tests/test_merge_holds.py plugin/tests/test_message.py plugin/tests/test_message_pointer.py plugin/tests/test_message_receipts.py plugin/tests/test_mode_gate.py plugin/tests/test_offload.py plugin/tests/test_offload_default.py plugin/tests/test_offload_garden_local.py plugin/tests/test_offload_schedule.py plugin/tests/test_offload_sync.py plugin/tests/test_oversee_dispatch.py plugin/tests/test_pipeline.py plugin/tests/test_plugin_scope.py plugin/tests/test_prebrief_audit.py plugin/tests/test_preempt.py plugin/tests/test_quota_select.py plugin/tests/test_ready_work.py plugin/tests/test_ready_work_independent.py plugin/tests/test_reconcile.py plugin/tests/test_relabel.py plugin/tests/test_rotation_guard.py plugin/tests/test_skeleton_stall.py plugin/tests/test_spawn.py plugin/tests/test_sprawl_grant.py plugin/tests/test_standing_desk.py plugin/tests/test_stop_defer.py plugin/tests/test_summary.py plugin/tests/test_thrash.py plugin/tests/test_token_usage.py plugin/tests/test_transcript_archive.py plugin/tests/test_units.py plugin/tests/test_usage_breakdowns.py` |
+| t2 | Run and verify evidence on both merge paths | unassigned, agent_ops.dispatch_worktree, agent_ops.landing, tests.dispatch_worktree, tests.integrate | t1 | no | `just test plugin/tests/test_verification.py plugin/tests/test_dispatch_worktree.py plugin/tests/test_integrate.py plugin/tests/_clean_helpers.py plugin/tests/test_clean_hold.py plugin/tests/test_cleanup_worktrees.py plugin/tests/test_dashboard_actions_live.py plugin/tests/test_dispatch_cleanup.py plugin/tests/test_dispatch_release.py plugin/tests/test_dispatch_worker.py plugin/tests/test_division_pause.py plugin/tests/test_executor_recovery.py plugin/tests/test_folder_trust.py plugin/tests/test_guards.py plugin/tests/test_merge_holds.py plugin/tests/test_message_pointer.py plugin/tests/test_offload.py plugin/tests/test_offload_return.py plugin/tests/test_oversee_dispatch.py plugin/tests/test_pipeline.py plugin/tests/test_preempt.py plugin/tests/test_ready_work_independent.py plugin/tests/test_skeleton_stall.py plugin/tests/test_stop_defer.py plugin/tests/test_token_usage.py` |
+| t3 | Verify batches and recover on red | unassigned, agent_ops.dispatch_worktree, agent_ops.landing, agent_ops.workers, tests.dispatch_worktree, tests.integrate, tests.dispatch | t2 | no | `just test plugin/tests/test_verification.py plugin/tests/test_dispatch_worktree.py plugin/tests/test_integrate.py plugin/tests/test_dispatch.py plugin/tests/_clean_helpers.py plugin/tests/test_clean_hold.py plugin/tests/test_cleanup_worktrees.py plugin/tests/test_codex_config.py plugin/tests/test_dashboard_actions_live.py plugin/tests/test_dispatch_cleanup.py plugin/tests/test_dispatch_release.py plugin/tests/test_division_pause.py plugin/tests/test_executor_recovery.py plugin/tests/test_folder_trust.py plugin/tests/test_guards.py plugin/tests/test_inbox_cutover.py plugin/tests/test_merge_holds.py plugin/tests/test_message_pointer.py plugin/tests/test_message_receipts.py plugin/tests/test_offload.py plugin/tests/test_offload_return.py plugin/tests/test_oversee_dispatch.py plugin/tests/test_pane_tmp.py plugin/tests/test_pipeline.py plugin/tests/test_preempt.py plugin/tests/test_quota_select.py plugin/tests/test_ready_work_independent.py plugin/tests/test_reconcile.py plugin/tests/test_skeleton_stall.py plugin/tests/test_spawn.py plugin/tests/test_stop_defer.py plugin/tests/test_thrash.py plugin/tests/test_token_usage.py` |
+| t4 | Require the full result at install and release | agent_ops.release, tests.dispatch-release | t3 | no | `just test-install test plugin/tests/test_release_guard.py plugin/tests/test_dispatch_release.py plugin/tests/test_config.py plugin/tests/test_projects_root.py` |
+| t5 | Render verification guidance in worker prompts | agent_ops.dispatch_worktree, agent_ops.workers, tests.dispatch_worktree, tests.oversee-dispatch | t2, t3, t4 | no | `just test plugin/tests/test_dispatch_worktree.py plugin/tests/test_oversee_dispatch.py plugin/tests/test_dispatch_worker.py plugin/tests/_clean_helpers.py plugin/tests/test_clean_hold.py plugin/tests/test_cleanup_worktrees.py plugin/tests/test_codex_config.py plugin/tests/test_dashboard_actions_live.py plugin/tests/test_dispatch.py plugin/tests/test_dispatch_cleanup.py plugin/tests/test_dispatch_release.py plugin/tests/test_division_pause.py plugin/tests/test_executor_recovery.py plugin/tests/test_folder_trust.py plugin/tests/test_guards.py plugin/tests/test_inbox_cutover.py plugin/tests/test_integrate.py plugin/tests/test_merge_holds.py plugin/tests/test_message_pointer.py plugin/tests/test_message_receipts.py plugin/tests/test_offload.py plugin/tests/test_offload_return.py plugin/tests/test_pane_tmp.py plugin/tests/test_pipeline.py plugin/tests/test_preempt.py plugin/tests/test_quota_select.py plugin/tests/test_reconcile.py plugin/tests/test_skeleton_stall.py plugin/tests/test_spawn.py plugin/tests/test_stop_defer.py plugin/tests/test_thrash.py plugin/tests/test_token_usage.py` |
 
 ### Implementation and acceptance by unit
 
@@ -410,21 +414,22 @@ files. Re-measure before writing each unit.
 
 ### Budget raises and import edges by unit
 
-Each line is a scope line for the lead's grant. A module shared by several
+Each line is a scope line for the lead's grant. The four `tests.*` rows use
+plan-lint's counts at `a7234ca`, as in [Module budgets](#module-budgets). A module shared by several
 units gets one raise that covers them all.
 
 | Module | Current / cap | Units and planned growth | Scope line |
 | --- | --- | --- | --- |
 | `agent_ops.cli` | 1593 / 1593 | t1: 17 | `agent_ops.cli` budget_lines 1593 -> 1610 |
 | `agent_ops.dispatch_worktree` | 746 / 760 | t2: 30, t3: 10, t5: 10 | `agent_ops.dispatch_worktree` budget_lines 760 -> 810 |
-| `tests.dispatch_worktree` | 576 / 577 | t2: 70, t3: 60, t5: 20 | `tests.dispatch_worktree` budget_lines 577 -> 727 |
+| `tests.dispatch_worktree` | 816 / 768 | t2: 70, t3: 60, t5: 20 | `tests.dispatch_worktree` budget_lines 768 -> 966 |
 | `agent_ops.landing` | 1000 / 1000 | t2: 15, t3: 20 | `agent_ops.landing` budget_lines 1000 -> 1035 |
-| `tests.integrate` | 1155 / 1155 | t2: 45, t3: 50 | `tests.integrate` budget_lines 1155 -> 1250 |
+| `tests.integrate` | 1161 / 1161 | t2: 45, t3: 50 | `tests.integrate` budget_lines 1161 -> 1256 |
 | `agent_ops.workers` | 1271 / 1271 | t3: 12, t5: 8 | `agent_ops.workers` budget_lines 1271 -> 1291 |
 | `agent_ops.release` | 695 / 695 | t4: 55 | `agent_ops.release` budget_lines 695 -> 750 |
 | `tests.dispatch-release` | 148 / 152 | t4: 45 | `tests.dispatch-release` budget_lines 152 -> 197 |
-| `tests.dispatch` | 1531 / 1560 | t3: 28 | no raise; 1 line left |
-| `tests.oversee-dispatch` | 328 / 378 | t5: 30 | no raise; 20 lines left |
+| `tests.dispatch` | 1639 / 1560 | t3: 28 | `tests.dispatch` budget_lines 1560 -> 1667 |
+| `tests.oversee-dispatch` | 427 / 378 | t5: 30 | `tests.oversee-dispatch` budget_lines 378 -> 457 |
 | `agent_ops.dispatch` | 663 / 664 | none | no raise; no growth |
 
 New import edges, each requested with its exact scope and expiry:
@@ -465,11 +470,26 @@ not work. Each existing module that could hold it is at its cap or within 14 lin
 `agent_ops.release` may not import `agent_ops.dispatch_worktree` or
 `agent_ops.landing` without new edges that cross charters.
 
+## Module budgets
+
+`agent-practice-sprawl plan-lint` measured these four test modules at
+master `a7234ca`, counting attached tests as `check` does. Each is already
+at or over its `budget_lines`, so each cap needs a lead grant. Brief
+`b-20261219-0340-7dff` requests them; until the lead approves it, these caps are requested,
+not granted.
+
+| module | cap | estimates | grant |
+| --- | --: | --- | --- |
+| tests.dispatch | 1667 | t3: 28 | b-20261219-0340-7dff |
+| tests.dispatch_worktree | 966 | t2: 70, t3: 60, t5: 20 | b-20261219-0340-7dff |
+| tests.integrate | 1256 | t2: 45, t3: 50 | b-20261219-0340-7dff |
+| tests.oversee-dispatch | 457 | t5: 30 | b-20261219-0340-7dff |
+
 ## Grants and decisions
 
 - The owner decides the new module: its charter, 740-line ceiling, three
   imports and four consumers above. No unit runs before that decision.
-- The lead grants the eight raises and four consumer edges above, with
+- The lead grants the ten raises and four consumer edges above, with
   independent expert evidence. Resolve any `redesign` finding from the new
   charter or obtain a scoped grant before enforcement.
   `agent_ops.dispatch_worktree` already carries a redesign due by
