@@ -15,24 +15,26 @@ batch on master and require a green result for the exact install or release comm
 ## Agent Index
 
 - **Kind:** plan
-- **Status:** draft; execution held for the owner's charter decision
+- **Status:** draft; execution waits for the new module's charter grant
 - **Read when:** changing dispatch verification, merge admission, or the Builds
   verification handoff.
 - **Search terms:** tiered verification, scoped CI, gate brief, batch CI,
   exact commit, owner directive h-20261214-1018-d8b8,
   agent_ops.verification charter.
 
-## Execution is held until the owner approves the new module
+## Execution waits until the new module is chartered
 
 Do not dispatch any unit of this plan yet. The work needs a new Sprawl
-module, `agent_ops.verification`, and only the owner can add a module.
+module, `agent_ops.verification`. Under owner ruling `b-20261215-0019-6c56`,
+the division lead approves an expert-recommended new module with
+independent expert review; no owner answer is required.
 `sprawl_scopes` refuses a delegated grant that names a module not yet in
 `agent-practice-sprawl.toml`. The proposed charter is in
 [The proposed agent_ops.verification charter](#the-proposed-agent_opsverification-charter).
 
 Execution may start when all of these hold:
 
-1. The owner approves the charter, its 740-line cap, its three imports and
+1. The lead, with independent expert review, approves the charter, its 740-line cap, its three imports and
    its four consumers.
 2. The lead grants the ten existing-module raises and the four new import
    edges listed under [Budget raises and import edges by unit](#budget-raises-and-import-edges-by-unit),
@@ -281,7 +283,7 @@ before writes. A merge or checkout must never hot-reload running code.
 ## Units
 
 `unassigned` in the modules column stands for `agent_ops.verification`
-until the owner approves its charter. Plan lint accepts only modules that
+until the lead approves its charter. Plan lint accepts only modules that
 `agent-practice-sprawl.toml` declares. Every unit stays held until the
 execution copy names the module.
 
@@ -390,47 +392,48 @@ t3 is the largest unit because batch state, automatic revert and the
 fix-up path all land there. The 80-line gap between planned and budget
 covers estimate error in t3.
 
-### Sprawl measurements at 831f14b
+### Sprawl measurements at a7234ca
 
-`agent-practice-sprawl measure --json` counted nonblank lines for Ops at
-`831f14b`. They match the earlier count at `401cdd8`. Builds was measured
-at `44cb9fa`. Caps come from the repositories' `agent-practice-sprawl.toml`
-files. Re-measure before writing each unit.
+`agent-practice-sprawl plan-lint` counted nonblank lines for Ops at master
+`a7234ca`, attached tests included, as `check` counts them. Builds was
+measured at `44cb9fa`. Caps come from the repositories'
+`agent-practice-sprawl.toml` files. Re-measure before writing each unit.
 
 | Sprawl module | Current | Cap | Headroom |
 | --- | ---: | ---: | ---: |
-| `agent_ops.dispatch_worktree` | 746 | 760 | 14 |
-| `tests.dispatch_worktree` | 576 | 577 | 1 |
-| `agent_ops.cli` | 1593 | 1593 | 0 |
-| `agent_ops.landing` | 1000 | 1000 | 0 |
-| `tests.integrate` | 1155 | 1155 | 0 |
-| `agent_ops.workers` | 1271 | 1271 | 0 |
-| `tests.dispatch` | 1531 | 1560 | 29 |
+| `agent_ops.dispatch_worktree` | 1028 | 980 | -48 |
+| `tests.dispatch_worktree` | 816 | 768 | -48 |
+| `agent_ops.cli` | 1661 | 1637 | -24 |
+| `agent_ops.landing` | 1023 | 1023 | 0 |
+| `tests.integrate` | 1161 | 1161 | 0 |
+| `agent_ops.workers` | 1322 | 1277 | -45 |
+| `tests.dispatch` | 1639 | 1560 | -79 |
 | `agent_ops.release` | 695 | 695 | 0 |
 | `tests.dispatch-release` | 148 | 152 | 4 |
-| `agent_ops.dispatch` | 663 | 664 | 1 |
-| `tests.oversee-dispatch` | 328 | 378 | 50 |
+| `agent_ops.dispatch` | 1004 | 976 | -28 |
+| `tests.oversee-dispatch` | 427 | 378 | -49 |
 | Builds `plugin` | 100 | 100 | 0 |
 
 ### Budget raises and import edges by unit
 
-Each line is a scope line for the lead's grant. The four `tests.*` rows use
-plan-lint's counts at `a7234ca`, as in [Module budgets](#module-budgets). A module shared by several
+Each line is a scope line for the lead's grant. All rows use plan-lint's counts
+at `a7234ca`. The four capped `tests.*` rows are approved planning ceilings,
+as in [Module budgets](#module-budgets); the rest are still requests. A module shared by several
 units gets one raise that covers them all.
 
 | Module | Current / cap | Units and planned growth | Scope line |
 | --- | --- | --- | --- |
-| `agent_ops.cli` | 1593 / 1593 | t1: 17 | `agent_ops.cli` budget_lines 1593 -> 1610 |
-| `agent_ops.dispatch_worktree` | 746 / 760 | t2: 30, t3: 10, t5: 10 | `agent_ops.dispatch_worktree` budget_lines 760 -> 810 |
+| `agent_ops.cli` | 1661 / 1637 | t1: 17 | `agent_ops.cli` budget_lines 1637 -> 1678 |
+| `agent_ops.dispatch_worktree` | 1028 / 980 | t2: 30, t3: 10, t5: 10 | `agent_ops.dispatch_worktree` budget_lines 980 -> 1078 |
 | `tests.dispatch_worktree` | 816 / 768 | t2: 70, t3: 60, t5: 20 | `tests.dispatch_worktree` budget_lines 768 -> 966 |
-| `agent_ops.landing` | 1000 / 1000 | t2: 15, t3: 20 | `agent_ops.landing` budget_lines 1000 -> 1035 |
+| `agent_ops.landing` | 1023 / 1023 | t2: 15, t3: 20 | `agent_ops.landing` budget_lines 1023 -> 1058 |
 | `tests.integrate` | 1161 / 1161 | t2: 45, t3: 50 | `tests.integrate` budget_lines 1161 -> 1256 |
-| `agent_ops.workers` | 1271 / 1271 | t3: 12, t5: 8 | `agent_ops.workers` budget_lines 1271 -> 1291 |
+| `agent_ops.workers` | 1322 / 1277 | t3: 12, t5: 8 | `agent_ops.workers` budget_lines 1277 -> 1342 |
 | `agent_ops.release` | 695 / 695 | t4: 55 | `agent_ops.release` budget_lines 695 -> 750 |
 | `tests.dispatch-release` | 148 / 152 | t4: 45 | `tests.dispatch-release` budget_lines 152 -> 197 |
 | `tests.dispatch` | 1639 / 1560 | t3: 28 | `tests.dispatch` budget_lines 1560 -> 1667 |
 | `tests.oversee-dispatch` | 427 / 378 | t5: 30 | `tests.oversee-dispatch` budget_lines 378 -> 457 |
-| `agent_ops.dispatch` | 663 / 664 | none | no raise; no growth |
+| `agent_ops.dispatch` | 1004 / 976 | none | no raise; no growth |
 
 New import edges, each requested with its exact scope and expiry:
 
@@ -474,21 +477,23 @@ not work. Each existing module that could hold it is at its cap or within 14 lin
 
 `agent-practice-sprawl plan-lint` measured these four test modules at
 master `a7234ca`, counting attached tests as `check` does. Each is already
-at or over its `budget_lines`, so each cap needs a lead grant. Brief
-`b-20261219-0340-7dff` requests them; until the lead approves it, these caps are requested,
-not granted.
+at or over its `budget_lines`. Lead decision `b-20261219-0342-7977`
+approved these planning ceilings after expert review `b-20261219-0341-b75a`,
+on request `b-20261219-0340-7dff`. They do not change the live charter.
+Remeasure and take a scoped charter grant when each unit is ready.
 
 | module | cap | estimates | grant |
 | --- | --: | --- | --- |
-| tests.dispatch | 1667 | t3: 28 | b-20261219-0340-7dff |
-| tests.dispatch_worktree | 966 | t2: 70, t3: 60, t5: 20 | b-20261219-0340-7dff |
-| tests.integrate | 1256 | t2: 45, t3: 50 | b-20261219-0340-7dff |
-| tests.oversee-dispatch | 457 | t5: 30 | b-20261219-0340-7dff |
+| tests.dispatch | 1667 | t3: 28 | b-20261219-0342-7977 |
+| tests.dispatch_worktree | 966 | t2: 70, t3: 60, t5: 20 | b-20261219-0342-7977 |
+| tests.integrate | 1256 | t2: 45, t3: 50 | b-20261219-0342-7977 |
+| tests.oversee-dispatch | 457 | t5: 30 | b-20261219-0342-7977 |
 
 ## Grants and decisions
 
-- The owner decides the new module: its charter, 740-line ceiling, three
-  imports and four consumers above. No unit runs before that decision.
+- The lead decides the new module with independent expert review, under
+  `b-20261215-0019-6c56`: its charter, 740-line ceiling, three imports and
+  four consumers above. No unit runs before that decision.
 - The lead grants the ten raises and four consumer edges above, with
   independent expert evidence. Resolve any `redesign` finding from the new
   charter or obtain a scoped grant before enforcement.
