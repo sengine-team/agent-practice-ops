@@ -129,6 +129,10 @@ def skip_finding(line: str) -> bool:
     # Sprawl intake is already queued to its owner as a deduplicated handoff.
     if _SPRAWL_INTAKE_RE.search(line):
         return True
+    # The nightly review flags knowledge-repo commits for the owner to revert;
+    # a guardrail worker in the reporting division's repo cannot act on them.
+    if line.startswith("knowledge-nightly-review ("):
+        return True
     # Older digests can still contain findings from before the source filter.
     _, _, source = line.partition("] ")
     return line.startswith("handoff:") and wake.is_garden_escalation(

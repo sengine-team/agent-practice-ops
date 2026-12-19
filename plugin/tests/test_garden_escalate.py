@@ -194,3 +194,15 @@ def test_sprawl_intake_never_escalates_to_guardrail_work() -> None:
         assert garden_escalate.escalate(div, [intake], now=1000.0 + tick * 7200) == []
     assert briefs.list_briefs(div) == []
     assert handoffs.list_handoffs(div) == []
+
+
+def test_nightly_review_never_escalates_to_guardrail_work() -> None:
+    div = "agent-practice"
+    line = (
+        "knowledge-nightly-review (2026-12-18.md): VERDICT: CHECK - Review "
+        "expanded cleanup authority."
+    )
+    for tick in range(5):
+        assert garden_escalate.escalate(div, [line], now=1000.0 + tick * 7200) == []
+    assert briefs.list_briefs(div) == []
+    assert handoffs.list_handoffs(div) == []
