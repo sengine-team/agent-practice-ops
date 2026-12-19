@@ -126,3 +126,20 @@ def test_pre_tool_hook_records_per_repo_and_garden_scans_window(
     assert any(
         "other-repo" in item and "ssh omarchy-basement" in item for item in all_items
     )
+
+
+def test_extract_blocked_detail_names_owner_question() -> None:
+    pane = "\n".join(
+        [
+            "● Bash(agent-ops handoff ack)",
+            "─" * 20,
+            " ☐ Agent Ops install",
+            "│ May I install it on this machine?",
+            "> 1. Yes, rehearse then install (Recommended)",
+            "  2. Hold both",
+            "Enter to select · ↑/↓ to navigate · Esc to cancel",
+        ]
+    )
+    assert adhoc.extract_blocked_detail(pane) == "owner question: Agent Ops install"
+    footer_only = "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    assert adhoc.extract_blocked_detail(footer_only) == "owner question"
