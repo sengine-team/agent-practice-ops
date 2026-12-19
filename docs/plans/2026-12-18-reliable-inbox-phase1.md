@@ -7,22 +7,23 @@ last_verified: 2026-12-18
 
 # Reliable agent inbox, Phase 1: durable protocol and isolated host proofs
 
-Agent messages will move to a durable Agent Ops inbox that never types into or reads a pane's composer. Session hooks offer pending message IDs at turn boundaries, and a proven native session API starts a turn when the agent is idle. Phase 1 builds the protocol and one local adapter, then proves each host in isolated harness sessions. No live session is enrolled until its host passes. This plan covers handoff `h-20261218-1125-9935`; implementation is a separate task.
+Agent messages will move to a durable Agent Ops inbox that never types into or reads a pane's composer. Session hooks offer pending message IDs at turn boundaries, and a proven native session API starts a turn when the agent is idle. Phase 1 builds the protocol and one local adapter, then proves each host in isolated harness sessions. No live session is enrolled until its host passes. This plan covers handoff `h-20261218-1125-9935`. The [implementation plan](2026-12-19-reliable-inbox-phase1-implementation.md) sets modules, wire format, proof and budget.
 
 ## Agent Index
 
 - **Kind:** plan
 - **Status:** draft
 - **Read when:** designing or implementing agent-to-agent message delivery, changing `message_pointer.py` or `wake_inbox.py`, adding a host inbox adapter, or bridging Collie WalkyTalky.
+- **Relates to:** [implementation plan](2026-12-19-reliable-inbox-phase1-implementation.md), [interaction-boundary wake gaps](2026-12-15-interaction-boundary-wake-gaps.md), and [wake gatekeeper](2026-12-16-wake-gatekeeper-and-recurrence.md).
 - **Search terms:** reliable inbox, no pane typing, composer draft, message pointer, wake inbox, hook delivery, acknowledgment, Collie bridge, host matrix.
 
 ## Why composer reading fails
 
-Pointer delivery today decides whether a pane is safe by reading its screen. At checkout `02c9ae3`, `plugin/scripts/agent_ops/message_pointer.py` parses visible prompt glyphs and placeholder strings. It treats any screen it does not recognize as a draft and holds delivery. It then deletes and re-arms pointer marks around typed prompt delivery. `plugin/scripts/agent_ops/wake_inbox.py` tracks unread IDs and watermarks.
+Pointer delivery today decides whether a pane is safe by reading its screen. At checkout `02c9ae3`, before the placeholder fix, `plugin/scripts/agent_ops/message_pointer.py` parses visible prompt glyphs and placeholder strings. It treats any screen it does not recognize as a draft and holds delivery. It then deletes and re-arms pointer marks around typed prompt delivery. `plugin/scripts/agent_ops/wake_inbox.py` tracks unread IDs and watermarks.
 
 On 2026-12-18 this held five owner handoffs to `ovr-sys`, an agy session running Gemini 4 Neon. Its composer showed only the placeholder `Auto mode: edits & safe commands auto-approved`, yet `agent-ops handoff deliver` kept reporting a draft, even after Ctrl+U. The owner had to approve a manual clear (briefs `b-20261218-1125-a4ba` and `b-20261218-1125-32e6`). Collie WalkyTalky has the same weakness. The owner asked for a real inbox channel that depends on neither screen scraping nor typing.
 
-The interim placeholder fix for `ovr-sys` belongs in `message_pointer.py` as its own bug fix. It does not wait for this plan.
+The placeholder fix for `ovr-sys` landed separately in commit `5c6bf14` on 2026-12-18 at 09:16 EST. `message_pointer.py` now treats `Auto mode: edits & safe commands auto-approved` alone, with `(shift+tab to cycle)`, and the status footer as an empty composer, with tests in `test_message_pointer.py`. That fix keeps screen reading; this plan removes the need for it.
 
 ## Chosen design: durable inbox plus hooks plus native wake
 
