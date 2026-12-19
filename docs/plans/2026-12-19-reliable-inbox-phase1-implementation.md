@@ -180,11 +180,13 @@ Phase 1 is smaller than the design's 1,200-line estimate because it reuses the e
 | Dependencies | 0 | 0 | 0 | Standard library and existing state helpers. |
 | New lines, estimated | 650 | 650 | 0 | 240 ledger, 130 Claude adapter, 30 across `wake.py`, `handoffs_cli.py` and the hook dispatch, 250 tests. |
 
+Two rows exceed Sprawl's fixed limits: two new modules, and one new wire format where the limit is zero. Neither has an approval record for this plan yet. Standing ruling `b-20261215-0019-6c56` lets the division lead and an independent expert approve new modules, but no lead decision brief for these two modules exists. No record approves the new ledger format. The lead must record both before this plan can carry an approval line.
+
 The `agent_ops.wake` and `agent_ops.handoffs` budgets each need about 15 more lines; the implementer measures the real change and asks the lead for those raises with the module grants.
 
 ## Library search
 
-Not needed. The ledger is one JSON file per queue with a lock and an atomic write, which `message_receipts.atomic_write` and the existing state helpers already do. No library would replace a meaningful part of that.
+Not needed: the plan adds no third-party dependency. The ledger is one JSON file per queue with a lock and an atomic write, which `message_receipts.atomic_write` and the existing state helpers already do. No library would replace a meaningful part of that.
 
 ## After Phase 1
 
