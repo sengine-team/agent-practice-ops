@@ -2415,3 +2415,15 @@ owns = "Regression coverage that owner questions need a qualified owner-tier dec
 capabilities = []
 may_import = []
 consumers = []
+
+[[module]]
+name = "agent_ops.auth_status"
+paths = ["plugin/scripts/agent_ops/auth_status/**"]
+tests = []
+# new module under lead grant b-20261219-0331-81fa (delegation b-20261214-0919-81d3, expert b-20261219-0331-5fe9); zero-edge first stage per b-20261219-0333-e9f1
+budget_lines = 700
+reason = "Charter the read-only agent auth status module on master first, so its scoped edge grants can be issued against a registered [[module]]."
+owns = "Reading each agent provider's sign-in state and expiry, and the daily expiry warning, without changing any credentials."
+capabilities = []
+may_import = []
+consumers = []
