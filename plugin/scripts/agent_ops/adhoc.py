@@ -32,6 +32,15 @@ __all__ = [
 ]
 
 
+_QUESTION_FOOTER = "Enter to select · ↑/↓ to navigate"
+
+
+def _question_detail(lines: Sequence[str]) -> str:
+    header = next((ln for ln in reversed(lines) if ln.startswith("☐ ")), "")
+    topic = redact(header.removeprefix("☐ ").strip())[:120]
+    return f"owner question: {topic}" if topic else "owner question"
+
+
 def extract_blocked_detail(pane_text: str) -> str:
     """Extract a one-line permission-prompt summary from ``herdr agent read``."""
     lines = [line.strip() for line in pane_text.splitlines() if line.strip()]
@@ -41,6 +50,8 @@ def extract_blocked_detail(pane_text: str) -> str:
             if not rest and idx + 1 < len(lines):
                 rest = lines[idx + 1]
             return f"permission prompt: {redact(rest)[:120]}" if rest else ""
+    if any(_QUESTION_FOOTER in line for line in lines):
+        return _question_detail(lines)
     reason = next((line for line in lines if line.startswith("Reason:")), "")
     return redact(reason)[:140] if reason else ""
 

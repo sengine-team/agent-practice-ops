@@ -120,18 +120,21 @@ def handoff_digest(
     return path
 
 
-_SPRAWL_INTAKE_RE = re.compile(r": Sprawl intake for .*\(garden-sprawl-[0-9a-f]+\)$")
+# Lines a guardrail worker in the reporting division's repo cannot act on:
+# - briefs, which already reached their division;
+# - the nightly review, which flags knowledge-repo commits for the owner to revert;
+# - a pane waiting on its owner's multiple-choice answer;
+# - Sprawl intake, already queued to its owner as a deduplicated handoff.
+# The digest still shows each of them.
+_SKIP_RE = re.compile(
+    r"brief \[|stale brief \[|knowledge-nightly-review \("
+    r"|herdr: blocked .* — owner question"
+    r"|.*: Sprawl intake for .*\(garden-sprawl-[0-9a-f]+\)$"
+)
 
 
 def skip_finding(line: str) -> bool:
-    if line.startswith(("brief [", "stale brief [")):
-        return True
-    # Sprawl intake is already queued to its owner as a deduplicated handoff.
-    if _SPRAWL_INTAKE_RE.search(line):
-        return True
-    # The nightly review flags knowledge-repo commits for the owner to revert;
-    # a guardrail worker in the reporting division's repo cannot act on them.
-    if line.startswith("knowledge-nightly-review ("):
+    if _SKIP_RE.match(line):
         return True
     # Older digests can still contain findings from before the source filter.
     _, _, source = line.partition("] ")

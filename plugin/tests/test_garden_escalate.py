@@ -206,3 +206,12 @@ def test_nightly_review_never_escalates_to_guardrail_work() -> None:
         assert garden_escalate.escalate(div, [line], now=1000.0 + tick * 7200) == []
     assert briefs.list_briefs(div) == []
     assert handoffs.list_handoffs(div) == []
+
+
+def test_owner_question_never_escalates_to_guardrail_work() -> None:
+    div = "agent-practice"
+    line = "herdr: blocked leader ovr-practice (wWQ:pN) — owner question: Agent Ops install"
+    for tick in range(5):
+        assert garden_escalate.escalate(div, [line], now=1000.0 + tick * 7200) == []
+    assert briefs.list_briefs(div) == []
+    assert handoffs.list_handoffs(div) == []
