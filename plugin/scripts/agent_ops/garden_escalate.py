@@ -58,13 +58,17 @@ def _obj(raw: object) -> Obj:
     return raw if isinstance(raw, Obj) else Obj()
 
 
+# A blocked pane's last line carries counters and timers, so it is not identity.
+_TAIL = " \u2014 last line: "
+
+
 def _advance(rows: Sequence[str], prev: Obj, now: float, same: bool) -> list[Entry]:
     seen: dict[str, Entry] = {}
     for line in rows:
         k = (
             ""
             if garden_escalation_evidence.skip_finding(line)
-            else " ".join(_COUNT_RE.sub("", line).split())
+            else " ".join(_COUNT_RE.sub("", line.split(_TAIL)[0]).split())
         )
         if not k or k in seen:
             continue
