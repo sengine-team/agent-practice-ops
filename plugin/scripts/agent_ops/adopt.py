@@ -17,12 +17,9 @@ from __future__ import annotations
 
 import os
 import re
-import sqlite3
 import time
-from contextlib import closing
 from datetime import datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from agent_ops.declare import Run, make_run
 from agent_ops.runs import marker_spent
@@ -98,6 +95,8 @@ def _contract_deadline(path: Path) -> float | None:
         return None
     if match is None:
         return None
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
     try:
         zone = ZoneInfo(match.group(2))
         moment = datetime.strptime(match.group(1), "%Y-%m-%d %H:%M").replace(
@@ -132,6 +131,9 @@ def _codex_goal(session_id: str, now: float) -> Run | None:
     query = (
         "select created_at_ms from thread_goals where thread_id=? and status='active'"
     )
+    import sqlite3
+    from contextlib import closing
+
     try:
         with closing(
             sqlite3.connect(

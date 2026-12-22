@@ -105,7 +105,7 @@ jobs:
         shell: bash
         run: |
           set -eu
-          uv tool install --python 3.13 "agent-practice-sprawl @ git+https://github.com/sengine-team/agent-practice-sprawl.git@06780f67b9dbc5acddd8c20de58d787874462722"
+          uv tool install --python 3.13 "agent-practice-sprawl @ git+https://github.com/sengine-team/agent-practice-sprawl.git@536c6e4e9318532315c9f773672388de78351764"
           SPRAWL_TOOL_DIR="$(uv tool dir)"
           SPRAWL_BIN_DIR="$(uv tool dir --bin)"
           export SPRAWL_TOOL_DIR SPRAWL_BIN_DIR
@@ -162,7 +162,11 @@ jobs:
 
       - name: Pytest
         if: runner.os == 'Linux'
-        run: uv run --locked pytest
+        # The hook's lazy import tests need Python 3.15 and fail without it.
+        run: |
+          uv python install 3.15
+          lazy_python="$(uv python find --no-project 3.15)"
+          TEST_LAZY_PYTHON="${lazy_python}" uv run --locked pytest
 
       - name: Installer smoke
         if: runner.os == 'Linux'

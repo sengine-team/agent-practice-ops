@@ -24,7 +24,6 @@ input has on that host. See ``is_owner_prompt``.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -317,9 +316,22 @@ def allowed_while_held(call: HookInput, allow_paths: Sequence[str]) -> bool:
 # ---------------------------------------------------------------------- events
 
 
+def _sha256(text: str) -> str:
+    """The digest of ``text``. Runs on every tool call, so it uses CPython's own
+    SHA-2, as ``random`` does: ``hashlib`` loads OpenSSL, 3 MiB."""
+    if TYPE_CHECKING:
+        from hashlib import sha256
+    else:
+        try:
+            from _sha2 import sha256
+        except ImportError:
+            from hashlib import sha256
+    return sha256(text.encode()).hexdigest()
+
+
 def _input_hash(tool_input: Mapping[str, object]) -> str:
     text = json.dumps(tool_input, sort_keys=True, default=str)
-    return hashlib.sha256(text.encode()).hexdigest()[:16]
+    return _sha256(text)[:16]
 
 
 def _read_facts(call: HookInput) -> tuple[str, bool, int]:
@@ -377,7 +389,7 @@ def _outcome(call: HookInput) -> str:
         return ""
     output = call.output or json.dumps(call.response, sort_keys=True, default=str)
     text = json.dumps([call.tool, _input_hash(call.tool_input), output, call.failed])
-    return hashlib.sha256(text.encode()).hexdigest()[:16]
+    return _sha256(text)[:16]
 
 
 def event_from(

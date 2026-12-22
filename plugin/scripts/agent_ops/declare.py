@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-import secrets
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -109,6 +108,8 @@ def _next_local(now: float, hour: int, minute: int) -> float:
 
 
 def _run_id(now: float) -> str:
+    import secrets
+
     stamp = datetime.fromtimestamp(now).strftime("%Y%m%d-%H%M")
     return f"r-{stamp}-{secrets.token_hex(2)}"
 

@@ -98,7 +98,10 @@ def test_new_matching_file_drops_the_grant(home: Path) -> None:
     record(app, home, TESTS)
     edit(home, TESTS)
     charter = home / NAME
-    charter.write_text(charter.read_text().replace("tools/smoke.py", "tools/*.py"))
+    charter.write_text(
+        charter.read_text(encoding="utf-8").replace("tools/smoke.py", "tools/*.py"),
+        encoding="utf-8",
+    )
     assert exported(app)
-    (app / "tools/late.py").write_text("print()\n")
+    (app / "tools/late.py").write_text("print()\n", encoding="utf-8")
     assert not exported(app)

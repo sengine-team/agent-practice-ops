@@ -39,11 +39,11 @@ def set_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, place: str) -> Path:
     app = init_repo(tmp_path)
     git(app, "branch", "-m", "master")
     (app / "tools").mkdir()
-    (app / "tools/smoke.py").write_text("import helper\n")
+    (app / "tools/smoke.py").write_text("import helper\n", encoding="utf-8")
     home = tmp_path / "notes" if place == "sidecar" else app
     if home != app:
         git(tmp_path, "clone", "-q", str(app), str(home))
-    (home / "agent-practice-sprawl.toml").write_text(CHARTER)
+    (home / "agent-practice-sprawl.toml").write_text(CHARTER, encoding="utf-8")
     for repo in {app, home}:
         git(repo, "add", ".")
         author = ("-c", "user.name=Test", "-c", "user.email=test@example.test")
@@ -54,7 +54,8 @@ def set_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, place: str) -> Path:
     config.write_text(
         f'[divisions.practice]\nrepos = ["{app}"]\n[[sprawl_delegations]]\ndivision = "practice"\n'
         f'repo = "{app}"\nkinds = ["exact"]\nevidence = "{owner.id}"\n'
-        + (f'[sidecars.app]\nrepo = "{app}"\ndir = "{home}"\n' if home != app else "")
+        + (f'[sidecars.app]\nrepo = "{app}"\ndir = "{home}"\n' if home != app else ""),
+        encoding="utf-8",
     )
     return home
 
@@ -85,7 +86,8 @@ def edit(home: Path, target: str) -> None:
     (home / "agent-practice-sprawl.toml").write_text(
         CHARTER.replace('["tests/**"]', '["tests/**", "tools/smoke.py"]')
         if target == TESTS
-        else CHARTER + entry
+        else CHARTER + entry,
+        encoding="utf-8",
     )
 
 
@@ -94,11 +96,11 @@ def test_in_repo_carve_needs_files_tracked_at_the_parent(
 ) -> None:
     app, late = set_up(tmp_path, monkeypatch, "root"), "tests/late.py"
     (app / "tests").mkdir()
-    (app / late).write_text("print()\n")
+    (app / late).write_text("print()\n", encoding="utf-8")
     git(app, "add", late)
     git(app, "commit", "-m", "late")
     child = f'[[module]]\nname = "child"\npaths = ["{late}"]\nbudget_lines = 1\n'
-    (app / "agent-practice-sprawl.toml").write_text(CHARTER + child)
+    (app / "agent-practice-sprawl.toml").write_text(CHARTER + child, encoding="utf-8")
     for commit, granted in (("HEAD", True), ("HEAD~1", False)):
         parent = git(app, "rev-parse", commit)
         row = sprawl_exact.metadata(app, parent, (late,), today())

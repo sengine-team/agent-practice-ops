@@ -13,7 +13,6 @@ import hashlib
 import json
 import os
 import re
-import tempfile
 import time
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
@@ -107,9 +106,20 @@ def _mkdir(path: Path) -> None:
     path.chmod(DIR_MODE)
 
 
+def _temp_beside(path: Path) -> tuple[int, str]:
+    """Open a new private file next to ``path``, as ``tempfile.mkstemp`` does.
+
+    Every hook call writes state, and importing tempfile costs more than the
+    write: it loads random, shutil and the archive codecs.
+    """
+    temp = str(path.with_name(f".{path.name}.{os.urandom(8).hex()}"))
+    flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+    return os.open(temp, flags, 0o600), temp
+
+
 def _atomic_write(path: Path, text: str) -> None:
     _mkdir(path.parent)
-    fd, temp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    fd, temp = _temp_beside(path)
     try:
         with os.fdopen(fd, "w") as handle:
             handle.write(text)
