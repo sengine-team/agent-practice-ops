@@ -189,7 +189,6 @@ owns = "Decode JSON objects and narrow JSON array types."
 capabilities = []
 may_import = []
 consumers = [
-    "agent_ops.release_drift",
     "agent_ops.adhoc",
     "agent_ops.artifact_store",
     "agent_ops.auth_status",
@@ -285,6 +284,7 @@ consumers = [
     "agent_ops.quota_select",
     "agent_ops.ready_plans",
     "agent_ops.release",
+    "agent_ops.release_drift",
     "agent_ops.release_host",
     "agent_ops.release_rollout",
     "agent_ops.release_site",
@@ -2705,6 +2705,7 @@ may_import = [
     "agent_ops.garden_prune",
     "agent_ops.garden_report",
     "agent_ops.garden_sprawl",
+    "agent_ops.garden_sprawl_intake",
     "agent_ops.garden_usage_inputs",
     "agent_ops.garden_usage_signals",
     "agent_ops.guards",
@@ -2718,7 +2719,6 @@ may_import = [
     "agent_ops.verification",
     "agent_ops.wake",
     "agent_ops.worktree_records",
-    "agent_ops.garden_sprawl_intake",
 ]
 consumers = ["agent_ops.cli"]
 public = ["plugin/scripts/agent_ops/garden.py"]
@@ -3152,7 +3152,6 @@ reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); 
 owns = "Parse commands and dispatch them to their owning module."
 capabilities = ["subprocess"]
 may_import = [
-    "agent_ops.release_drift",
     "agent_ops.artifact_store",
     "agent_ops.auth_status",
     "agent_ops.authority",
@@ -3209,6 +3208,7 @@ may_import = [
     "agent_ops.quota_desks",
     "agent_ops.quota_select",
     "agent_ops.recipe_exec",
+    "agent_ops.release_drift",
     "agent_ops.routing_trial",
     "agent_ops.rules",
     "agent_ops.run_config",
@@ -3519,7 +3519,6 @@ reason = "Portable [[offload]] host.toml parsing, enable/disable, SSH headroom p
 owns = "Load host policy, estimate demand and schedule workers using measured capacity and plugin scope."
 capabilities = ["subprocess"]
 may_import = [
-    "agent_ops.release_drift",
     "agent_ops.base",
     "agent_ops.codex_launch",
     "agent_ops.commands",
@@ -3535,6 +3534,7 @@ may_import = [
     "agent_ops.offload_workspace",
     "agent_ops.plugin_scope",
     "agent_ops.prompts",
+    "agent_ops.release_drift",
     "agent_ops.runtime_paths",
     "agent_ops.tools",
 ]
@@ -4345,7 +4345,10 @@ reason = "Handoff h-20261215-1955-fda6 calls for a separate, read-only Sprawl de
 owns = "Reading accepted baseline debt, cap pressure, and redesign findings and rendering deduplicatable refactor handoffs for the owning division."
 capabilities = []
 may_import = []
-consumers = ["agent_ops.garden", "agent_ops.garden_sprawl_intake"]
+consumers = [
+    "agent_ops.garden",
+    "agent_ops.garden_sprawl_intake",
+]
 public = ["plugin/scripts/agent_ops/garden_sprawl.py"]
 
 [[module]]
@@ -6218,8 +6221,8 @@ may_import = [
     "agent_ops.tools",
 ]
 consumers = [
-    "agent_ops.release_drift",
     "agent_ops.fleet_transport",
+    "agent_ops.release_drift",
     "agent_ops.release_host",
     "agent_ops.release_rollout",
     "agent_ops.release_site",
@@ -6325,7 +6328,10 @@ may_import = [
     "agent_ops.tools",
     "agent_ops.verification_batch",
 ]
-consumers = ["agent_ops.release_drift", "agent_ops.cli"]
+consumers = [
+    "agent_ops.cli",
+    "agent_ops.release_drift",
+]
 
 [[module]]
 name = "agent_ops.release_drift"
@@ -7767,7 +7773,6 @@ owns = "Locate configuration, session and state directories."
 capabilities = []
 may_import = []
 consumers = [
-    "agent_ops.release_drift",
     "agent_ops.adhoc",
     "agent_ops.auth_status",
     "agent_ops.base",
@@ -7784,6 +7789,7 @@ consumers = [
     "agent_ops.offload",
     "agent_ops.offload_guard",
     "agent_ops.parallel_cli",
+    "agent_ops.release_drift",
     "agent_ops.rules",
     "agent_ops.run_config",
     "agent_ops.telemetry",
@@ -8263,6 +8269,7 @@ consumers = [
     "agent_ops.desks",
     "agent_ops.dirty_report",
     "agent_ops.dispatch_retirement",
+    "agent_ops.garden_sprawl_intake",
     "agent_ops.handoff_commands",
     "agent_ops.handoff_messages",
     "agent_ops.leader_guard",
@@ -8270,7 +8277,6 @@ consumers = [
     "agent_ops.parallel_cli",
     "agent_ops.skeleton_stall",
     "agent_ops.wake",
-    "agent_ops.garden_sprawl_intake",
 ]
 
 [[module]]
