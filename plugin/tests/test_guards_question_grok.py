@@ -1,9 +1,10 @@
-"""Replay the Grok 1.0.100 ask_user_question payload captured in a scratch GROK_HOME.
+"""Replay ask_user_question payloads captured in scratch Grok homes.
 
-The model was told to send ``metadata.source = "agent-ops-decision:d-proof-2"``;
-Grok's tool schema dropped it, so no hidden decision ID reaches PreToolUse.
-Grok stays uncovered for leaders and staff; only dispatched workers are
-checked, under the ``owner_question_grok`` mode key, which starts in observe.
+Grok 1.0.100 dropped ``metadata.source``, so no decision ID reached PreToolUse.
+Grok 2.0.25 keeps ``questions[].id``, but whether that ID stays off screen is
+unproven. Until it is, leaders and staff are routed to the decision queue under
+``owner_question_route`` and workers are checked under ``owner_question_grok``.
+Both keys start in observe.
 """
 
 from __future__ import annotations
@@ -105,3 +106,13 @@ def test_grok_off_key_is_silent() -> None:
 def test_grok_interactive_worker_tab_is_exempt() -> None:
     assert _reason({**WORKER, "AGENT_OPS_INTERACTIVE": "1"}) == ""
     assert _events() == []
+
+
+def test_grok_2_keeps_an_id_but_leaders_still_route() -> None:
+    fixture = FIXTURE.with_name("grok-2.0.25-pre-ask-user-question.json")
+    call = hosts.parse("grok", json.loads(fixture.read_text()), "PreToolUse")
+    assert "agent-ops-decision:d-proof" in json.dumps(dict(call.tool_input))
+    _set_mode(owner_question_route="enforce")
+    assert "route-question" in guards_question.owner_question_reason(
+        "grok", LEADER, call.tool, call.tool_input
+    )

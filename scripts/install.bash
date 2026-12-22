@@ -783,6 +783,8 @@ agy_host() {
 	fi
 	if [[ ! -d $bundle ]]; then
 		cp -a -- "$snapshot/plugin" "$stage/agy"
+		# This is Claude's hook file. agy loads only hooks.json at the plugin root,
+		# and its strict validation rejects a bundle that also has this one.
 		rm -- "$stage/agy/hooks/hooks.json"
 		agy plugin validate "$stage/agy" --strict
 		mkdir -p -- "$providers/agy"

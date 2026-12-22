@@ -1,0 +1,56 @@
+{
+  "hookEventName": "pre_tool_use",
+  "sessionId": "00000000-0000-4000-8000-000000000001",
+  "cwd": "/tmp/proof/ws",
+  "workspaceRoot": "/tmp/proof/ws",
+  "timestamp": "2026-12-22T19:09:21.508620538+00:00",
+  "transcriptPath": "/tmp/proof/.grok/agent-host/projects/home-t-ws/agent-transcripts/00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000001.jsonl",
+  "permissionMode": "bypassPermissions",
+  "toolName": "ask_user_question",
+  "toolUseId": "call_1",
+  "toolInput": {
+    "title": "t",
+    "questions": [
+      {
+        "id": "agent-ops-decision:d-proof",
+        "prompt": "PROBE_QUESTION pick one",
+        "options": [
+          {
+            "id": "a",
+            "label": "OPT_ALPHA"
+          },
+          {
+            "id": "b",
+            "label": "OPT_BETA"
+          }
+        ]
+      }
+    ]
+  },
+  "toolInputTruncated": false,
+  "hook_event_name": "PreToolUse",
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "transcript_path": "/tmp/proof/.grok/agent-host/projects/home-t-ws/agent-transcripts/00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000001.jsonl",
+  "permission_mode": "bypassPermissions",
+  "tool_name": "ask_user_question",
+  "tool_input": {
+    "title": "t",
+    "questions": [
+      {
+        "id": "agent-ops-decision:d-proof",
+        "prompt": "PROBE_QUESTION pick one",
+        "options": [
+          {
+            "id": "a",
+            "label": "OPT_ALPHA"
+          },
+          {
+            "id": "b",
+            "label": "OPT_BETA"
+          }
+        ]
+      }
+    ]
+  },
+  "tool_use_id": "call_1"
+}
