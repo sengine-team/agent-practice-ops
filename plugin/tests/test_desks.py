@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import time
@@ -280,6 +281,46 @@ def test_work_that_arrives_while_closing_starts_the_desk_again(divs: Divs) -> No
     assert "close blocked" in line
     assert herdr.closed() == ["wH2:p9"]
     assert woken == ["agent-practice"]
+
+
+@pytest.mark.parametrize(
+    ("names", "dry_run", "error", "expected"),
+    [
+        ([], False, None, ["flush", "sleep"]),
+        ([], False, OSError("disk full"), ["flush", "sleep"]),
+        ([], True, None, ["sleep"]),
+        (["agent-practice"], False, None, ["sleep"]),
+    ],
+)
+def test_a_full_sleep_pass_first_delivers_owed_messages(
+    divs: Divs,
+    monkeypatch: pytest.MonkeyPatch,
+    names: list[str],
+    dry_run: bool,
+    error: OSError | None,
+    expected: list[str],
+) -> None:
+    assert divs
+    order: list[str] = []
+
+    def flush(moment: float) -> None:
+        assert moment > 0
+        order.append("flush")
+        if error is not None:
+            raise error
+
+    def sleep(*_args: object) -> list[str]:
+        order.append("sleep")
+        return []
+
+    monkeypatch.setattr(desk_cli.desk_handoffs, "flush_oversee_wake", flush)
+    monkeypatch.setattr(desk_cli.desk_sleep, "sleep_desks", sleep)
+    monkeypatch.setattr(desk_cli.divisions, "require_orchestrator", lambda _env: None)
+    args = argparse.Namespace(
+        desks_command="sleep", divisions=names, dry_run=dry_run, wait=0.0
+    )
+    assert desk_cli.cmd_args(args) == 0
+    assert order == expected
 
 
 def test_busy_desk_is_not_slept(divs: Divs) -> None:

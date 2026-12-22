@@ -93,6 +93,7 @@ Work producers start a sleeping desk at once, with no wait for any timer:
   sleeping desk's pane, so it is held for retry and the desk stays asleep.
 - `agent-ops brief add` starts a sleeping desk and queues a deduplicated canonical division inbox pointer notice for a `decision` or `blocker` brief, or for a worker's finished brief (one with `--run`), waking idle leads immediately (and retrying once a busy lead becomes idle). A brief filed by that same division lead does not queue a new inbox notice on its own desk.
 - `agent-ops tick-dispatches` queues deduplicated division inbox pointer notices for `merged`, `conflict`, `failed`, and `held` dispatch outcomes and flushes owed pointers.
+- `agent-ops desks sleep` with no division named flushes owed pointers before it looks for idle desks.
 - Single-run `agent-ops tick --wake` passes queue inbox pointer wakes and flush owed pointers.
 - Legacy `agent:<desk>` division inbox queues are canonicalized to the division inbox, and legacy desk pointers flush automatically.
 
@@ -115,7 +116,10 @@ sleep_timer = true   # an install turns the timer on
 ```
 
 The default is 20 minutes. `plugin/systemd/agent-ops-desk-sleep.timer` runs
-`agent-ops desks sleep` every 5 minutes. With `sleep_timer = true`,
+`agent-ops desks sleep` every 5 minutes. A pass that names no divisions first
+types owed inbox pointers into desks that are awake and idle, so a message that
+woke a desk reaches it even while the dispatcher tick is off. `--dry-run` types
+nothing. With `sleep_timer = true`,
 an install turns it on unless it was disabled. An install with `--cli-only` does not. Use
 `./install.sh --enable-desk-sleep` or `./install.sh --disable-desk-sleep` to
 change it at any time. Both check that systemd reports the new state.

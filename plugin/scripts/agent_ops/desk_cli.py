@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from typing import TYPE_CHECKING, Protocol
 
 from agent_ops import (
@@ -16,6 +17,7 @@ from agent_ops import (
     division_ready_stall,
     divisions,
     divisions_hierarchy,
+    handoffs,
     host_pin_cli,
     leader_load,
     message_delivery,
@@ -116,6 +118,12 @@ def _sleep(args: argparse.Namespace) -> int:
         dry_run=bool(getattr(args, "dry_run", False)),
         say=lambda line: print(line, flush=True),
     )
+    if not opts.dry_run and not getattr(args, "divisions", []):
+        # The dispatcher tick can be off; this timer is then the only regular pass.
+        try:
+            desk_handoffs.flush_oversee_wake(time.time())
+        except (handoffs.MigrationError, OSError) as exc:
+            print(f"agent-ops: {exc}", file=sys.stderr)
     herdr, loaded = make_runner("herdr"), divisions.load_divisions()
     _ = desk_sleep.sleep_desks(targets, herdr, loaded, opts)
     return 0
