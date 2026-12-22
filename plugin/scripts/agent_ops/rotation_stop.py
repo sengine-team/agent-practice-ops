@@ -9,9 +9,9 @@ import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions, herdr_launch, leader_load, oversee_sessions, prompts
-from agent_ops import wake as _wake
-from agent_ops.oversee_target import OverseeError
+from agent_ops import (
+    divisions,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -25,6 +25,8 @@ _SESSION_ENV = frozenset(
 
 def leader_handoff(environ: Mapping[str, str]) -> Path:
     """Return the calling leader's or chat session's designated handoff file."""
+    from agent_ops import prompts
+
     root = prompts.state_root(environ=environ).resolve()
     if divisions.is_chat_session(environ):
         slug = environ["AGENT_OPS_CHAT_SUBJECT"].strip().strip("-_")
@@ -41,6 +43,8 @@ def wake_stop_brief(division: str, brief_id: str, reason: str) -> None:
     if found is None:
         return
     body = f"Brief {reason.removeprefix('brief ')}"
+    from agent_ops import wake as _wake
+
     opts = _wake.WakeOptions(key=f"brief:{brief_id}", pointer=True)
     _ = _wake.wake_agent(
         divisions.agent_name(found), body, division=found.name, opts=opts
@@ -55,6 +59,8 @@ def queue(environ: Mapping[str, str]) -> None:
     if environ.get("AGENT_RUNS_NO_TICK") or environ.get("AGENT_OPS_DISPATCH_ID"):
         return
     div = divisions.find_division(name, divisions.load_divisions())
+    from agent_ops import leader_load, oversee_sessions, prompts
+
     if div is None or leader_load.division_paused(div.name):
         return
     label, agent = divisions.workspace_label(div.tag), divisions.agent_name(div)
@@ -71,6 +77,9 @@ def leader_lock_path(agent: str) -> Path:
 def _save_request(
     agent: str, label: str, pane: str, kind: str, model: str = ""
 ) -> None:
+    from agent_ops import oversee_sessions, prompts
+    from agent_ops.oversee_target import OverseeError
+
     with divisions.file_lock(leader_lock_path(agent)):
         started = oversee_sessions.session_started_at(label, pane_id=pane)
         if started is None:
@@ -99,6 +108,8 @@ def wait_for_handoff(
         _save_request(agent, label, pane_id, kind, clean_model)
     until = (a for s in ("idle", "done", "blocked") for a in ("--until", s))
     wait = ["agent", "wait", pane_id, *until, "--timeout", "30000"]
+    from agent_ops import herdr_launch, prompts
+
     while prompts.current_handoff_ready(agent, label, pane_id=pane_id):
         settled = runner(wait)
         if herdr_launch.error_code(settled) != "timeout":

@@ -6,10 +6,14 @@ import json
 import logging
 import shlex
 
-from agent_ops import handoff_store, inbox_cutover, inbox_delivery
+from agent_ops import (
+    handoff_store,
+)
 
 
 def _offer(queue: str, session_id: str, now: float) -> str:
+    from agent_ops import inbox_cutover, inbox_delivery
+
     if queue == inbox_cutover.OVERSEE and (
         inbox_cutover.mode() != "inbox" or inbox_cutover.migration_pending()
     ):
@@ -46,6 +50,8 @@ def reply(session_id: str, event: str, now: float) -> str:
     if event not in {"UserPromptSubmit", "Stop"} or not session_id:
         return ""
     folder = handoff_store.handoffs_dir() / "inbox"
+    from agent_ops import inbox_delivery
+
     for path in sorted(folder.glob("*.delivery.json")):
         try:
             text = _offer(path.name.removesuffix(".delivery.json"), session_id, now)

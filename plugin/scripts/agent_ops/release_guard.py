@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops.release_auth import extract_subcommands
-from agent_ops.release_tags import is_dangerous_rm, is_tag_write
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -101,6 +100,8 @@ def parse_git(segment: Sequence[str]) -> GitCall | None:
 
 def is_release_step(git: GitCall) -> bool:
     """True when a git call pushes, or writes a tag."""
+    from agent_ops.release_tags import is_tag_write
+
     return git.sub == "push" or (git.sub == "tag" and is_tag_write(git.args))
 
 
@@ -114,6 +115,8 @@ def _is_git_deny(words: Sequence[str]) -> bool:
     if git is None:
         return False
     if git.sub == "tag":
+        from agent_ops.release_tags import is_tag_write
+
         return is_tag_write(git.args)
     return git.sub == "push" and any(
         a in _PUSH_DENY_FLAGS or a.startswith("--force-with-lease=") for a in git.args
@@ -125,6 +128,8 @@ def _words_block(words: Sequence[str]) -> bool:
     if head == "git":
         return _is_git_deny(words)
     if head == "rm":
+        from agent_ops.release_tags import is_dangerous_rm
+
         return is_dangerous_rm(words[1:])
     return bool(_SEG_DENY_RE.match(" ".join((head, *words[1:2]))))
 

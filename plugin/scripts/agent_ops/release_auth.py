@@ -9,9 +9,6 @@ from itertools import dropwhile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops.jsontypes import JsonObject, is_list, loads_object
-from agent_ops.projects_root import projects_root
-
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
@@ -61,6 +58,8 @@ class ReleaseGrants:
 
 
 def _str_pairs(raw: object, keys: tuple[str, str]) -> list[tuple[str, str]]:
+    from agent_ops.jsontypes import JsonObject, is_list
+
     rows = [row for row in raw if isinstance(row, JsonObject)] if is_list(raw) else []
     pairs = [(row.get(keys[0]), row.get(keys[1])) for row in rows]
     return [(a, b) for a, b in pairs if isinstance(a, str) and isinstance(b, str)]
@@ -68,6 +67,8 @@ def _str_pairs(raw: object, keys: tuple[str, str]) -> list[tuple[str, str]]:
 
 def grants_from_env(environ: Mapping[str, str]) -> ReleaseGrants:
     """Read release grants from the worker env; malformed input grants nothing."""
+    from agent_ops.jsontypes import JsonObject, is_list, loads_object
+
     data = loads_object(environ.get(RELEASE_AUTH_ENV, "") or "{}")
     if data is None:
         return ReleaseGrants()
@@ -97,6 +98,8 @@ def resolve_repo_root(environ: Mapping[str, str], cwd: str) -> Path:
     repo_raw = environ.get("AGENT_OPS_REPO", "").strip()
     if "/" in repo_raw:
         return Path(repo_raw).resolve()
+    from agent_ops.projects_root import projects_root
+
     candidate = projects_root(environ) / repo_raw
     if repo_raw and candidate.is_dir():
         return candidate.resolve()

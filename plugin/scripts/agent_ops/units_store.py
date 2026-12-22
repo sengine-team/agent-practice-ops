@@ -5,10 +5,10 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from agent_ops import paths
 from agent_ops.gitrun import run_git
-from agent_ops.jsontypes import JsonObject, loads_object
 from agent_ops.runs import atomic_write, file_lock
 from agent_ops.units_codec import (
     Approval,
@@ -20,6 +20,9 @@ from agent_ops.units_codec import (
     units_from,
     units_json,
 )
+
+if TYPE_CHECKING:
+    from agent_ops.jsontypes import JsonObject
 
 UNITS_FILE, APPROVAL_FILE, DONE_FILE = "units.json", "approval.json", "done.json"
 STORE = "agent-ops"  # the folder in the git common dir
@@ -92,6 +95,8 @@ def load_object(path: Path) -> JsonObject | None:
         text = path.read_text()
     except OSError:
         return None
+    from agent_ops.jsontypes import loads_object
+
     return loads_object(text)
 
 
@@ -126,6 +131,8 @@ def load_approval(run_id: str) -> Approval | None:
     """The recorded approval, or None when there is none or it is unreadable."""
     data = load_object(approval_path(run_id))
     approved = data.get("units") if data is not None else None
+    from agent_ops.jsontypes import JsonObject
+
     if data is None or not isinstance(approved, JsonObject):
         return None
     ack = data.get("skeleton_ack")
@@ -179,6 +186,8 @@ def load_done(run_id: str, approval: Approval | None) -> frozenset[str]:
     if data is None or approval is None:
         return frozenset()
     checks = {unit.id: unit.check for unit in approval.units.units}
+    from agent_ops.jsontypes import JsonObject
+
     return frozenset(
         key
         for key, value in data.items()

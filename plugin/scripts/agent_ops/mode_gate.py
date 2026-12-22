@@ -6,7 +6,9 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import claims, integration, units
+from agent_ops import (
+    units,
+)
 from agent_ops.decide import Decision
 from agent_ops.hosts import HookInput, commits, render, render_block, write_paths
 from agent_ops.release_guard import blocks_release
@@ -123,6 +125,8 @@ def _route_open(run: Run, now: float) -> bool:
 
 def _ready_units(repo: Path, run_id: str, now: float) -> list[str]:
     state = units.plan_state(repo, run_id)
+    from agent_ops import claims, integration
+
     if (
         claims.live_claims(repo, run_id, now)
         or state.held

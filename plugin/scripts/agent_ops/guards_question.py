@@ -7,10 +7,9 @@ import re
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Protocol, cast
 
-from agent_ops import divisions, guards_base
-from agent_ops.jsontypes import JsonObject, is_list
-
 if TYPE_CHECKING:
+    from agent_ops import guards_base
+    from agent_ops.jsontypes import JsonObject
 
     class HookInput(Protocol):
         """The two PreToolUse fields the guard reads."""
@@ -66,6 +65,8 @@ _WORKER = (
 def _hidden_ids(host: str, tool_input: Mapping[str, object]) -> list[str]:
     if host == "codex":
         questions = tool_input.get("questions")
+        from agent_ops.jsontypes import is_list
+
         if not is_list(questions) or len(questions) != 1:
             return []
         item = questions[0]
@@ -91,6 +92,8 @@ def _decisions() -> list[JsonObject]:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return []
+    from agent_ops.jsontypes import JsonObject, is_list
+
     raw: object = json.loads(text, object_pairs_hook=JsonObject)
     if not is_list(raw):
         msg = f"{path} is not a JSON list"
@@ -99,7 +102,6 @@ def _decisions() -> list[JsonObject]:
 
 
 def _owner_tier_refusal(ident: str) -> str:
-    from agent_ops import decision_choices, decision_records
 
     rows = _decisions()
     if sum(r.get("active") is True for r in rows) > 1:
@@ -107,6 +109,8 @@ def _owner_tier_refusal(ident: str) -> str:
     row = next((r for r in rows if r.get("id") == ident), None)
     if row is None:
         return f"no decision record {ident}"
+    from agent_ops import decision_choices, decision_records
+
     if decision_choices.stale(row):
         return "decision choices are stale"
     return decision_records.presentation_refusal(row, ident, active=True)
@@ -146,9 +150,13 @@ def owner_question_reason(
     routed = tool in _ROUTED.get(host, set())
     if not routed and QUESTION_TOOLS.get(host) != tool:
         return ""
+    from agent_ops import guards_base
+
     role = guards_base.role_of(environ)
     if role == "exempt":
         return ""
+    from agent_ops import divisions
+
     mode_key = HOST_MODES.get(host)
     if routed and not (worker_only and role == "worker"):
         mode_key = ("owner_question_route", "observe")

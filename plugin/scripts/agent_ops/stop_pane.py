@@ -9,12 +9,9 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
-from agent_ops.commands import TIMED_OUT
-from agent_ops.jsontypes import JsonObject, loads_object
-from agent_ops.stop_transcript import text_field
-
 if TYPE_CHECKING:
     from agent_ops.commands import Runner
+    from agent_ops.jsontypes import JsonObject
 
 GONE = "gone"
 _FOOTER_LINES = 12
@@ -37,6 +34,8 @@ def shows_background_work(visible: str) -> bool:
 def pane_shows_background_work(herdr: Runner, pane_id: str) -> bool:
     """Read the pane's visible screen and check its footer for background work."""
     res = herdr(["agent", "read", pane_id, "--source", "visible"])
+    from agent_ops.commands import TIMED_OUT
+
     return res.returncode == TIMED_OUT or (
         res.returncode == 0 and shows_background_work(res.stdout)
     )
@@ -44,12 +43,18 @@ def pane_shows_background_work(herdr: Runner, pane_id: str) -> bool:
 
 def _child(row: JsonObject | None, key: str) -> JsonObject | None:
     v = row.get(key) if row is not None else None
+    from agent_ops.jsontypes import JsonObject
+
     return v if isinstance(v, JsonObject) else None
 
 
 def pane_status(herdr: Runner, pane_id: str) -> str:
     """The pane's agent status, ``gone`` when Herdr no longer has it, or empty."""
+    from agent_ops.jsontypes import loads_object
+
     reply = loads_object(herdr(["pane", "get", pane_id]).stdout)
+    from agent_ops.stop_transcript import text_field
+
     if text_field(_child(reply, "error"), "code") == "pane_not_found":
         return GONE
     return text_field(_child(_child(reply, "result"), "pane"), "agent_status")
