@@ -297,6 +297,7 @@ still refuses shell file writes. Each run gets:
 - `wait-for-cpu` before the first `pytest` check when it is on `PATH`;
 - a per-check timeout, 300 seconds by default, and a total of 30 minutes by
   default for the whole run, with each check's duration recorded in the receipt.
+  A `live` check keeps its own per-check timeout even after the total is spent.
   The runner batches a plan's `pytest` nodes into one `pytest` call per plan.
   The lead revisits both limits after two observe-mode installs.
 
@@ -330,9 +331,14 @@ Before an install writes anything, the install path runs `plan verify --sha
 <candidate>` for every plan in the repo that has a contract. It refuses when:
 
 - the candidate is not reachable from `origin`'s default branch after a fetch;
-- any unit that the latest live receipt marked `shipped` now fails;
-- a check was stopped by a time limit, or the receipts file is damaged. The
-  reason says it could not check;
+- a unit regressed. That means the build installed right now shipped it, by that
+  commit's own `--live` receipts, and the candidate does not. `--sha` runs,
+  merge-gate runs and refused tries never count. If the installed build's own
+  live check could not be completed, its receipt keeps what the build before it
+  had shipped. A regressed unit is refused on every try until it ships again;
+- the receipts file is damaged, or a time limit stopped a check of a plan the
+  install is meant to deliver. The reason says it could not check. A time limit
+  on any other plan prints a warning and does not refuse;
 - a plan the install is meant to deliver has a unit that is not `shipped`. A unit
   whose checks are all `manual` or `live` cannot run yet, so it passes and is
   listed as left for post-install or the owner. Every
@@ -350,21 +356,34 @@ output.
 
 After install, the install path runs `plan verify --live` for the same plans. It
 compares each unit's verdict over the checks both modes ran with the pre-install
-receipt, and requires every `live` check to pass. A mismatch, a failed `live`
-check, or a live commit that differs from the candidate returns `refuse`. So does
-a gate that gives no result while the rule is set to enforce.
+receipt, and requires every `live` check to pass. A failed `live` check, a
+mismatch on a delivered plan, or a live commit that differs from the candidate
+returns `refuse`. So does a gate that gives no result while the rule is set to
+enforce. A `live` check that times out after install always refuses: a hanging
+installed command is a broken install. Any other check that a time limit stopped
+refuses only for a delivered plan. For other plans it prints a warning, unless
+the live receipt shows the unit regressed. A mismatch on a plan that is not
+delivered is also only a warning. The pre-install result carries the installed
+commit's live verdicts, and the post-install run compares with those and nothing
+older. Reinstalling an older build that lacks a unit the installed one shipped
+is a regression too. Set the `pre-install` and `post-install` rules to `observe`
+for that install.
 
-`scripts/install.bash` runs this gate right after it links the command, before it
-touches any agent host, timer or service. A refusal therefore only has to put the
-command back. It restores the last completed install recorded in
-`.install-revisions` that can still run, or removes the command when there is
-none. It then files a `blocker` brief with both receipt IDs and leaves the plan
-status unchanged. The brief says so when the command could not be restored.
+`scripts/install.bash` runs this gate right after it links the command, before
+it touches any agent host, timer or service. A refusal therefore only has to put
+the command back. It restores the last completed install recorded in
+`.install-revisions` that can still run, then the previous command, or removes
+the command when there is neither. It then files a `blocker` brief with both
+receipt IDs and leaves the plan status unchanged. The brief says so when the
+command could not be restored.
 
-An install that is interrupted or fails at an agent host also puts the last
-completed command back, and files a blocker that names the hosts that may have
-moved. A marker file covers an install that is killed: the next install reports
-it and never rolls back to the unproven build.
+An install that is interrupted or fails at an agent host also puts the previous
+command back, unless that is the build of an unfinished install, and files a
+blocker that names the hosts that may have moved. A marker file covers an
+install that is killed, and records whether it may have changed the command and
+which agent hosts. An item stays unproven until a later install or uninstall
+covers it, or its host's program is no longer on the machine: each later install
+reports it and never rolls back to the unproven build, until then.
 
 ## The tool sets `implemented`; people do not
 
@@ -399,10 +418,14 @@ from expert review `b-20261214-1056-395d`. This module closes all three.
   Release tags and non-target refs still need `release_guard`'s `--allow-push`
   grants. A refused push, for example because origin moved, files one `blocker`
   brief and holds further merges to that target until a later push succeeds.
-  Garden reports any repo whose local master is ahead of origin for longer than
-  one garden interval, one day, judged by the oldest unpushed commit's date. The
-  pre-install gate's on-origin check is the backstop. Push stays inside the
-  owner's standing grant for fast-forward pushes.
+  Garden reports a repo whose local default branch, taken from `origin/HEAD` or
+  else `master`, is ahead of origin and whose oldest unpushed commit is over one
+  garden interval, one day, old. Each digest lists it. A message names it to
+  each recipient once, counted when that recipient's notice is queued, and again
+  only after the repo has been clean. It skips upstream clones and
+  `recurrence_excluded_paths`. The pre-install gate's on-origin check is the
+  backstop. Push stays inside the owner's standing grant for fast-forward
+  pushes.
 - **G2, post-merge Sprawl on run integration.** When a run's last unit lands on
   `run/<id>/integration`, the integrator runs `agent-practice-sprawl check
   --strict` on the integration tip before the run is offered for landing. A
@@ -667,11 +690,14 @@ applied above. The three open questions were settled as follows.
 
 ## Acceptance contract
 
-Two units need a note.
+Three units need a note.
 
 - **v4** has no executable check. Its pilot commit `68e895e` is not in the published
   history, so nobody can rerun those verdicts. The reviewer relies on the receipt
   recorded before publication, `v-20261220-1616-9e62`.
+- **v7** names two of the install rehearsals, one that passes and one that rolls
+  back. CI runs the rest, so the plan's one `pytest` batch stays inside its time
+  limit.
 - **v14** is a rule in another repository, which no check kind can read.
 
 A manual unit reports `not-run`, so `--mark` refuses this plan while v4 and v14
@@ -750,16 +776,9 @@ check = [
   { kind = "pytest", node = "plugin/tests/test_verification_install.py::test_pre_install_refuses_failed_fetch" },
   { kind = "pytest", node = "plugin/tests/test_verification_install.py::test_pre_install_refuses_missing_delivers_and_regression" },
   { kind = "pytest", node = "plugin/tests/test_verification_install.py::test_post_install_live_check_not_mismatch_and_failure_refuses" },
+  { kind = "pytest", node = "plugin/tests/test_verification_install.py::test_timeout_on_a_plan_not_delivered_only_warns" },
   { kind = "pytest", node = "plugin/tests/test_install_rehearsal.py::test_claimed_merge_then_matching_install_passes" },
-  { kind = "pytest", node = "plugin/tests/test_install_rehearsal.py::test_partial_claim_is_held_with_its_failed_check_and_receipt" },
-  { kind = "pytest", node = "plugin/tests/test_install_rehearsal.py::test_feature_page_and_cli_drift_refuses_the_install" },
   { kind = "pytest", node = "plugin/tests/test_install_rehearsal.py::test_failed_live_check_rolls_back_command_and_hosts" },
-  { kind = "pytest", node = "plugin/tests/test_install_rehearsal.py::test_changed_live_commit_rolls_back" },
-  { kind = "pytest", node = "plugin/tests/test_install_rehearsal.py::test_unit_absent_from_the_live_receipt_rolls_back" },
-  { kind = "pytest", node = "plugin/tests/test_install_rehearsal.py::test_post_install_gate_that_crashes_rolls_back" },
-  { kind = "pytest", node = "plugin/tests/test_install_rehearsal.py::test_install_prints_a_plan_that_is_not_fully_shipped" },
-  { kind = "pytest", node = "plugin/tests/test_install_rehearsal.py::test_stop_at_an_agent_host_names_the_moved_hosts" },
-  { kind = "pytest", node = "plugin/tests/test_install_rehearsal.py::test_interrupted_check_puts_the_previous_command_back" },
   { kind = "live", argv = ["agent-ops", "--help"], expect = "usage: agent-ops" },
 ]
 

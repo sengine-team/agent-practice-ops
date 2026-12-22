@@ -1027,6 +1027,8 @@ for unit in decision.deferred:
     print(f"pre-install: left for post-install or the owner: {unit}", file=sys.stderr)
 for plan in decision.partial_plans:
     print(f"pre-install: not fully shipped: {plan}", file=sys.stderr)
+for warning in decision.warnings:
+    print(f"pre-install: warning: {warning}", file=sys.stderr)
 for reason in decision.reasons:
     print(f"pre-install ({decision.verdict}): {reason}", file=sys.stderr)
 PY
@@ -1064,6 +1066,8 @@ post_file.write_text(
     ),
     encoding="utf-8",
 )
+for warning in decision.warnings:
+    print(f"post-install: warning: {warning}", file=sys.stderr)
 for reason in decision.reasons:
     print(f"post-install ({decision.verdict}): {reason}", file=sys.stderr)
 PY
@@ -1094,22 +1098,43 @@ file_install_brief() {
 		printf 'agent-practice-ops: could not file the %s brief: %s: %s\n' "$severity" "$title" "$summary" >&2
 }
 
-# The command of the last completed install that can still run, never the refused
-# one. Without a usable history, the old link serves unless its install was cut off.
+# The command to put back, never the refused one. When nothing was refused, the old
+# link wins unless its install was cut off. Otherwise the last completed install
+# that can still run comes first.
 earlier_command() {
 	local id path last='' older=''
 	[[ -n $previous ]] || return 0
 	if [[ -f $history && ! -L $history ]]; then read -r last older <"$history" || :; fi
 	path=${previous%/plugin/scripts/agent-ops}
 	path=${path##*/}
-	if [[ $path == "$unfinished" ]]; then path=; fi
-	for id in "$last" "$older" "$path"; do
+	if [[ $path == "$unfinished_command" ]]; then path=; fi
+	local -a ids=("$last" "$older" "$path")
+	if [[ -z $refused ]]; then ids=("$path" "$last" "$older"); fi
+	for id in "${ids[@]}"; do
 		path="$providers/$id/plugin/scripts/agent-ops"
 		if [[ $id =~ ^[0-9a-f]{40}$ && $id != "$refused" && -x $path ]]; then
 			printf '%s\n' "$path"
 			return 0
 		fi
 	done
+}
+
+# Marker lines are "<revision> <command or host>": what an install that did not
+# finish may have changed. Print the lines that this run does not cover.
+uncovered() {
+	local id item
+	while read -r id item; do
+		if [[ -n $item && " ${scope[*]-} " != *" $item "* ]]; then printf '%s %s\n' "$id" "$item"; fi
+	done <<<"$unfinished"
+}
+
+save_marker() {
+	if [[ -n $1 ]]; then printf '%s\n' "$1" >"$marker"; else rm -f -- "$marker"; fi
+}
+
+# Drop this run's marker. Earlier unfinished installs stay reported.
+restore_marker() {
+	save_marker "$unfinished"
 }
 
 # Put the last completed command back, or remove the link, and set outcome.
@@ -1128,7 +1153,7 @@ roll_back() {
 		return 0
 	fi
 	link_pending=0
-	if ((${#moved[@]} == 0)); then rm -f -- "$marker"; fi
+	if ((${#moved[@]} == 0)); then restore_marker; fi
 	if [[ $previous == "$target" ]]; then outcome+='; agent hosts and services may still use it'; fi
 }
 
@@ -1136,6 +1161,7 @@ roll_back() {
 finish_install() {
 	local outcome='the command was not changed' summary
 	if ((link_pending)); then roll_back; fi
+	if ((untouched)); then restore_marker; fi
 	if ((${#moved[@]})); then
 		summary="$outcome. agent hosts that may have moved: ${moved[*]}. Rerun the install for them."
 		printf 'agent-practice-ops: %s\n' "$summary" >&2
@@ -1150,9 +1176,11 @@ refuse_post_install() {
 	if ((cli)); then
 		roll_back
 		# A refused build must not be a later rollback target.
-		if [[ -f $history ]]; then sed -Ei "1s/^$revision ([0-9a-f]{40})$/\\1/" "$history"; fi
+		if [[ -f $history ]] && ! sed -Ei "1s/^$revision ([0-9a-f]{40})$/\\1/" "$history"; then
+			outcome+='; the install history still lists the refused build'
+		fi
 	else
-		rm -f -- "$marker"
+		restore_marker
 	fi
 	file_install_brief blocker "Post-install verification failed for ${revision:0:12}; $outcome" "$details"
 	die "Post-install verification failed for $revision; $outcome."
@@ -1175,9 +1203,11 @@ pre_gate_file=
 stage=
 previous=
 link_pending=0
+untouched=0
 moved=()
 refused=
 unfinished=
+unfinished_command=
 history="$providers/.install-revisions"
 marker="$providers/.install-unfinished"
 trap finish_install EXIT
@@ -1198,14 +1228,27 @@ exec {install_lock}<"$providers"
 flock "$install_lock"
 if [[ -L $command_link ]]; then previous=$(readlink -- "$command_link"); fi
 if [[ -f $marker ]]; then
-	unfinished=$(<"$marker")
-	printf 'agent-practice-ops: the install of %s did not finish; its command or agent hosts may be unproven.\n' "$unfinished" >&2
+	while read -r id item || [[ -n $id ]]; do
+		item=${item:-command} # An older marker named only the revision.
+		if [[ $item != command ]] && ! command -v "$item" >/dev/null; then
+			printf 'agent-practice-ops: %s is not installed, so its entry is dropped from the unfinished install of %s.\n' "$item" "$id" >&2
+			continue
+		fi
+		if [[ $item == command ]]; then unfinished_command=$id; fi
+		printf 'agent-practice-ops: the install of %s did not finish; %s may be unproven.\n' "$id" "$item" >&2
+		unfinished+="$id $item"$'\n'
+	done <"$marker"
+	unfinished=${unfinished%$'\n'}
+	save_marker "$unfinished"
 fi
 if ((cli && ! remove)) && [[ -e $command_link || -L $command_link ]]; then
 	if [[ $previous != */plugin/scripts/agent-ops ]] || ! managed_snapshot "${previous%/plugin/scripts/agent-ops}"; then
 		die "Move the existing $command_link aside before installing this revision."
 	fi
 fi
+# What this run installs or removes.
+scope=(${hosts[@]+"${hosts[@]}"})
+if ((cli)); then scope+=(command); fi
 if ((! remove)); then
 	stage=$(mktemp -d "$providers/.staging.XXXXXXXX")
 	mkdir -m 755 -- "$stage/source"
@@ -1216,7 +1259,12 @@ if ((! remove)); then
 		rename_over "$stage/source" "$snapshot"
 	fi
 	[[ -x $target ]] || die "Incomplete snapshot at $snapshot."
-	printf '%s\n' "$revision" >"$marker"
+	{
+		uncovered
+		for item in ${scope[@]+"${scope[@]}"}; do printf '%s %s\n' "$revision" "$item"; done
+	} >"$marker"
+	# Without the command, nothing has changed until an agent host does.
+	untouched=$((! cli))
 	if ((cli)); then
 		mkdir -p -- "$bin_dir"
 		link_pending=1
@@ -1225,6 +1273,7 @@ if ((! remove)); then
 	# Prove the command before any agent host or service moves to this revision.
 	if [[ -n $pre_gate_file ]]; then check_post_install; fi
 fi
+untouched=0
 for host in ${hosts[@]+"${hosts[@]}"}; do
 	if ((! remove)); then moved+=("$host"); fi
 	"${host}_host"
@@ -1280,5 +1329,6 @@ if ((! remove)); then
 	fi
 	manage_desk_timer
 	prune_providers
-	rm -f -- "$marker"
 fi
+# This run proved or removed what it covers; the rest of an older one stays.
+save_marker "$(uncovered)"

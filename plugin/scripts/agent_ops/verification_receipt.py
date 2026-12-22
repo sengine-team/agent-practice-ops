@@ -25,6 +25,8 @@ FAILING: frozenset[str] = frozenset(
 )
 # Verdicts that say nothing about the unit, so they never replace an earlier one.
 _UNDECIDED = frozenset({"not-run", "unchecked"})
+# A regressed unit was shipped once and stays owed until it ships again.
+SHIPPED_BEFORE = frozenset({"shipped", "regressed"})
 
 
 def verdict(
@@ -136,6 +138,8 @@ def last_verdicts(receipts: list[dict[str, object]]) -> dict[str, str]:
     for receipt in receipts:
         for row in rows_of(receipt.get("units")):
             ident, said = row.get("id"), row.get("verdict")
+            if said == "unchecked":
+                said = row.get("owed")  # What the build before it had shipped.
             if (
                 isinstance(ident, str)
                 and isinstance(said, str)

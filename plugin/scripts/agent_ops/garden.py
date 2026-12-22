@@ -32,6 +32,7 @@ from agent_ops import (
 from agent_ops.garden_cli import cmd_garden_args as cmd_garden_args
 from agent_ops.garden_cli import configure_parser as configure_parser
 from agent_ops.garden_comms import scan_nightly_review as scan_nightly_review
+from agent_ops.garden_inbox import Notices
 from agent_ops.garden_report import GardenOptions as GardenOptions
 from agent_ops.garden_repos import default_exec as default_exec
 from agent_ops.garden_scan import (
@@ -196,12 +197,13 @@ def _notify_division(
     day: str,
     moment: float,
     report: Path,
-) -> bool:
+) -> bool | None:
+    """Queue the notice: False when that failed, None when it was queued before."""
     sig = "\n".join(sorted(set(items)))
     key = f"garden-div:{div.name}:{day}:{sha256(sig.encode()).hexdigest()[:12]}"
     body = f"Garden digest ({len(items)} new finding(s)) at {report}: {'; '.join(items[:3])}"
     if wake.has_notice(div.name, body, key):
-        return False
+        return None
     opts = wake.WakeOptions(key=key, now=moment, pointer=True)
     res = wake.wake_agent(divisions.agent_name(div), body, division=div.name, opts=opts)
     return res.outcome == "queued"
@@ -214,10 +216,10 @@ def _notify_garden(
     collected: GardenFindings,
     exec_fn: garden_host.ExecFn,
 ) -> bool:
-    findings, by_div = collected.findings, collected.by_div
-    target_div, loaded = scope.target, scope.loaded
+    notices = Notices(dict(collected.unpushed))
+    daily = garden_escalation_evidence.daily_findings(collected.findings)
+    findings = notices.untold("oversee", daily)
     notified = False
-    findings = garden_escalation_evidence.daily_findings(findings)
     if findings:
         alert = (
             f"Garden digest ({len(findings)} items) at {report_path} — "
@@ -225,10 +227,25 @@ def _notify_garden(
             + "; ".join(findings[:3])
         )
         notified = garden_host.notify_oversee(alert, exec_fn, wake=cfg.wake)
+        if notified:
+            notices.record("oversee", findings)
+    told = _notify_divisions(cfg, report_path, scope, collected.by_div, notices)
+    return notified or told
+
+
+def _notify_divisions(
+    cfg: GardenOptions,
+    report_path: Path,
+    scope: GardenScope,
+    by_div: dict[str, list[str]],
+    notices: Notices,
+) -> bool:
+    target_div, loaded = scope.target, scope.loaded
     if not loaded or (cfg.output is not None and target_div is None):
-        return notified
+        return False
     held = wake.paused_divisions()
     targets = [target_div] if target_div is not None else list(loaded.values())
+    notified = False
     for div in targets:
         if div.name in held:
             continue
@@ -237,15 +254,33 @@ def _notify_garden(
             if target_div is not None
             else by_div.get(div.name, [])
         )
-        items = list(filter(garden_escalation_evidence.notifiable, raw))
         div_report = (
             report_path
             if target_div is not None
             else paths.state_dir() / "garden" / "divisions" / f"{div.name}.md"
         )
-        if items and _notify_division(div, items, scope.day, scope.now, div_report):
+        if _tell_division(div, raw, scope=scope, report=div_report, notices=notices):
             notified = True
     return notified
+
+
+def _tell_division(
+    div: divisions.Division,
+    raw: list[str],
+    *,
+    scope: GardenScope,
+    report: Path,
+    notices: Notices,
+) -> bool:
+    """Queue what ``div`` has not had yet, and remember it once queued."""
+    notifiable = list(filter(garden_escalation_evidence.notifiable, raw))
+    items = notices.untold(div.name, notifiable)
+    if not items:
+        return False
+    sent = _notify_division(div, items, scope.day, scope.now, report)
+    if sent is not False:
+        notices.record(div.name, items)
+    return sent is True
 
 
 def _persist_digests(

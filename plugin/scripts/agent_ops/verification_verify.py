@@ -21,15 +21,13 @@ from agent_ops.verification_link_git import (
 from agent_ops.verification_links import active_links, merged_record_links
 from agent_ops.verification_markdown import contract_section
 from agent_ops.verification_receipt import (
-    FAILING,
+    SHIPPED_BEFORE,
     append_receipt,
     check_row,
-    last_verdicts,
     receipts_for,
-    rows_of,
     verdict,
 )
-from agent_ops.verification_run import run_checks
+from agent_ops.verification_run import owed_before, run_checks
 from agent_ops.verification_scratch import Limits, scratch_checkout
 
 if TYPE_CHECKING:
@@ -51,6 +49,8 @@ class VerifyRequest:
     units: tuple[str, ...] = ()
     provisional_units: tuple[str, ...] = ()
     limits: Limits = field(default_factory=Limits)
+    # What the build installed before a live run had shipped, when the caller knows.
+    carried: Mapping[str, str] | None = None
 
 
 def _git(repo: Path, *args: str, timeout: float = 120) -> tuple[int, str]:
@@ -182,7 +182,13 @@ def verify_commit(
     resolved_sha = resolve_commit(root, sha)
     started = time.time() if now is None else now
     on_origin, origin_sha = origin_state(root, resolved_sha)
-    previous = last_verdicts(receipts_for(str(root), plan, repository_ids))
+    history = receipts_for(str(root), plan, repository_ids)
+    # A sha run reports against its own history, which no install gate reads.
+    previous: Mapping[str, str] = (
+        owed_before(history, mode, resolved_sha)
+        if request.carried is None
+        else request.carried
+    )
     with scratch_checkout(root, resolved_sha) as scratch:
         source = request.contract or scratch.checkout / plan
         units, digest = contract_of(source.read_text(encoding="utf-8"))
@@ -203,11 +209,12 @@ def verify_commit(
         said = verdict(
             results[unit.id],
             linked=linked,
-            previously_shipped=previous.get(unit.id) == "shipped",
+            previously_shipped=previous.get(unit.id) in SHIPPED_BEFORE,
         )
         rows.append(
             {
                 "id": unit.id,
+                "owed": previous.get(unit.id),  # Read when unchecked.
                 "verdict": said,
                 "checks": [check_row(r) for r in results[unit.id]],
                 "links": links,
@@ -239,20 +246,3 @@ def verify_sha(
 ) -> dict[str, object]:
     """Check out the commit, run its contract, append and return the receipt."""
     return verify_commit(request, request.sha, "sha", now=now)
-
-
-def exit_code(receipt: dict[str, object]) -> int:
-    rows = rows_of(receipt.get("units"))
-    return int(any(row.get("verdict") in FAILING for row in rows))
-
-
-def render(receipt: dict[str, object]) -> str:
-    lines = [f"receipt {receipt.get('id')}  commit {receipt.get('commit')}"]
-    for row in rows_of(receipt.get("units")):
-        said = str(row.get("verdict"))
-        skipped = any(c.get("outcome") == "not-run" for c in rows_of(row.get("checks")))
-        shown = "shipped (sha)" if said == "shipped" and skipped else said
-        lines.append(
-            f"{row.get('id')!s:<8} {shown:<14} {row.get('note') or ''}".rstrip()
-        )
-    return "\n".join(lines) + "\n"

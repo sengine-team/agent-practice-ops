@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
+from contextlib import suppress
 from typing import TYPE_CHECKING
 
 from agent_ops import divisions, divisions_match, garden_loop_health, paths, runs, wake
 from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
     from agent_ops.garden_scan import GardenScope
@@ -21,6 +22,38 @@ _INBOX_S = 7200.0
 _POINTER_S = 1800.0
 # message_screen.SEND_LIMIT; this module reads the state file it writes.
 _SEND_LIMIT = 3
+
+
+class Notices:
+    """Which recipient has been told about which unpushed repository."""
+
+    def __init__(self, unpushed: Mapping[str, str | None]) -> None:
+        self._path: Path = paths.state_dir() / "garden" / "unpushed-told"
+        # Clones may share a row. A clean repository has none and starts over.
+        self._rows: set[tuple[str | None, str]] = {
+            (row, key) for key, row in unpushed.items()
+        }
+        clean = {key for row, key in self._rows if row is None}
+        text = ""
+        with suppress(FileNotFoundError):
+            text = self._path.read_text(encoding="utf-8")
+        # One "recipient<tab>repository" per line.
+        self._told: set[str] = {
+            line for line in text.splitlines() if line.partition("\t")[2] not in clean
+        }
+        self.record("", [])
+
+    def untold(self, who: str, lines: Sequence[str]) -> list[str]:
+        """The lines, without the unpushed rows ``who`` has already had."""
+        new = {row for row, key in self._rows if f"{who}\t{key}" not in self._told}
+        had = dict(self._rows).keys() - new
+        return [x for x in lines if x not in had]
+
+    def record(self, who: str, lines: Sequence[str]) -> None:
+        """Remember that ``who`` has had these lines."""
+        self._told |= {f"{who}\t{key}" for row, key in self._rows if row in lines}
+        text = "".join(f"{line}\n" for line in sorted(self._told))
+        divisions.atomic_write(self._path, text)
 
 
 def _unacked(row: JsonObject, now: float) -> bool:

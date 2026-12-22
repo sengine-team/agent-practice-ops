@@ -10,11 +10,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
 _LIMIT = 128
 _INTERVAL = 86_400  # The garden timer runs once a day.
-_ORIGIN = "refs/remotes/origin/master"
+_REMOTE = "refs/remotes/origin/"
 
 
 def _git(repo: Path, deadline: float, *args: str) -> str:
@@ -47,25 +47,44 @@ def _archive_verdict(repo: Path, deadline: float, tip: str, origin: str) -> str:
     return "landed"
 
 
-def _unpushed(repo: Path, deadline: float) -> list[str]:
-    """Report a master whose oldest first-parent commit off origin is a day old."""
+def _default_branch(repo: Path, deadline: float) -> str:
+    """The branch ``origin/HEAD`` names, or master when it names none."""
+    head = ("for-each-ref", "--format=%(symref)", _REMOTE + "HEAD")
+    return _git(repo, deadline, *head).removeprefix(_REMOTE) or "master"
+
+
+def _unpushed(
+    repo: Path, deadline: float, key: str, found: dict[str, str | None]
+) -> list[str]:
+    """Report a default branch a day behind origin; record it, or that it is clean."""
     try:
         local = ("config", "--type=bool", "--default=false", "--get")
         if _git(repo, deadline, *local, "agent-ops.localOnly") == "true":
+            found[key] = None
             return []
-        ahead = f"{_ORIGIN}..refs/heads/master"
+        branch = _default_branch(repo, deadline)
+        ahead = f"{_REMOTE}{branch}..refs/heads/{branch}"
         times = _git(repo, deadline, "log", "--first-parent", "--format=%ct", ahead)
     except (OSError, subprocess.SubprocessError):
-        return []  # No master, no origin or no answer: nothing to compare.
+        return []  # No branch, no origin or no answer: neither behind nor clean.
     ages = [time.time() - int(line) for line in times.splitlines()]
-    if not ages or max(ages) < _INTERVAL:
+    if max(ages, default=0) < _INTERVAL:
+        found[key] = None
         return []
-    count = len(ages)
-    return [f"unpushed ({repo.name}) master is {count} commits ahead for over a day"]
+    row = f"unpushed ({repo.name}) {branch} is {len(ages)} commits ahead of origin; oldest unpushed commit is over a day old"
+    found[key] = row
+    return [row]
 
 
-def _scan(repo: Path, deadline: float) -> list[str]:
-    return [*_unpushed(repo, deadline), *_archives(repo, deadline)]
+def _key(repo: Path, common: Path, skip: Callable[[Path], bool]) -> str | None:
+    return None if skip(repo) or skip(common.parent) else str(common)
+
+
+def _scan(
+    repo: Path, deadline: float, key: str | None, found: dict[str, str | None]
+) -> list[str]:
+    unpushed = _unpushed(repo, deadline, key, found) if key else []
+    return [*unpushed, *_archives(repo, deadline)]
 
 
 def _archives(repo: Path, deadline: float) -> list[str]:
@@ -80,10 +99,10 @@ def _archives(repo: Path, deadline: float) -> list[str]:
         ).splitlines()
         if not refs:
             return []
+        branch = _default_branch(repo, deadline)
         try:
-            origin = _git(
-                repo, deadline, "rev-parse", "--verify", _ORIGIN + "^{commit}"
-            )
+            tip = f"{_REMOTE}{branch}^{{commit}}"
+            origin = _git(repo, deadline, "rev-parse", "--verify", tip)
         except subprocess.CalledProcessError:
             origin = ""
         landed = 0
@@ -98,29 +117,28 @@ def _archives(repo: Path, deadline: float) -> list[str]:
         if len(refs) > _LIMIT:
             rows.append(f"archive incomplete ({repo.name}) first {_LIMIT} refs only")
         return [
-            f"archives ({repo.name}) local origin/master {origin or 'unknown'}, {landed} ancestors, {len(refs[:_LIMIT]) - landed} need review",
+            f"archives ({repo.name}) local origin/{branch} {origin or 'unknown'}, {landed} ancestors, {len(refs[:_LIMIT]) - landed} need review",
             *rows,
         ]
     except (ValueError, OSError, subprocess.SubprocessError):
         return [f"archive incomplete ({repo.name}) unable to inspect local refs"]
 
 
-def inventory(repos: Mapping[Path, str], grouped: dict[str, list[str]]) -> list[str]:
-    """Scan each common Git directory once. Only ancestry proves landing here."""
+def inventory(
+    repos: Mapping[Path, str],
+    grouped: dict[str, list[str]],
+    unpushed: dict[str, str | None] | None = None,
+    skip: Callable[[Path], bool] = lambda _: False,
+) -> list[str]:
+    """Scan each Git directory once; ``unpushed`` maps each to its row, or None."""
+    found: dict[str, str | None] = {} if unpushed is None else unpushed
     deadline = time.monotonic() + 30
     groups: dict[Path, tuple[Path, set[str]]] = {}
     findings: list[str] = []
     for repo, owner in repos.items():
         try:
-            common = Path(
-                _git(
-                    repo,
-                    deadline,
-                    "rev-parse",
-                    "--path-format=absolute",
-                    "--git-common-dir",
-                )
-            ).resolve()
+            find = ("rev-parse", "--path-format=absolute", "--git-common-dir")
+            common = Path(_git(repo, deadline, *find)).resolve()
         except (ValueError, OSError, subprocess.SubprocessError):
             findings.append(f"archive incomplete ({repo.name}) no local Git inventory")
             continue
@@ -130,9 +148,17 @@ def inventory(repos: Mapping[Path, str], grouped: dict[str, list[str]]) -> list[
             (
                 repo,
                 owners,
-                pool.submit(_scan, repo, deadline) if len(owners) == 1 else None,
+                pool.submit(
+                    _scan,
+                    repo,
+                    deadline,
+                    _key(repo, common, skip),
+                    found,
+                )
+                if len(owners) == 1
+                else None,
             )
-            for repo, owners in groups.values()
+            for common, (repo, owners) in groups.items()
         ]
         for repo, owners, job in jobs:
             rows = (

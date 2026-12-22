@@ -44,34 +44,96 @@ def test_archives(tmp_path: Path) -> None:
     assert "archive unknown" in rows[1]
 
 
-def test_repo_ahead_of_origin_for_an_interval_is_reported(tmp_path: Path) -> None:
-    def git(*args: str, age: int = 0) -> str:
+class _Repo:
+    """A checkout with a tracking ref and commits of a chosen age."""
+
+    def __init__(self, path: Path, branch: str = "master") -> None:
+        self.path = path
+        self.branch = branch
+        path.mkdir(parents=True, exist_ok=True)
+        _ = self.git("init", "-q", "-b", branch)
+        _ = self.git("config", "user.name", "Test")
+        _ = self.git("config", "user.email", "test@example.invalid")
+        self.commit("pushed", age=900_000)
+        self.push()
+        if branch != "master":
+            head = f"refs/remotes/origin/{branch}"
+            _ = self.git("symbolic-ref", "refs/remotes/origin/HEAD", head)
+
+    def git(self, *args: str, age: int = 0) -> str:
         when = f"{int(time.time()) - age} +0000"
         return subprocess.run(
-            ["git", "-C", str(tmp_path), *args],
+            ["git", "-C", str(self.path), *args],
             env={**os.environ, "GIT_COMMITTER_DATE": when},
             check=True,
             capture_output=True,
             text=True,
         ).stdout.strip()
 
-    _ = git("init", "-b", "master")
-    _ = git("config", "user.name", "Test")
-    _ = git("config", "user.email", "test@example.invalid")
-    _ = git("commit", "--allow-empty", "-m", "pushed", age=900_000)
-    _ = git("update-ref", "refs/remotes/origin/master", "HEAD")
-    _ = git("commit", "--allow-empty", "-m", "fresh")
+    def commit(self, message: str, age: int = 0) -> None:
+        _ = self.git("commit", "-q", "--allow-empty", "-m", message, age=age)
+
+    def push(self) -> None:
+        _ = self.git("update-ref", f"refs/remotes/origin/{self.branch}", "HEAD")
+
+
+def _row(name: str, branch: str = "master", count: int = 1) -> str:
+    return (
+        f"unpushed ({name}) {branch} is {count} commits ahead of origin; "
+        "oldest unpushed commit is over a day old"
+    )
+
+
+def test_repo_ahead_of_origin_for_an_interval_is_reported(tmp_path: Path) -> None:
+    repo = _Repo(tmp_path)
+    repo.commit("fresh")
     assert garden_archive.inventory({tmp_path: "division"}, {}) == []
 
-    _ = git("commit", "--amend", "--allow-empty", "-m", "old", age=90_000)
-    _ = git("commit", "--allow-empty", "-m", "newer")
+    _ = repo.git("commit", "-q", "--amend", "--allow-empty", "-m", "old", age=90_000)
+    repo.commit("newer")
     grouped: dict[str, list[str]] = {}
-    [row] = garden_archive.inventory({tmp_path: "division"}, grouped)
-    assert row == f"unpushed ({tmp_path.name}) master is 2 commits ahead for over a day"
-    assert grouped == {"division": [row]}
+    rows = garden_archive.inventory({tmp_path: "division"}, grouped)
+    assert rows == [_row(tmp_path.name, count=2)]
+    assert grouped == {"division": rows}
 
-    _ = git("config", "agent-ops.localOnly", "true")
+    _ = repo.git("config", "agent-ops.localOnly", "true")
     assert garden_archive.inventory({tmp_path: "division"}, {}) == []
+
+
+def test_scan_says_which_repositories_are_behind_and_which_are_clean(
+    tmp_path: Path,
+) -> None:
+    repo = _Repo(tmp_path)
+    repos = {tmp_path: "division"}
+    key = str((tmp_path / ".git").resolve())
+    repo.commit("old", age=90_000)
+    unpushed: dict[str, str | None] = {}
+    rows = garden_archive.inventory(repos, {}, unpushed)
+    assert rows == [_row(tmp_path.name)]
+    assert unpushed == {key: rows[0]}
+
+    repo.push()
+    assert garden_archive.inventory(repos, {}, unpushed) == []
+    assert unpushed == {key: None}
+
+
+def test_default_branch_comes_from_origin_head(tmp_path: Path) -> None:
+    repo = _Repo(tmp_path, "main")
+    repo.commit("old", age=90_000)
+
+    rows = garden_archive.inventory({tmp_path: "division"}, {})
+
+    assert rows == [_row(tmp_path.name, "main")]
+
+
+def test_archives_are_compared_with_the_default_branch(tmp_path: Path) -> None:
+    repo = _Repo(tmp_path, "main")
+    _ = repo.git("update-ref", "refs/archive/done", "HEAD")
+
+    [summary] = garden_archive.inventory({tmp_path: "division"}, {})
+
+    assert "local origin/main" in summary
+    assert "1 ancestors, 0 need review" in summary
 
 
 def test_scan_is_bounded_and_local(tmp_path: Path) -> None:

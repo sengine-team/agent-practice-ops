@@ -23,6 +23,7 @@ from agent_ops import (
     garden_plans,
     garden_report,
     garden_repos,
+    garden_scan,
     handoffs,
     paths,
     runs,
@@ -881,3 +882,126 @@ def test_sprawl_intake_keyed_by_rule_and_division(
     _ = garden.run_garden(one, now=now + 120, exec_fn=fake_exec)
     (again,) = handoffs.list_handoffs("alpha")
     assert (again.id, again.message) == (item.id, item.message)
+
+
+def test_garden_scan_skips_upstream_and_excluded_unpushed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    mine, vendor, quiet = (tmp_path / name for name in ("mine", "vendor", "quiet"))
+    for repo in (mine, vendor, quiet):
+        _old_unpushed_repo(repo)
+    monkeypatch.setattr(garden_report, "is_upstream", lambda path: path == vendor)
+    monkeypatch.setattr(garden_report, "recurrence_exclusions", lambda: {quiet})
+    scope = GardenScope("d", 0, 0, {}, None, (mine, vendor, quiet), None)
+    cfg = garden_report.GardenOptions(archive_scan=True)
+
+    [row] = garden_scan._inventory(scope, {}, cfg, {})
+
+    assert row.startswith("unpushed (mine)")
+
+
+def _old_unpushed_repo(repo: Path) -> None:
+    """A master one day-old commit ahead of its tracking ref."""
+    env = {**os.environ, "GIT_COMMITTER_DATE": "1000000000 +0000"}
+    base = ["git", "-C", str(repo), "-c", "user.name=T", "-c", "user.email=t@e.invalid"]
+    _ = subprocess.run(["git", "init", "-q", "-b", "master", str(repo)], check=True)
+    for args in (
+        ("commit", "-qm", "pushed", "--allow-empty"),
+        ("update-ref", "refs/remotes/origin/master", "HEAD"),
+        ("commit", "-qm", "old", "--allow-empty"),
+    ):
+        _ = subprocess.run([*base, *args], env=env, check=True)
+
+
+def test_each_recipient_is_told_of_an_unpushed_repo_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("STATE", "CONFIG", "DATA"):
+        monkeypatch.setenv(f"XDG_{name}_HOME", str(tmp_path / name))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    _write(
+        paths.config_file(),
+        '[divisions.alpha]\nshort = "a"\nrepo_prefixes = ["alpha-"]\n'
+        '[divisions.beta]\nshort = "b"\nrepo_prefixes = ["beta-"]\n',
+    )
+    alpha, beta = tmp_path / "alpha-repo", tmp_path / "beta-repo"
+    for repo in (alpha, beta):
+        _old_unpushed_repo(repo)
+    told: list[tuple[str, str]] = []
+    failing = {"beta"}
+
+    def notify_oversee(summary: str, *_args: object, **_kwargs: object) -> bool:
+        told.append(("oversee", summary))
+        return "oversee" not in failing
+
+    def wake_agent(
+        target: str, body: str, *, division: str, **_kwargs: object
+    ) -> wake.WakeResult:
+        told.append((division, body))
+        return wake.WakeResult("failed" if division in failing else "queued", target)
+
+    monkeypatch.setattr(garden_host, "notify_oversee", notify_oversee)
+    monkeypatch.setattr(wake, "wake_agent", wake_agent)
+    opts = garden.GardenOptions(repos=(alpha, beta), archive_scan=True, notify=True)
+
+    def run() -> dict[str, list[str]]:
+        """Which repositories each recipient's message named on this run."""
+        told.clear()
+        digest = garden.run_garden(opts, exec_fn=lambda *_a: CommandResult(0))
+        assert any(line.startswith("unpushed (") for line in digest.findings)
+        return {
+            who: [r for r in ("alpha-repo", "beta-repo") if f"unpushed ({r})" in body]
+            for who, body in told
+            if "unpushed (" in body
+        }
+
+    both = ["alpha-repo", "beta-repo"]
+    assert run() == {"oversee": both, "alpha": ["alpha-repo"], "beta": ["beta-repo"]}
+    assert run() == {"beta": ["beta-repo"]}
+    assert run() == {"beta": ["beta-repo"]}
+    failing.clear()
+    assert run() == {"beta": ["beta-repo"]}
+    assert run() == {}
+
+    git = ["git", "-C", str(alpha)]
+    _ = subprocess.run(
+        [*git, "update-ref", "refs/remotes/origin/master", "HEAD"], check=True
+    )
+    _ = garden.run_garden(opts, exec_fn=lambda *_a: CommandResult(0))
+    _ = subprocess.run(
+        [*git, "update-ref", "refs/remotes/origin/master", "HEAD^"], check=True
+    )
+    assert run() == {"oversee": ["alpha-repo"], "alpha": ["alpha-repo"]}
+
+
+@pytest.mark.parametrize("pushed", ["x", "y"])
+def test_clones_with_the_same_row_are_all_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pushed: str
+) -> None:
+    for name in ("STATE", "CONFIG", "DATA"):
+        monkeypatch.setenv(f"XDG_{name}_HOME", str(tmp_path / name))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    repos = tuple(tmp_path / side / "clone" for side in ("x", "y"))
+    for repo in repos:
+        repo.parent.mkdir()
+        _old_unpushed_repo(repo)
+    told: list[str] = []
+
+    def notify_oversee(summary: str, *_args: object, **_kwargs: object) -> bool:
+        told.append(summary)
+        return True
+
+    monkeypatch.setattr(garden_host, "notify_oversee", notify_oversee)
+    opts = garden.GardenOptions(repos=repos, archive_scan=True, notify=True)
+    _ = garden.run_garden(opts, exec_fn=lambda *_a: CommandResult(0))
+    assert "unpushed (clone)" in told[-1]
+    git = ["git", "-C", str(tmp_path / pushed / "clone")]
+    _ = subprocess.run(
+        [*git, "update-ref", "refs/remotes/origin/master", "HEAD"], check=True
+    )
+    told.clear()
+
+    _ = garden.run_garden(opts, exec_fn=lambda *_a: CommandResult(0))
+
+    assert not any("unpushed (clone)" in summary for summary in told)

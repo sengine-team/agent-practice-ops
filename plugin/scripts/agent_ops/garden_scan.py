@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import collections
+from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from agent_ops import (
@@ -34,7 +35,6 @@ from agent_ops.garden_repos import scan_repo as scan_repo
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
-    from pathlib import Path
 
     from agent_ops.garden_host import ExecFn
 
@@ -94,6 +94,7 @@ class GardenFindings(NamedTuple):
     markdown: str
     loop_health: garden_loop_health.LoopHealthReport | None = None
     usage_signals: garden_usage_signals.Report | None = None
+    unpushed: tuple[tuple[str, str | None], ...] = ()  # Repository and its row.
 
 
 class PriorFindings(NamedTuple):
@@ -102,12 +103,32 @@ class PriorFindings(NamedTuple):
     stale_upkeep: Sequence[str] = ()
 
 
+def _archive_rows(
+    repos: Mapping[Path, str],
+    grouped: dict[str, list[str]],
+    unpushed: dict[str, str | None],
+) -> list[str]:
+    try:
+        excluded = garden_report.recurrence_exclusions()
+    except (OSError, ValueError):
+        excluded = set[Path]()  # The repair scan reports the bad setting.
+    return garden_archive.inventory(
+        repos,
+        grouped,
+        unpushed,
+        lambda repo: repo in excluded or garden_report.is_upstream(repo),
+    )
+
+
 def _inventory(
-    scope: GardenScope, grouped: dict[str, list[str]], archive_scan: bool
+    scope: GardenScope,
+    grouped: dict[str, list[str]],
+    cfg: garden_report.GardenOptions,
+    unpushed: dict[str, str | None],
 ) -> list[str]:
     loaded = scope.loaded
     inventory: list[str] = []
-    if archive_scan:
+    if cfg.archive_scan:
         paused = division_pause.paused()
         repos: dict[Path, str] = {}
         for repo in scope.repos:
@@ -116,7 +137,7 @@ def _inventory(
                 scope.allowed is None or owner in scope.allowed
             ):
                 repos[repo] = owner
-        inventory = garden_archive.inventory(repos, grouped)
+        inventory = _archive_rows(repos, grouped, unpushed)
     for worktree, line in build_monitor.stalls(
         paths.state_dir(), dispatch_worktree_store.build_lifecycles()
     ):
@@ -178,7 +199,8 @@ def collect_findings(
         explicit=bool(cfg.repos),
         native=garden_loop_health.native_turns(usage.sessions, _codex_lines),
     )
-    inventory = _inventory(scope, grouped, cfg.archive_scan)
+    unpushed: dict[str, str | None] = {}
+    inventory = _inventory(scope, grouped, cfg, unpushed)
     system = [
         *inventory,
         *host,
@@ -223,6 +245,7 @@ def collect_findings(
         garden_usage_signals_render.append_markdown(markdown, signals),
         loop_health,
         signals,
+        tuple(unpushed.items()),
     )
 
 

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Literal
 
 from agent_ops.verification_link_git import resolve_commit
 from agent_ops.verification_live import resolve_live_binary, verify_live
-from agent_ops.verification_receipt import rows_of
+from agent_ops.verification_receipt import SHIPPED_BEFORE, rows_of
 from agent_ops.verification_verify import VerifyRequest
 
 if TYPE_CHECKING:
@@ -29,6 +29,7 @@ class GateDecision:
     partial_plans: tuple[str, ...] = ()
     receipts: tuple[dict[str, object], ...] = ()
     deferred: tuple[str, ...] = ()  # Units only checkable after install.
+    warnings: tuple[str, ...] = ()  # Timeouts on plans this install does not deliver.
 
 
 def decide_gate(reasons: list[str], mode: GateMode) -> GateVerdict:
@@ -72,38 +73,84 @@ def _live_targets(unit: dict[str, object]) -> list[str]:
     ]
 
 
+def verdicts_of(value: object) -> dict[str, str]:
+    """A stored ``{unit: verdict}`` object."""
+    return {u: str(said) for row in rows_of([value]) for u, said in row.items()}
+
+
+def _stopped_checks(unit: dict[str, object]) -> dict[tuple[str, str], str]:
+    return {
+        (str(c.get("kind", "")), str(c.get("target", ""))): str(c.get("output"))
+        for c in rows_of(unit.get("checks"))
+        if c.get("incomplete") and c.get("kind") != "live"
+    }
+
+
+def _regressed(name: str, post: dict[str, object], shipped: bool) -> list[str]:
+    said = post.get("verdict")
+    if not shipped or said in ("shipped", "not-run", "unchecked"):
+        return []
+    return [f"regressed unit {name}: was shipped on the installed commit, now {said}"]
+
+
+def _compare_unit(
+    name: str,
+    pre_u: dict[str, object] | None,
+    post_u: dict[str, object],
+    delivered: bool,
+) -> tuple[list[str], list[str]]:
+    reasons = [
+        f"could not check {name}: {check.get('output')} ({check.get('target')})"
+        if check.get("incomplete")
+        else f"live check failed for {name}: {check.get('target')}"
+        for check in rows_of(post_u.get("checks"))
+        if check.get("kind") == "live" and check.get("outcome") != "pass"
+    ]
+    if pre_u is None:
+        reasons.append(f"unit {name} missing from pre-install receipt")
+        return reasons, []
+    if _live_targets(pre_u) != _live_targets(post_u):
+        reasons.append(f"live check targets differ for {name}")
+    # Outside the delivered plans only a regression or a live check refuses.
+    warnings = [
+        f"could not check {name}: {output} ({target})"
+        for (_, target), output in (
+            _stopped_checks(pre_u) | _stopped_checks(post_u)
+        ).items()
+        if not delivered
+    ]
+    pre_shared = _shared_outcomes(pre_u)
+    shared_keys = {(k, t) for k, t, _ in pre_shared}
+    if pre_shared != _shared_outcomes(post_u, shared_keys):
+        mismatch = f"post-install mismatch for {name}: shared checks differed"
+        (reasons if delivered else warnings).append(mismatch)
+    return reasons, warnings
+
+
 def _compare_plan(
     plan: str, pre: dict[str, object], post: dict[str, object]
-) -> list[str]:
-    reasons: list[str] = []
+) -> tuple[list[str], list[str]]:
+    """Compare one plan; a receipt not marked otherwise counts as delivered."""
+    delivered = pre.get("delivered") is not False
     pre_units = {str(u.get("id", "")): u for u in rows_of(pre.get("units"))}
     post_units = {str(u.get("id", "")): u for u in rows_of(post.get("units"))}
-    reasons.extend(
+    reasons = [
         f"unit {plan}#{uid} missing from post-install receipt"
         for uid in pre_units
         if uid not in post_units
-    )
+    ]
+    warnings: list[str] = []
+    before = verdicts_of(pre.get("live_verdicts"))
     for uid, post_u in post_units.items():
         reasons.extend(
-            f"could not check {plan}#{uid}: {check.get('output')} ({check.get('target')})"
-            if check.get("incomplete")
-            else f"live check failed for {plan}#{uid}: {check.get('target')}"
-            for check in rows_of(post_u.get("checks"))
-            if check.get("kind") == "live" and check.get("outcome") != "pass"
+            _regressed(f"{plan}#{uid}", post_u, before.get(uid) in SHIPPED_BEFORE)
         )
-        pre_u = pre_units.get(uid)
-        if pre_u is None:
-            reasons.append(f"unit {plan}#{uid} missing from pre-install receipt")
-            continue
-        if _live_targets(pre_u) != _live_targets(post_u):
-            reasons.append(f"live check targets differ for {plan}#{uid}")
-        pre_shared = _shared_outcomes(pre_u)
-        shared_keys = {(k, t) for k, t, _ in pre_shared}
-        if pre_shared != _shared_outcomes(post_u, shared_keys):
-            reasons.append(
-                f"post-install mismatch for {plan}#{uid}: shared checks differed"
-            )
-    return reasons
+        found, said = _compare_unit(
+            f"{plan}#{uid}", pre_units.get(uid), post_u, delivered
+        )
+        reasons.extend(found)
+        warnings.extend(said)
+    return reasons, warnings
 
 
 def post_install_gate(
@@ -114,7 +161,11 @@ def post_install_gate(
     mode: GateMode = "observe",
     live_binary: Path | None = None,
 ) -> GateDecision:
-    """Verify the installed live binary matches pre-install receipts and live checks."""
+    """Verify the installed live binary matches pre-install receipts and live checks.
+
+    On a plan the pre-install receipt marks as not delivered, a timeout only warns.
+    A live check that times out always counts: the installed command is broken.
+    """
     root = repo_root(repo)
     try:
         sha = resolve_commit(root, candidate)
@@ -127,21 +178,27 @@ def post_install_gate(
         reasons.append(f"live commit {live_sha[:12]} differs from candidate {sha[:12]}")
     receipt_ids: list[str] = []
     post_receipts: list[dict[str, object]] = []
+    warnings: list[str] = []
     for pre in pre_receipts:
         plan = str(pre.get("plan", ""))
         try:
-            post = verify_live(VerifyRequest(root, root / plan, ""), live_binary=binary)
+            shipped_before = verdicts_of(pre.get("live_verdicts"))
+            request = VerifyRequest(root, root / plan, "", carried=shipped_before)
+            post = verify_live(request, live_binary=binary)
         except (OSError, ValueError) as exc:
             reasons.append(f"cannot verify live {plan}: {exc}")
             continue
         post_receipts.append(post)
         receipt_ids.append(str(post.get("id", "")))
         if live_sha == sha:  # Another commit's receipt is evidence, not a match.
-            reasons.extend(_compare_plan(plan, pre, post))
+            found, said = _compare_plan(plan, pre, post)
+            reasons.extend(found)
+            warnings.extend(said)
 
     return GateDecision(
         verdict=decide_gate(reasons, mode),
         reasons=tuple(reasons),
         receipt_ids=tuple(receipt_ids),
         receipts=tuple(post_receipts),
+        warnings=tuple(warnings),
     )

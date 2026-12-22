@@ -489,6 +489,11 @@ def test_install_after_a_killed_one_reports_it_and_skips_its_build(host: Host) -
 
     _ = _assert_rolled_back(host, done, third, first)
     assert f"install of {second} did not finish" in done.stderr
+    # A refused install settles nothing about the killed one; a completed one does.
+    again = host.install("--delivers", "none")
+    assert f"install of {second} did not finish" in again.stderr
+    _set_rules(host, "observe")
+    assert host.install("--delivers", "none").returncode == 0
     assert "did not finish" not in host.install("--delivers", "none").stderr
 
 
@@ -534,6 +539,99 @@ def test_refused_install_without_the_command_changes_nothing(host: Host) -> None
     assert "plugin install" not in host.host_calls()
 
 
+def _unfinished(host: Host) -> Path:
+    return host.home / _PROVIDERS / ".install-unfinished"
+
+
+def test_interrupted_install_keeps_the_build_the_owner_chose(host: Host) -> None:
+    first = host.publish({_PLAN: _contract(_LIVE)})
+    assert host.install("--delivers", _PLAN).returncode == 0
+    _ = host.publish({"note.txt": "x\n"})
+    assert host.install("--delivers", _PLAN).returncode == 0
+    host.command.unlink()
+    host.command.symlink_to(host.home / _PROVIDERS / first / "plugin/scripts/agent-ops")
+    _ = host.publish({"note.txt": "y\n"})
+    host.shim("agy", 'if [[ $* == "plugin install"* ]]; then exit 3; fi')
+
+    done = host.install("--host", "agy", "--delivers", _PLAN)
+
+    assert done.returncode != 0
+    assert host.installed() == first
+
+
+def test_failed_history_edit_still_files_the_blocker(host: Host) -> None:
+    first, second = _good_then_bad(host)
+    host.shim("sed", 'if [[ $1 == -Ei ]]; then exit 4; fi\nexec "$real" "$@"')
+
+    done = host.install("--delivers", "none")
+
+    assert done.returncode == 1
+    assert host.installed() == first
+    [blocker] = host.briefs("blocker")
+    assert second[:12] in blocker.title
+    assert "install history" in done.stderr
+
+
+def test_uninstall_clears_the_unfinished_marker(host: Host) -> None:
+    _ = host.publish({_PLAN: _contract(_LIVE)})
+    assert host.install("--delivers", _PLAN).returncode == 0
+    _ = _unfinished(host).write_text(f"{'0' * 40} command\n", encoding="utf-8")
+
+    done = host.install("--uninstall")
+
+    assert done.returncode == 0, done.stderr
+    assert not _unfinished(host).exists()
+
+
+def test_stopped_check_without_the_command_leaves_no_marker(host: Host) -> None:
+    _ = host.publish({_PLAN: _contract(_LIVE)})
+    assert host.install("--delivers", _PLAN).returncode == 0
+    _ = host.publish({"note.txt": "x\n"})
+    host.shim(
+        "python3",
+        'if [[ $* == *post-gate.json* ]]; then kill -TERM $PPID; exit 0; fi\nexec "$real" "$@"',
+    )
+
+    done = host.install("--host", "agy", "--skip-cli", "--delivers", _PLAN)
+
+    assert done.returncode == -15
+    assert not _unfinished(host).exists()
+
+
+def test_install_warns_about_a_timeout_on_a_plan_it_does_not_deliver(
+    host: Host,
+) -> None:
+    limits = host.repo / "plugin/scripts/agent_ops/verification_scratch.py"
+    text = limits.read_text(encoding="utf-8")
+    assert "check_seconds: float = 300.0" in text
+    entry = host.repo / "plugin/scripts/agent-ops"
+    head = "import sys\n"
+    body = entry.read_text(encoding="utf-8")
+    assert head in body
+    commit = host.publish(
+        {
+            str(limits.relative_to(host.repo)): text.replace(
+                "check_seconds: float = 300.0", "check_seconds: float = 3.0"
+            ),
+            str(entry.relative_to(host.repo)): body.replace(
+                head,
+                f"{head}if '--slow' in sys.argv:\n    os.execlp('sleep', 'sleep', '30')\n",
+            ),
+            _PLAN: _contract(
+                '{ kind = "cli", argv = ["plugin/scripts/agent-ops", "--slow"],'
+                ' expect = "x" }'
+            ),
+        }
+    )
+
+    done = host.install("--delivers", "none")
+
+    assert done.returncode == 0, done.stderr
+    assert f"pre-install: warning: could not check {_PLAN}#u1" in done.stderr
+    assert f"post-install: warning: could not check {_PLAN}#u1" in done.stderr
+    assert host.installed() == commit
+
+
 def test_blocker_that_cannot_be_filed_is_printed(host: Host) -> None:
     first = host.publish({_PLAN: _contract(_LIVE)})
     assert host.install("--delivers", _PLAN).returncode == 0
@@ -551,3 +649,98 @@ def test_blocker_that_cannot_be_filed_is_printed(host: Host) -> None:
 
 if sys.platform == "darwin":
     pytest.skip("the installer needs GNU coreutils", allow_module_level=True)
+
+
+def test_hanging_installed_command_rolls_back_even_when_nothing_is_delivered(
+    host: Host,
+) -> None:
+    first = host.publish({_PLAN: _contract(_LIVE)})
+    assert host.install("--delivers", _PLAN).returncode == 0
+    limits = host.repo / "plugin/scripts/agent_ops/verification_scratch.py"
+    entry = host.repo / "plugin/scripts/agent-ops"
+    hang = "if sys.argv[1:] == ['consolidate', '--help']:\n    os.execlp('sleep', 'sleep', '30')\n"
+    second = host.publish(
+        {
+            str(limits.relative_to(host.repo)): limits.read_text(
+                encoding="utf-8"
+            ).replace("check_seconds: float = 300.0", "check_seconds: float = 3.0"),
+            str(entry.relative_to(host.repo)): entry.read_text(
+                encoding="utf-8"
+            ).replace("import sys\n", f"import sys\n{hang}"),
+            _PLAN: _contract(
+                '{ kind = "live", argv = ["agent-ops", "consolidate", "--help"],'
+                ' expect = "--division" }'
+            ),
+        }
+    )
+
+    done = host.install("--delivers", "none")
+
+    blocker = _assert_rolled_back(host, done, second, first)
+    assert "could not check" in blocker.summary
+
+
+_KILL_AT_AGY = 'if [[ $* == "plugin install"* ]]; then kill -KILL $PPID; fi'
+
+
+def test_hosts_only_install_keeps_the_killed_command_unproven(host: Host) -> None:
+    _, second = _good_then_bad(host)
+    host.shim(
+        "python3",
+        'if [[ $* == *post-gate.json* ]]; then kill -KILL $PPID; exit 0; fi\nexec "$real" "$@"',
+    )
+    assert host.install("--delivers", "none").returncode == -9
+    (host.root / "b/python3").unlink()
+    _ = host.publish({_PLAN: _contract(_LIVE)})
+
+    hosts_only = host.install("--host", "agy", "--skip-cli", "--delivers", _PLAN)
+
+    assert hosts_only.returncode == 0, hosts_only.stderr
+    assert host.installed() == second
+    _ = host.publish({"note.txt": "x\n"})
+    host.shim("agy", 'if [[ $* == "plugin install"* ]]; then exit 3; fi')
+    done = host.install("--host", "agy", "--delivers", _PLAN)
+    assert f"install of {second} did not finish" in done.stderr
+    assert host.installed() != second
+
+
+def test_command_only_install_keeps_the_killed_host_unproven(host: Host) -> None:
+    _ = host.publish({_PLAN: _contract(_LIVE)})
+    assert host.install("--delivers", _PLAN).returncode == 0
+    killed = host.publish({"note.txt": "x\n"})
+    host.shim("agy", _KILL_AT_AGY)
+    assert host.install("--host", "agy", "--delivers", _PLAN).returncode == -9
+    host.shim("agy", "exit 0")
+
+    assert host.install("--delivers", _PLAN).returncode == 0
+
+    again = host.install("--delivers", _PLAN)
+    assert f"install of {killed} did not finish" in again.stderr
+    assert host.install("--host", "agy", "--delivers", _PLAN).returncode == 0
+    assert "did not finish" not in host.install("--delivers", _PLAN).stderr
+
+
+def test_marker_entry_for_a_missing_host_is_dropped_once(host: Host) -> None:
+    _ = host.publish({_PLAN: _contract(_LIVE)})
+    assert host.install("--delivers", _PLAN).returncode == 0
+    _ = _unfinished(host).write_text(f"{'0' * 40} nosuchhost\n", encoding="utf-8")
+    # A refused install restores the marker, so only the drop can remove the entry.
+    _ = host.publish({_PLAN: _contract(_BAD_LIVE)})
+
+    first = host.install("--delivers", "none")
+
+    assert "nosuchhost is not installed, so its entry is dropped" in first.stderr
+    assert "nosuchhost" not in host.install("--delivers", "none").stderr
+
+
+def test_marker_line_without_an_item_means_the_command(host: Host) -> None:
+    _ = host.publish({_PLAN: _contract(_LIVE)})
+    assert host.install("--delivers", _PLAN).returncode == 0
+    _ = _unfinished(host).write_text("0" * 40 + "\n", encoding="utf-8")
+
+    hosts_only = host.install("--host", "agy", "--skip-cli", "--delivers", _PLAN)
+
+    assert "command may be unproven" in hosts_only.stderr
+    assert _unfinished(host).exists()
+    assert host.install("--delivers", _PLAN).returncode == 0
+    assert not _unfinished(host).exists()
