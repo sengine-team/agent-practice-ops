@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -21,6 +22,10 @@ if TYPE_CHECKING:
     from agent_ops.message import DeliveryRequest, MessageResult
     from agent_ops.message_pointer import PointerResult
     from agent_ops.message_receipts import DeliveryMode, MessageReceipt
+
+
+# No new send starts later, so a pass waits about 30 s with the last desk's 5.
+_PASS_WAIT_S = 25.0
 
 
 @dataclass(frozen=True)
@@ -205,8 +210,9 @@ def flush_pointers(only: str = "", herdr: Runner | None = None) -> list[PointerR
     results = pointer_retire.retire_gone_workers(runner, only)
     owed = sorted(
         _msg.owed_pointer_desks(only).items(),
-        key=lambda pair: wake.queue_priority(pair[0]),
+        key=lambda pair: wake.pass_order(pair[0]),
     )
+    deadline = time.monotonic() + _PASS_WAIT_S
     for queue, desk in owed:
         unread, prompt = wake.queue_pointer_hooks(queue, prompt_agent)
         marks = (lambda q=queue, d=desk: {q: d}, unread, wake.pointer_mark)
@@ -217,6 +223,7 @@ def flush_pointers(only: str = "", herdr: Runner | None = None) -> list[PointerR
             runner,
             lambda q, ids: wake.prompt_with_watermark(q, ids, lambda: ""),
             wake.forget_notified,
+            deadline,
         )
         with wake.pointer_lock(queue):
             results.extend(pointer.flush(desks, queue))

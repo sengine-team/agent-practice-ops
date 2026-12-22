@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -223,7 +224,12 @@ def test_garden_keeps_a_clean_nudge_while_the_merged_worktree_is_dirty(
 @pytest.mark.parametrize("suffix", [".pointer", ".oversee-owed"])
 @pytest.mark.parametrize(
     ("sends", "age", "due"),
-    [(1, 60.0, False), (1, 1860.0, True), (message_screen.SEND_LIMIT, 60.0, True)],
+    [
+        (1, 60.0, False),
+        (1, 1860.0, True),
+        (message_screen.SEND_LIMIT - 1, 60.0, False),
+        (message_screen.SEND_LIMIT, 60.0, True),
+    ],
 )
 def test_unconfirmed_pointer_raises_one_alert_from_its_first_failure(
     tmp_path: Path,
@@ -239,7 +245,8 @@ def test_unconfirmed_pointer_raises_one_alert_from_its_first_failure(
     mark = wake.pointer_mark("oversee").with_suffix(suffix)
     _write(mark, "wake")
     first = mark.stat().st_mtime
-    typing = message_screen.Typing("h-1", "text", sends, first, "idle", "", "", 0)
+    typing = message_screen.typing_before(("h-1",), "text", ({}, ""), prior=None, now=0)
+    typing = replace(typing, sends=sends, first=first)
     message_screen.save_typing(mark.with_suffix(".typing"), typing)
 
     def alerts(now: float) -> list[str]:
@@ -250,3 +257,30 @@ def test_unconfirmed_pointer_raises_one_alert_from_its_first_failure(
     assert len(alerts(first + 3600)) == 1
     if due:
         assert alerts(first + age) == alerts(first + 3600)
+
+
+def test_oversee_mark_with_nothing_typed_is_not_a_finding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENT_OPS_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    mark = wake.pointer_mark("oversee").with_suffix(".oversee-owed")
+    _write(mark, "wake")
+    later = mark.stat().st_mtime + 7200
+    found = scan_comms(paths.state_dir(), {}, now=later)
+    assert [f for f in found if "pointer" in f] == []
+
+
+def test_stuck_desk_gives_one_finding_not_two(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENT_OPS_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    mark = wake.pointer_mark("media")
+    _write(mark, "ovr-media")
+    row = {"id": "h-1", "created": 1000.0, "message": "m"}
+    _write(paths.state_dir() / "handoffs/inbox/media.json", json.dumps([row]))
+    found = scan_comms(paths.state_dir(), {}, now=mark.stat().st_mtime + 7300)
+    assert [f.split(" [")[0] for f in found if "[media]" in f] == [
+        "comms: stale pointer >30m"
+    ]

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import asdict, dataclass
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, final
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -108,6 +108,7 @@ class Typing:
     state_seq: str
     completion_seq: str
     history: int
+    who: str
 
 
 def _history_count(screen: str, text: str) -> int:
@@ -121,6 +122,12 @@ def _field(agent: Mapping[str, object], key: str) -> str:
     return str(agent.get(key, "")).lower()
 
 
+def _who(agent: Mapping[str, object]) -> str:
+    """The pane and agent session, so another occupant is never mistaken."""
+    pane, terminal = _field(agent, "pane_id"), _field(agent, "terminal_id")
+    return f"{pane} {terminal} {_field(agent, 'agent_session')}"
+
+
 def typing_before(
     ids: tuple[str, ...],
     text: str,
@@ -129,17 +136,19 @@ def typing_before(
     prior: Typing | None,
     now: float,
 ) -> Typing:
-    """Record ``pane`` (its agent and screen) before one more send of ``text``."""
-    agent, screen = pane
+    """Record ``pane`` (its agent and recent output) before one more send."""
+    agent, recent = pane
     return Typing(
         " ".join(ids),
         text,
         prior.sends + 1 if prior else 1,
-        prior.first if prior else now,
+        # The alert clock runs on only while some of the same mail waits.
+        prior.first if prior and set(ids) & set(prior.ids.split()) else now,
         _field(agent, "agent_status"),
         _field(agent, "state_change_seq"),
         _field(agent, "completion_seq"),
-        _history_count(screen, text),
+        _history_count(recent, text),
+        _who(agent),
     )
 
 
@@ -153,44 +162,58 @@ def _turned(typing: Typing, agent: Mapping[str, object]) -> bool:
     return not viewed and _field(agent, "state_change_seq") != typing.state_seq
 
 
+def text_taken(typing: Typing, agent: Mapping[str, object], recent: Output) -> bool:
+    """Whether the same session now shows the pointer in its history.
+
+    This is the only proof accepted after the send's own wait.
+    """
+    newly = _history_count(recent.stdout, typing.text) > typing.history
+    return newly and _who(agent) == typing.who
+
+
 def turn_started(
-    typing: Typing, agent: Mapping[str, object] | None, screen: Output
+    typing: Typing,
+    agent: Mapping[str, object] | None,
+    screen: Output,
+    recent: Output,
 ) -> bool:
-    """Whether the pointer left the composer and a turn took it."""
-    if screen.returncode != 0 or draft_in_composer(screen.stdout):
+    """Whether, during the send's wait, a turn took the pointer."""
+    if agent is None or screen.returncode != 0 or draft_in_composer(screen.stdout):
         return False
-    if agent is not None and _turned(typing, agent):
-        return True
-    return _history_count(screen.stdout, typing.text) > typing.history
+    turned = _turned(typing, agent) and _who(agent) == typing.who
+    return turned or text_taken(typing, agent, recent)
 
 
+def new_audience(
+    prior: Typing, ids: tuple[str, ...], agent: Mapping[str, object]
+) -> bool:
+    """Whether the send cap starts again: unsent mail, or another session."""
+    return bool(set(ids) - set(prior.ids.split())) or _who(agent) != prior.who
+
+
+@final
 class _Fields(dict[str, object]):
-    @override
-    def __repr__(self) -> str:
-        return f"_Fields({super().__repr__()})"
-
-
-def _number(raw: object) -> float:
-    return float(raw) if isinstance(raw, (int, float)) else 0.0
+    pass
 
 
 def load_typing(path: Path) -> Typing | None:
     try:
         row: object = json.loads(path.read_text(encoding="utf-8"), object_hook=_Fields)
+        if not isinstance(row, _Fields) or not row.get("text"):
+            return None
+        return Typing(
+            str(row.get("ids", "")),
+            str(row["text"]),
+            int(str(row.get("sends", 0))),
+            float(str(row.get("first", 0))),
+            str(row.get("status", "")),
+            str(row.get("state_seq", "")),
+            str(row.get("completion_seq", "")),
+            int(str(row.get("history", 0))),
+            str(row.get("who", "")),
+        )
     except (OSError, ValueError):
         return None
-    if not isinstance(row, _Fields) or not row.get("text"):
-        return None
-    return Typing(
-        str(row.get("ids", "")),
-        str(row.get("text", "")),
-        int(_number(row.get("sends"))),
-        _number(row.get("first")),
-        str(row.get("status", "")),
-        str(row.get("state_seq", "")),
-        str(row.get("completion_seq", "")),
-        int(_number(row.get("history"))),
-    )
 
 
 def save_typing(path: Path, typing: Typing | None) -> None:

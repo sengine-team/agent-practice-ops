@@ -9,7 +9,7 @@ from agent_ops import divisions, divisions_match, garden_loop_health, paths, run
 from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Container, Mapping
     from pathlib import Path
 
     from agent_ops.garden_scan import GardenScope
@@ -62,6 +62,8 @@ def pointer_finding(
 ) -> str | None:
     try:
         typed = _unconfirmed(mark, now)
+        if typed is None and mark.suffix == ".oversee-owed":
+            return None  # Held or switched off: nothing was typed.
         due = now - mark.stat().st_mtime > _POINTER_S if typed is None else typed
         if not due:
             return None
@@ -84,6 +86,8 @@ def scan_inboxes(
     obs: set[str],
     splits: set[str],
     owners: Mapping[str, str],
+    *,
+    covered: Container[str] = (),
 ) -> list[str]:
     out: list[str] = []
     for p in sorted((state_dir / "handoffs/inbox").glob("*.json")):
@@ -107,7 +111,7 @@ def scan_inboxes(
                 else "repo inbox outside configured division"
             )
             out.append(f"comms: unread {reason} [{owner}|{p.stem}] x{unread}")
-        elif n := sum(_unacked(r, now) for r in kept):
+        elif p.stem not in covered and (n := sum(_unacked(r, now) for r in kept)):
             out.append(f"comms: unacked inbox >2h [{p.stem}] x{n}")
     return out
 

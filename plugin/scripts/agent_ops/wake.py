@@ -192,6 +192,13 @@ def queue_priority(recipient: str) -> int:
     return priority_rank(items[0].priority if items else None)
 
 
+def pass_order(recipient: str) -> tuple[float, int]:
+    """Untried desks first, then the longest since tried, so none starves."""
+    state = pointer_mark(recipient).with_suffix(".typing")
+    tried = state.stat().st_mtime if state.exists() else 0.0
+    return tried, queue_priority(recipient)
+
+
 def _queue_message(
     target: str, recipient: str, body: str, options: WakeOptions
 ) -> WakeResult:

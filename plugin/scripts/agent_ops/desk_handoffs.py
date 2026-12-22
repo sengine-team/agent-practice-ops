@@ -95,6 +95,9 @@ def flush_oversee(
                 i.id for i in inbox if i.delivered is None and i.done is None
             )
             return _notify_oversee(mark, unread, token, batch, runner)
+    # A pointer that is off owes no alert.
+    _ptr.release(mark, queue, wake.forget_notified)
+    mark.with_suffix(".typing").unlink(missing_ok=True)
     mark.with_suffix(".focus-idle").unlink(missing_ok=True)
     return []
 

@@ -63,18 +63,18 @@ def scan_comms(
     marks = sorted((root / "pointers").glob("*.pointer"))
     splits = {m.stem for m in marks if m.stem.startswith("agent:")}
     owed = [*marks, *(root / "pointers").glob("*.oversee-owed")]
-    out = [f for m in owed if (f := pointer_finding(m, divs, now))]
+    stuck = {m.stem: f for m in owed if (f := pointer_finding(m, divs, now))}
     obs = garden_obsolete.obsolete_receipts(state_dir)
     owners = repo_inbox_owners(divs) | closed_worker_owners(
         state_dir, _live_panes(herdr)
     )
-    out.extend(scan_inboxes(state_dir, now, obs, splits, owners))
+    inboxes = scan_inboxes(state_dir, now, obs, splits, owners, covered=stuck)
     found = [
         f"comms: split inbox [{q}] resolves to division {d.name}"
         for q in sorted(splits)
         if (d := divisions.find_desk(q.removeprefix("agent:"), divs))
     ]
-    return [*out, *found]
+    return [*stuck.values(), *inboxes, *found]
 
 
 def _match_repo_div(raw: str, loaded: _Divs) -> str | None:

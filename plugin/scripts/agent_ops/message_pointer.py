@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Protocol
 
 from agent_ops import message_screen as screens
@@ -81,6 +81,7 @@ class Desks[R: HerdrRun]:
     herdr: R
     record: Callable[[str, tuple[str, ...]], object]
     forget: Callable[[str, tuple[str, ...]], object]
+    deadline: float = float("inf")
 
 
 @dataclass(frozen=True)
@@ -108,8 +109,12 @@ def release(
         _ = forget(queue, tuple(typing.ids.split()))
 
 
-def _read(herdr: HerdrRun, name: str) -> Output:
-    return herdr(["agent", "read", name, "--source", "visible"])
+def _read(herdr: HerdrRun, name: str, source: tuple[str, ...] = ("visible",)) -> Output:
+    return herdr(["agent", "read", name, "--source", *source])
+
+
+# Scrollback too, so a long reply does not hide the pointer.
+_RECENT = ("recent", "--lines", "1000")
 
 
 def _sent[R: HerdrRun](
@@ -131,7 +136,8 @@ def _wait[R: HerdrRun](
     while True:
         found = desks.resolve(name, herdr)
         agent = found[0] if found else None
-        if screens.turn_started(typing, agent, _read(herdr, name)):
+        screen, recent = _read(herdr, name), _read(herdr, name, _RECENT)
+        if screens.turn_started(typing, agent, screen, recent):
             return True
         if time.monotonic() >= deadline:
             return False
@@ -145,25 +151,31 @@ def _send[R: HerdrRun](
     if not batch[0]:
         return None
     state = desks.mark(queue).with_suffix(".typing")
-    if prior and not set(prior.ids.split()) & set(batch[0]):
-        prior = None
+    if time.monotonic() >= desks.deadline:
+        return PointerResult(queue, name, False, "pass wait budget spent; still owed")
+    found = desks.resolve(name, herdr)
+    if found is None:
+        return PointerResult(queue, name, False, f"no Herdr agent matched {name!r}")
+    agent, recent = found[0], _read(herdr, name, _RECENT).stdout
+    # The screen is read last, so nothing runs between this check and the send.
+    screen = _read(herdr, name)
+    if prior and screens.new_audience(prior, batch[0], agent):
+        prior = replace(prior, sends=0)
     if prior and prior.sends >= screens.SEND_LIMIT:
         hold = f"gave up after {prior.sends} sends without a turn"
         return PointerResult(queue, name, False, hold)
-    # The screen is read last, so nothing runs between this check and the send.
-    found = desks.resolve(name, herdr)
-    screen = _read(herdr, name)
     draft = screen.returncode != 0 or draft_in_composer(screen.stdout)
     if hold := survey_hold(name, screen.stdout, draft=draft):
         return PointerResult(queue, name, False, hold)
     text = pointer_text(queue, batch[1])
-    agent: Mapping[str, object] = found[0] if found else {}
-    pane = (agent, screen.stdout)
+    pane = (agent, recent)
     typing = screens.typing_before(batch[0], text, pane, prior=prior, now=time.time())
-    screens.save_typing(state, typing)
+    # A kill before the prompt returns must not use up a send.
+    screens.save_typing(state, replace(typing, sends=typing.sends - 1))
     if error := desks.prompt(herdr, name, text):
         screens.save_typing(state, prior)
         return PointerResult(queue, name, False, error)
+    screens.save_typing(state, typing)
     if _wait(desks, typing, name, herdr):
         return _sent(desks, queue, name, batch[0])
     _ = desks.forget(queue, batch[0])
@@ -182,7 +194,7 @@ def _type_pointer[R: HerdrRun](
     agent, target_herdr, _machine = found
     name = agent_text(agent, "name") or desk
     prior = screens.load_typing(mark.with_suffix(".typing"))
-    if prior and screens.turn_started(prior, agent, _read(target_herdr, name)):
+    if prior and screens.text_taken(prior, agent, _read(target_herdr, name, _RECENT)):
         return _sent(desks, queue, name, tuple(prior.ids.split()))
     ready = agent.get("interactive_ready") is True
     focus_state = ready_focus_state(mark, ready=ready)

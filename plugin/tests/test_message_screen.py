@@ -37,7 +37,7 @@ def _typing() -> message_screen.Typing:
 def test_turn_evidence(change: dict[str, object], screen: str, started: bool) -> None:
     result = CommandResult(0, screen)
     agent = BEFORE | change
-    assert message_screen.turn_started(_typing(), agent, result) is started
+    assert message_screen.turn_started(_typing(), agent, result, result) is started
 
 
 def test_saved_typing_survives_a_round_trip_and_counts_sends(tmp_path: Path) -> None:
@@ -58,3 +58,12 @@ def test_unreadable_typing_state_is_ignored(tmp_path: Path, content: str) -> Non
     path = tmp_path / "sys.typing"
     _ = path.write_text(content, encoding="utf-8")
     assert message_screen.load_typing(path) is None
+
+
+@pytest.mark.parametrize(("ids", "first"), [(("h-1", "h-2"), 10.0), (("h-3",), 99.0)])
+def test_alert_clock_runs_on_only_for_the_same_mail(
+    ids: tuple[str, ...], first: float
+) -> None:
+    pane = (BEFORE, EMPTY)
+    again = message_screen.typing_before(ids, TEXT, pane, prior=_typing(), now=99.0)
+    assert again.first == first

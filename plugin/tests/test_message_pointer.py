@@ -6,6 +6,7 @@ import json
 import os
 import stat
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -92,7 +93,9 @@ with (root / "calls.jsonl").open("a", encoding="utf-8") as log:
     log.write(json.dumps(args) + "\\n")
 desk = json.loads((root / "desk.json").read_text(encoding="utf-8"))
 screen = desk.pop("screen")
-if args[:2] == ["agent", "read"] and desk.get("screens"):
+recent = desk.pop("recent", screen)
+if args[:2] == ["agent", "read"] and "recent" in args: screen = recent
+elif args[:2] == ["agent", "read"] and desk.get("screens"):
     screen = desk["screens"].pop(0)
     (root / "desk.json").write_text(json.dumps(desk | {"screen": json.loads((root / "desk.json").read_text(encoding="utf-8"))["screen"]}), encoding="utf-8")
 ws = {"workspace_id": "wTT", "label": "oversee"}
@@ -1120,20 +1123,144 @@ def test_draft_typed_before_the_send_is_not_submitted(desk: Desk, capsys: Cap) -
     assert wake.pointer_mark("sysadmin").exists()
 
 
-@pytest.mark.parametrize("counter", ["completion_seq", "state_change_seq"])
-def test_late_turn_is_recorded_without_a_second_prompt(
-    desk: Desk, capsys: Cap, monkeypatch: MP, counter: str
+def _typed_text(desk: Desk) -> str:
+    return f"\u276f {desk.prompts()[-1][3]}\nlong reply\n\u276f \n"
+
+
+def test_late_turn_in_recent_history_is_recorded_once(
+    desk: Desk, capsys: Cap, monkeypatch: MP
 ) -> None:
     _no_wait(monkeypatch)
-    desk.set(turn="none", **{counter: 4})
+    desk.set(turn="none", agent_session="one")
     _queue("Check the mount")
     assert "no turn started" in _deliver(capsys)
-    desk.set(**{counter: 5})
+    desk.set(agent_session="one", recent=_typed_text(desk))
     assert "Pane notified: 1 pointer(s)." in _deliver(capsys)
     assert len(desk.prompts()) == 1
     assert not wake.pointer_mark("sysadmin").exists()
     (notice,) = handoffs.list_handoffs("sysadmin", inbox=True)
     assert notice.id in wake.notified_mark("sysadmin").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "later",
+    [
+        {"completion_seq": 9},
+        {"state_change_seq": 9},
+        {"agent_session": "two", "state_change_seq": 1},
+    ],
+    ids=["unrelated-turn", "unknown-and-back", "restarted-agent"],
+)
+def test_later_sequence_change_is_not_delivery(
+    desk: Desk, capsys: Cap, monkeypatch: MP, later: dict[str, object]
+) -> None:
+    _no_wait(monkeypatch)
+    before: dict[str, object] = {"agent_session": "one", "state_change_seq": 4}
+    desk.set(turn="none", **before)
+    _queue("Check the mount")
+    _ = _deliver(capsys)
+    desk.set(turn="none", **(before | later))
+    assert "no turn started" in _deliver(capsys)
+    assert len(desk.prompts()) == 2
+
+
+def test_history_from_another_session_is_not_delivery(
+    desk: Desk, capsys: Cap, monkeypatch: MP
+) -> None:
+    _no_wait(monkeypatch)
+    desk.set(turn="none", agent_session="one")
+    _queue("Check the mount")
+    _ = _deliver(capsys)
+    desk.set(turn="none", agent_session="two", recent=_typed_text(desk))
+    assert "no turn started" in _deliver(capsys)
+    assert len(desk.prompts()) == 2
+
+
+@pytest.mark.parametrize("change", ["new-mail", "new-session"])
+def test_cap_resets_for_new_mail_or_a_new_session(
+    desk: Desk, capsys: Cap, monkeypatch: MP, change: str
+) -> None:
+    _no_wait(monkeypatch)
+    desk.set(turn="none", agent_session="one")
+    _queue("Check the mount")
+    for _ in range(5):
+        _ = _deliver(capsys)
+    assert len(desk.prompts()) == 3
+    if change == "new-mail":
+        _queue("Second notice")
+    else:
+        desk.set(turn="none", agent_session="two")
+    _ = _deliver(capsys)
+    assert len(desk.prompts()) == 4
+
+
+def test_pass_stops_waiting_once_its_budget_is_spent(
+    tmp_path: Path, monkeypatch: MP
+) -> None:
+    monkeypatch.setattr(message_screen, "WAIT_SECONDS", 0.05)
+    sent: list[str] = []
+    agent = {"name": "d", "agent_status": "idle", "interactive_ready": True}
+    marks = {q: tmp_path / f"{q}.pointer" for q in ("a", "b")}
+    for mark in marks.values():
+        _ = mark.write_text("d", encoding="utf-8")
+
+    def herdr(_args: list[str]) -> CommandResult:
+        return CommandResult(0, EMPTY)
+
+    def prompt(_herdr: object, _name: str, body: str) -> str:
+        sent.append(body)
+        return ""
+
+    desks = message_pointer.Desks(
+        owed=lambda: {"a": "d", "b": "d"},
+        unread=lambda q: ((f"h-{q}",), q),
+        mark=marks.__getitem__,
+        resolve=lambda _n, h: (agent, h, ""),
+        prompt=prompt,
+        herdr=herdr,
+        record=lambda _q, _ids: None,
+        forget=lambda _q, _ids: None,
+        deadline=time.monotonic() + 0.02,
+    )
+    first, second = message_pointer.flush(desks)
+    assert len(sent) == 1
+    assert "no turn started" in first.detail
+    assert "wait budget" in second.detail
+    assert marks["b"].exists()
+
+
+def test_desks_not_yet_tried_go_first_in_the_next_pass(desk: Desk) -> None:
+    for queue in ("tried-first", "tried-later", "untried"):
+        _ = wake.pointer_mark(queue).write_text(queue, encoding="utf-8")
+    for queue, moment in (("tried-later", 200.0), ("tried-first", 100.0)):
+        state = wake.pointer_mark(queue).with_suffix(".typing")
+        _ = state.write_text("{}", encoding="utf-8")
+        os.utime(state, (moment, moment))
+    queues = ["tried-later", "tried-first", "untried"]
+    assert sorted(queues, key=wake.pass_order) == [
+        "untried",
+        "tried-first",
+        "tried-later",
+    ]
+
+
+@pytest.mark.parametrize("blocker", ["disabled", "fenced"])
+def test_oversee_state_is_dropped_when_its_pointer_is_off(
+    desk: Desk, capsys: Cap, monkeypatch: MP, blocker: str
+) -> None:
+    state = wake.pointer_mark("oversee").with_suffix(".typing")
+    mark = state.with_suffix(".oversee-owed")
+    _ = handoffs.add_handoff(handoffs.HandoffInput("oversee", "T", "M", inbox=True))
+    _ = mark.write_text("oversee", encoding="utf-8")
+    _ = state.write_text("{}", encoding="utf-8")
+    cfg = paths.config_file()
+    text = "[oversee]\ninbox_pointer = false\n"
+    if blocker == "fenced":
+        _ = mark.write_text("wake", encoding="utf-8")
+        text = '[inbox_cutover]\ndivision = "oversee"\nmode = "inbox"\n'
+    _ = cfg.write_text(text, encoding="utf-8")
+    _ = _deliver(capsys, "oversee")
+    assert not state.exists()
 
 
 def test_focusing_a_done_desk_is_not_a_turn(
@@ -1218,7 +1345,11 @@ def test_killed_delivery_keeps_the_pointer_owed(desk: Desk, capsys: Cap) -> None
     cli_path = Path(__file__).parents[1] / "scripts" / "agent-ops"
     args = [str(cli_path), "handoff", "deliver", "--skip-messages", "--division", "sys"]
     assert subprocess.run(args, capture_output=True, check=False).returncode == -9
-    desk.set()
+    state = wake.pointer_mark("sysadmin").with_suffix(".typing")
+    typing = message_screen.load_typing(state)
+    assert typing is not None
+    assert typing.sends == 0
+    desk.set(completion_seq=9)
     assert "Pane notified: 1 pointer(s)." in _deliver(capsys)
     assert len(desk.prompts()) == 2
 
