@@ -44,15 +44,13 @@ def plan_unit_refusal(
     claims = plan_claims(rec)
     if not claims:
         return None
-    existing = next(
-        (
-            h
-            for h in merge_hold_gate.load_holds(state_dir)
-            if (h.key, h.reason, h.source)
-            == (rec.dispatch_id, "plan-unit", "plan-unit")
-        ),
-        None,
+    found = (
+        h
+        for h in merge_hold_gate.load_holds(state_dir)
+        if (h.key, h.reason, h.source) == (rec.dispatch_id, "plan-unit", "plan-unit")
     )
+    # A tier correction leaves the released original ahead of its open replacement.
+    existing = min(found, key=lambda h: h.released is not None, default=None)
     if existing is not None and existing.released is not None:
         return None
     mode = config.load_config().mode("plan-unit")

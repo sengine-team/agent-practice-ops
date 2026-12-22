@@ -774,6 +774,39 @@ grok_host() {
 	fi
 }
 
+warn_agy_provider_drift() {
+	local path result
+	[[ " ${hosts[*]} " != *' agy '* ]] || return 0
+	command -v agy >/dev/null && command -v jq >/dev/null || return 0
+	if ! path=$(agy plugin list --json | jq -er '
+		[.[] | select(.name=="agent-ops")] |
+		if length == 0 then "" else .[0].path | strings | select(length > 0) end
+	'); then
+		printf 'Warning: could not check the installed Agent Ops Antigravity plugin.\n' >&2
+		return 0
+	fi
+	[[ -n $path ]] || return 0
+	if ! result=$(
+		python3 -IB - "$snapshot/plugin" "$path" <<'PY'
+import sys
+from pathlib import Path
+
+source, installed = map(Path, sys.argv[1:])
+sys.path.insert(0, str(source / "scripts"))
+from agent_ops.codex_plugin_tree import tree_digest
+
+expected = tree_digest(source)
+expected.pop("hooks/hooks.json")
+print("match" if expected == tree_digest(installed) else "drift")
+PY
+	); then
+		printf 'Warning: could not check the installed Agent Ops Antigravity plugin.\n' >&2
+	elif [[ $result == drift ]]; then
+		printf 'Warning: Agent Ops CLI uses %s, but the Antigravity plugin at %s differs. Include --host agy in the install to update it.\n' \
+			"$revision" "$path" >&2
+	fi
+}
+
 agy_host() {
 	local bundle="$providers/agy/$revision" installed
 	if ((remove)); then
@@ -1119,6 +1152,7 @@ if ((! remove)); then
 	if ((cli)); then
 		warn_claude_provider_drift
 		warn_grok_provider_drift
+		warn_agy_provider_drift
 		follow_installed_units
 	fi
 	manage_desk_timer

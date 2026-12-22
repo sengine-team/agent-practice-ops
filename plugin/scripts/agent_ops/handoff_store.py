@@ -16,6 +16,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
+    from agent_ops.jsontypes import JsonObject
+
 
 from agent_ops.handoff_archive_receipt import archived_receipt as archived_receipt
 from agent_ops.handoff_archive_receipt import refresh_receipt as refresh_receipt
@@ -120,6 +122,30 @@ def mark_done(handoff_id: str, *, now: float | None = None) -> Handoff | None:
 
     result = update_handoff(handoff_id, finish)
     return result if result and result.done is not None else None
+
+
+def clearing_step(raw: JsonObject) -> str:
+    """Name the command that moves a delivered handoff toward done."""
+    item = decode_handoff(raw)
+    if item is None:
+        return "next: repair the damaged handoff record"
+    if handoff_rollout.complete(item):
+        return f"close: agent-ops handoff done {raw.get('id')}"
+    if item.damaged_rollout:
+        return "next: repair the damaged rollout metadata"
+    open_hosts = [
+        (host, *handoff_rollout.progress(item, host)) for host in item.live_hosts
+    ]
+    host, stage, revision = next(
+        (row for row in open_hosts if row[1] != "verified"), ("<host>", "", "")
+    )
+    stages = handoff_rollout.STAGES
+    step = stages[stages.index(stage) + 1] if stage else stages[0]
+    evidence = "<evidence-json>" if step == "verified" else "<evidence>"
+    return (
+        f"next: agent-ops handoff rollout {item.id} {host} {step}"
+        f" {revision or '<revision>'} {evidence}"
+    )
 
 
 def link_run(handoff_id: str, run_id: str) -> Handoff | None:
