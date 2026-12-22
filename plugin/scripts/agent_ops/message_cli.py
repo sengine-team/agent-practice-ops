@@ -17,6 +17,7 @@ from agent_ops import message_receipts as receipts
 from agent_ops.cli_io import err as _err
 from agent_ops.cli_io import out as _out
 from agent_ops.message import (
+    LIMIT_NOTE,
     PRIORITIES,
     DeliveryRequest,
     MessageKind,
@@ -182,6 +183,8 @@ def _emit_result(res: MessageResult, *, json_out: bool = False) -> int:
             res.brief_id,
         )
         _out(" ".join(p for p in bits if p))
+        if LIMIT_NOTE in res.detail:
+            _out(LIMIT_NOTE)
         return 0
     _err(res.detail)
     return res.exit_code

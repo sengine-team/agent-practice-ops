@@ -2,7 +2,7 @@
 kind: feature
 status: active
 date: 2026-12-13
-last_verified: 2026-12-13
+last_verified: 2026-12-22
 actors: [human, llm]
 surfaces: [cli]
 ---
@@ -15,7 +15,7 @@ surfaces: [cli]
 
 - **Kind:** feature
 - **Status:** active
-- **Last verified:** 2026-12-13
+- **Last verified:** 2026-12-22
 - **Read when:** the owner wants only some divisions on, or a paused division may explain why a handoff or run was skipped.
 - **Search terms:** pause division, resume division, paused divisions, divisions pause, divisions resume, divisions paused, active divisions, tick timer, paused-divisions.json.
 - **Relates to:** [Standing handoffs](standing-handoffs.md), [dispatch admission queue](dispatch-admission-queue.md), [offload dispatch](offload-dispatch.md) and [merge holds](merge-holds.md).
@@ -44,6 +44,7 @@ The store is `${XDG_STATE_HOME:-$HOME/.local/state}/agent-ops/paused-divisions.j
    - `agent-ops handoff deliver` neither delivers the division's queued handoffs nor sends standing-order reminders for them.
    - `agent-ops dispatch-queue drain` neither launches the division's queued dispatches nor files their long-wait briefs.
    - `agent-ops tick-dispatches` neither merges the division's finished build dispatches nor collects its offload dispatches, which also means no brief relay and no expiry.
+   - The timed `agent-ops desks sleep` pass types into a paused division's desk only for a pause or resume notice, or a message a session sent with `agent-ops message`, such as `--kind wake`. It recognises a sent message by its stored message receipt. Everything else, such as handoffs, merge outcomes and alerts, stays owed and is typed by the first pass after `resume`. A mixed batch types only the allowed notices. An explicit `agent-ops handoff deliver` still types every owed pointer.
 4. `agent-ops divisions resume NAME` returns the division to normal and prints `NAME: resumed.`, or `NAME: was not paused.`. The next tick delivers, launches, merges and collects everything it held, in the usual order. Resume also closes the open pause notices, releases lead holds whose only reason was the pause, and queues one notice that the division is active. An owner hold stays open and is reported. If the hold store or a notice cannot be read, resume prints the failure and still wakes the desk.
 
 ## Gotchas

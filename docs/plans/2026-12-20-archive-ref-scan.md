@@ -8,9 +8,11 @@ last_verified: 2026-12-21
 # Surface unrecovered Git archive refs in division digests
 
 > **Outcome, 2026-12-22.** A narrower scan shipped, and the rest is dropped.
-> The morning garden run lists each repository's archive refs in the division
-> digest. It marks an ancestor of the default branch as landed and every other
-> ref as needing review. It reads local Git data only and changes no ref. Unit
+> The morning garden run reports each repository's archive refs in the division
+> digest. A ref that is an ancestor of the default branch has landed; landed
+> refs are counted, not listed. Every other ref is listed as needing review, or
+> as unknown when the check could not run. Only the first 128 refs per
+> repository are read. The scan reads local Git data only and changes no ref. Unit
 > a2 is dropped: one brief for each of about 129 refs would ask leads to act
 > on work that mostly needs none. The patch match, tree match and supersession
 > evidence in a1 are dropped with it, because nothing acts on the verdict by
@@ -271,7 +273,7 @@ itself belongs to `agent_ops.garden_archive`.
 | id | title | modules | depends_on | skeleton | check |
 | --- | --- | --- | --- | --- | --- |
 | a1 | Inventory and classify | agent_ops.garden | | yes | `just test plugin/tests/test_adhoc_prompt.py plugin/tests/test_authority.py plugin/tests/test_bounded_lists_and_garden_prune.py plugin/tests/test_chat.py plugin/tests/test_consolidate_keys.py plugin/tests/test_dispatch_worktree.py plugin/tests/test_garden.py plugin/tests/test_garden_archive.py plugin/tests/test_garden_determinism.py plugin/tests/test_garden_digest_order.py plugin/tests/test_garden_docs.py plugin/tests/test_garden_escalate.py plugin/tests/test_garden_escalate_skips.py plugin/tests/test_garden_guardrails.py plugin/tests/test_garden_inbox.py plugin/tests/test_garden_outcomes.py plugin/tests/test_garden_recurrence.py plugin/tests/test_garden_repos_budget.py plugin/tests/test_garden_sprawl.py plugin/tests/test_garden_usage_signals.py plugin/tests/test_guards.py plugin/tests/test_inbox_cutover.py plugin/tests/test_interactive.py plugin/tests/test_message_receipts.py plugin/tests/test_projects_root.py plugin/tests/test_sprawl_approvals.py plugin/tests/test_token_usage.py` and `just test plugin/tests/test_garden_proposals.py` |
-| a3 | Wire the morning digest | agent_ops.garden | a1 | | `just test plugin/tests/test_adhoc_prompt.py plugin/tests/test_authority.py plugin/tests/test_bounded_lists_and_garden_prune.py plugin/tests/test_chat.py plugin/tests/test_consolidate_keys.py plugin/tests/test_dispatch_worktree.py plugin/tests/test_garden.py plugin/tests/test_garden_archive_digest.py plugin/tests/test_garden_determinism.py plugin/tests/test_garden_digest_order.py plugin/tests/test_garden_docs.py plugin/tests/test_garden_escalate.py plugin/tests/test_garden_escalate_skips.py plugin/tests/test_garden_guardrails.py plugin/tests/test_garden_inbox.py plugin/tests/test_garden_outcomes.py plugin/tests/test_garden_recurrence.py plugin/tests/test_garden_repos_budget.py plugin/tests/test_garden_sprawl.py plugin/tests/test_garden_usage_signals.py plugin/tests/test_guards.py plugin/tests/test_inbox_cutover.py plugin/tests/test_interactive.py plugin/tests/test_message_receipts.py plugin/tests/test_projects_root.py plugin/tests/test_sprawl_approvals.py plugin/tests/test_token_usage.py` and `just test plugin/tests/test_garden_proposals.py` |
+| a3 | Wire the morning digest | agent_ops.garden | a1 | | `just test plugin/tests/test_adhoc_prompt.py plugin/tests/test_authority.py plugin/tests/test_bounded_lists_and_garden_prune.py plugin/tests/test_chat.py plugin/tests/test_consolidate_keys.py plugin/tests/test_dispatch_worktree.py plugin/tests/test_garden.py plugin/tests/test_garden_archive.py plugin/tests/test_garden_determinism.py plugin/tests/test_garden_digest_order.py plugin/tests/test_garden_docs.py plugin/tests/test_garden_escalate.py plugin/tests/test_garden_escalate_skips.py plugin/tests/test_garden_guardrails.py plugin/tests/test_garden_inbox.py plugin/tests/test_garden_outcomes.py plugin/tests/test_garden_recurrence.py plugin/tests/test_garden_repos_budget.py plugin/tests/test_garden_sprawl.py plugin/tests/test_garden_usage_signals.py plugin/tests/test_guards.py plugin/tests/test_inbox_cutover.py plugin/tests/test_interactive.py plugin/tests/test_message_receipts.py plugin/tests/test_projects_root.py plugin/tests/test_sprawl_approvals.py plugin/tests/test_token_usage.py` and `just test plugin/tests/test_garden_proposals.py` |
 
 ## Acceptance contract
 
@@ -298,7 +300,7 @@ title = "Wire the morning digest"
 
 [[unit.check]]
 kind = "pytest"
-node = "plugin/tests/test_garden.py::test_garden_scan_skips_upstream_and_excluded_unpushed"
+node = "plugin/tests/test_garden_archive.py::test_an_unrecovered_archive_row_reaches_the_division_digest"
 ```
 
 The contract follows the

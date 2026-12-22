@@ -5,7 +5,15 @@ import sys
 import time
 from typing import TYPE_CHECKING
 
-from agent_ops import config, desk_hook, desk_ready, divisions, handoffs, wake
+from agent_ops import (
+    config,
+    desk_hook,
+    desk_ready,
+    division_pause,
+    divisions,
+    handoffs,
+    wake,
+)
 from agent_ops import handoffs_orders as _orders
 from agent_ops import message_delivery as _delivery
 from agent_ops import message_pointer as _ptr
@@ -27,8 +35,10 @@ def _oversee_owed(mark: Path) -> str:
     return token if token in ("chat", "wake") else ""
 
 
-def flush_oversee_wake(moment: float) -> None:
-    _ = _delivery.flush_pointers()
+def flush_oversee_wake(moment: float, *, sleeping: bool = False) -> None:
+    """``sleeping`` is the timed sleep pass, which leaves paused work owed."""
+    texts = (division_pause.PAUSE_NOTICE, division_pause.RESUME_NOTICE)
+    _ = _delivery.flush_pointers(hold_paused=texts if sleeping else ())
     _ = flush_oversee(moment)
 
 

@@ -99,6 +99,7 @@ def queue_pointer_hooks[R](
     queue: str,
     send: Callable[[R, str, str], str],
     typed_nothing: Callable[[str], bool],
+    keep: Callable[[handoffs.Handoff], bool] | None = None,
 ) -> tuple[
     Callable[[str], tuple[tuple[str, ...], str]],
     Callable[[R, str, str], str],
@@ -108,7 +109,8 @@ def queue_pointer_hooks[R](
 
     def _unread(q: str) -> tuple[tuple[str, ...], str]:
         _, realert = wake_notified.pointer_request(wake_notified.pointer_mark(q))
-        batch = unread_batch(q, realert=realert)
+        held = keep and [i for i in handoffs.list_handoffs(q, inbox=True) if keep(i)]
+        batch = unread_batch(q, held, realert=realert)
         pending[:] = [batch[0]]
         return batch
 

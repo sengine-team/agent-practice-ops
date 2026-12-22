@@ -7,10 +7,13 @@ import subprocess
 import time
 from typing import TYPE_CHECKING
 
-from agent_ops import garden_archive
+from agent_ops import garden, garden_archive, paths
+from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    import pytest
 
 
 def test_archives(tmp_path: Path) -> None:
@@ -197,3 +200,26 @@ def test_scan_never_contacts_a_remote(tmp_path: Path) -> None:
 
     assert "archive unknown" in rows[1]
     assert not contacted.exists()
+
+
+def test_an_unrecovered_archive_row_reaches_the_division_digest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("STATE", "CONFIG", "DATA"):
+        monkeypatch.setenv(f"XDG_{name}_HOME", str(tmp_path / name))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    config = paths.config_file()
+    config.parent.mkdir(parents=True)
+    _ = config.write_text(
+        '[divisions.alpha]\nshort = "a"\nrepo_prefixes = ["alpha-"]\n'
+    )
+    repo = _Repo(tmp_path / "alpha-repo", "master")
+    repo.commit("kept", age=10)
+    _ = repo.git("update-ref", "refs/archive/open", "HEAD")
+    head = repo.git("rev-parse", "HEAD")
+    opts = garden.GardenOptions(repos=(tmp_path / "alpha-repo",), archive_scan=True)
+
+    _ = garden.run_garden(opts, exec_fn=lambda *_a: CommandResult(0))
+
+    digest = (paths.state_dir() / "garden" / "divisions" / "alpha.md").read_text()
+    assert f"refs/archive/open {head}" in digest

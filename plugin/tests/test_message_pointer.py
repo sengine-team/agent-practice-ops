@@ -6,6 +6,7 @@ import json
 import os
 import stat
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -17,8 +18,11 @@ from agent_ops import (
     cli_parallel,
     decision_records,
     desk_hook,
+    desk_notices,
+    desk_sleep,
     desk_wake,
     dispatch_worktree,
+    division_pause,
     divisions,
     handoffs,
     inbox_cutover,
@@ -1526,3 +1530,187 @@ def test_unreadable_recent_output_holds_the_send(desk: Desk, capsys: Cap) -> Non
     _queue("Check the mount")
     assert "could not be read" in _deliver(capsys)
     assert desk.prompts() == []
+
+
+def _pause_sys(paused: bool = True) -> None:
+    rows = [{"division": "sysadmin", "since": 1.0}] if paused else []
+    path = divisions.state_path() / "paused-divisions.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    divisions.write_json_list(path, rows)
+
+
+def _sleep_pass(monkeypatch: MP, capsys: Cap) -> None:
+    monkeypatch.setattr(desk_sleep, "sleep_desks", lambda *_a: [])
+    assert cli.main(["desks", "sleep"]) == 0
+    _ = capsys.readouterr()
+
+
+def _wake_message(capsys: Cap, subject: str) -> str:
+    args = ["message", "ovr-sys", "--kind", "wake", "--subject", subject]
+    args += ["--body", f"Body of {subject}"]
+    assert cli.main(args) == 0
+    return capsys.readouterr().out
+
+
+def test_sleep_pass_holds_ordinary_work_for_a_paused_division(
+    desk: Desk, capsys: Cap, monkeypatch: MP
+) -> None:
+    desk.set("working")
+    _queue("Ordinary work")
+    _ = _deliver(capsys)
+    desk.set()
+    _pause_sys()
+
+    _sleep_pass(monkeypatch, capsys)
+
+    assert desk.prompts() == []
+    assert wake.pointer_mark("sysadmin").exists()
+    _pause_sys(False)
+    _sleep_pass(monkeypatch, capsys)
+    assert "Ordinary work" in desk.prompts()[-1][3]
+
+
+def test_sleep_pass_types_only_the_allowed_notices_of_a_mixed_batch(
+    desk: Desk, capsys: Cap, monkeypatch: MP
+) -> None:
+    desk.set("working")
+    _queue("Ordinary work")
+    _ = _deliver(capsys)
+    _ = _wake_message(capsys, "Please look at this now")
+    desk.set()
+    _pause_sys()
+
+    _sleep_pass(monkeypatch, capsys)
+    _sleep_pass(monkeypatch, capsys)
+
+    [prompt] = desk.prompts()
+    assert "Body of Please look at this now" in prompt[3]
+    assert "Ordinary work" not in prompt[3]
+    assert wake.pointer_mark("sysadmin").exists()
+    _pause_sys(False)
+    _sleep_pass(monkeypatch, capsys)
+    assert "Ordinary work" in desk.prompts()[-1][3]
+
+
+@pytest.mark.parametrize(
+    "notice", [division_pause.PAUSE_NOTICE, division_pause.RESUME_NOTICE]
+)
+def test_sleep_pass_types_pause_and_resume_notices(
+    desk: Desk, capsys: Cap, monkeypatch: MP, notice: str
+) -> None:
+    desk.set("working")
+    assert desk_notices.wake_notice("sysadmin", "k", notice)
+    desk.set()
+    _pause_sys()
+
+    _sleep_pass(monkeypatch, capsys)
+
+    assert len(desk.prompts()) == 1
+
+
+def test_explicit_deliver_still_types_into_a_paused_division(
+    desk: Desk, capsys: Cap
+) -> None:
+    desk.set("working")
+    _queue("Ordinary work")
+    _ = _deliver(capsys)
+    desk.set()
+    _pause_sys()
+    assert "Pane notified: 1 pointer(s)." in _deliver(capsys)
+
+
+def _inbox(division: str, title: str) -> str:
+    item = handoffs.add_handoff(handoffs.HandoffInput(division, title, "M", inbox=True))
+    assert item is not None
+    return item.id
+
+
+def _cap(queue: str, *ids: str) -> None:
+    for _ in range(10):
+        _ = wake.counted_send(queue, ids, lambda: "", lambda _: False)
+
+
+def _alert_pass() -> None:
+    _ = message_delivery.flush_pointers(herdr=lambda _: CommandResult(1, ""))
+
+
+@pytest.mark.parametrize("queue", ["sysadmin", "oversee"])
+def test_one_alert_per_desk_lists_every_capped_notice(queue: str) -> None:
+    first, second = _inbox(queue, "A"), _inbox(queue, "B")
+    _cap(queue, first, second)
+    _alert_pass()
+    _alert_pass()
+
+    def texts() -> list[str]:
+        if queue == "oversee":
+            return [brief.summary for brief in briefs.list_briefs("oversee")]
+        return _alerts()
+
+    [alert] = texts()
+    assert first in alert
+    assert second in alert
+    third = _inbox(queue, "C")
+    _cap(queue, third)
+    _alert_pass()
+    [later] = [text for text in texts() if text != alert]
+    assert third in later
+    assert first not in later
+
+
+def test_an_unreadable_send_count_is_capped_and_alerted(desk: Desk) -> None:
+    missing, words, fine = (_inbox("sysadmin", t) for t in ("A", "B", "C"))
+    path = wake.notified_mark("sysadmin").with_suffix(".sends")
+    rows = [{"id": missing}, {"id": words, "sends": "many"}, {"id": fine, "sends": 1}]
+    _ = path.write_text(json.dumps(rows), encoding="utf-8")
+
+    ids, _headline = wake.unread_batch("sysadmin")
+    _alert_pass()
+
+    assert ids == (fine,)
+    [alert] = _alerts()
+    assert missing in alert
+    assert words in alert
+    assert fine not in alert
+
+
+def test_two_passes_at_once_file_one_owner_brief(monkeypatch: MP) -> None:
+    _cap("oversee", _inbox("oversee", "A"))
+    real = briefs.add_brief
+
+    def slow(item: briefs.BriefInput) -> object:
+        time.sleep(0.2)
+        return real(item)
+
+    monkeypatch.setattr(briefs, "add_brief", slow)
+    passes = [threading.Thread(target=_alert_pass) for _ in range(2)]
+    for one in passes:
+        one.start()
+    for one in passes:
+        one.join(timeout=30)
+
+    assert len(briefs.list_briefs("oversee")) == 1
+
+
+def test_a_send_under_a_legacy_queue_name_keeps_the_capped_rows(desk: Desk) -> None:
+    old, new = _inbox("sysadmin", "A"), _inbox("sysadmin", "B")
+    _cap("sysadmin", old)
+
+    _ = wake.counted_send("agent:ovr-sys", (new,), lambda: "", lambda _: False)
+
+    ids, _headline = wake.unread_batch("sysadmin")
+    assert ids == (new,)
+
+
+def test_resending_a_capped_wake_says_the_limit_is_reached(
+    desk: Desk, capsys: Cap, monkeypatch: MP
+) -> None:
+    _no_wait(monkeypatch)
+    desk.set(turn="none", agent_session="0")
+    assert "send limit" not in _wake_message(capsys, "Try the same subject again")
+    _ = _restarting_passes(desk, capsys, 12, start=1)
+    sent = len(desk.prompts())
+
+    out = _wake_message(capsys, "Try the same subject again")
+
+    assert len(desk.prompts()) == sent
+    assert "reached its send limit" in out

@@ -108,6 +108,9 @@ def text_field(value: object) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
+LIMIT_NOTE = "the desk has reached its send limit for this notice; nothing was typed"
+
+
 def ok_result(
     req: DeliveryRequest,
     route: str,

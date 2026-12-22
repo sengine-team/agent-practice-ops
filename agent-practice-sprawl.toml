@@ -3775,6 +3775,7 @@ paths = [
     "plugin/scripts/agent_ops/message_deliver.py",
     "plugin/scripts/agent_ops/message_delivery.py",
     "plugin/scripts/agent_ops/message_guard.py",
+    "plugin/scripts/agent_ops/message_hold.py",
     "plugin/scripts/agent_ops/message_idle.py",
     "plugin/scripts/agent_ops/message_receipt_parse.py",
     "plugin/scripts/agent_ops/message_receipts.py",

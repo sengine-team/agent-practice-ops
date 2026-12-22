@@ -303,8 +303,9 @@ def test_a_full_sleep_pass_first_delivers_owed_messages(
     assert divs
     order: list[str] = []
 
-    def flush(moment: float) -> None:
+    def flush(moment: float, *, sleeping: bool) -> None:
         assert moment > 0
+        assert sleeping
         order.append("flush")
         if error is not None:
             raise error

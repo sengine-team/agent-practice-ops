@@ -34,6 +34,7 @@ def deliver_wake(request: DeliveryRequest) -> MessageResult:
         return _err(request, message.FailureSpec(werr, wake_id=wid))
     typed = flush_pointers(wake.queue_for(recipient), herdr)
     notes = ["queued durable inbox receipt", *map(summary, typed)]
+    notes += _limit_note(wake.queue_for(recipient), wid)
     detail = "; ".join(notes)
     return message.ok_result(request, "inbox", "queued", detail, ("", wid, "", False))
 
@@ -57,7 +58,12 @@ def deliver_oversee(request: DeliveryRequest) -> MessageResult:
         if request.kind == "wake"
         else "refused WalkyTalky; queued oversee inbox receipt"
     )
+    note = "; ".join((note, *_limit_note("oversee", wid)))
     return message.ok_result(request, "inbox", "queued", note, ("", wid, "", True))
+
+
+def _limit_note(queue: str, notice: str) -> list[str]:
+    return [message.LIMIT_NOTE] if notice in wake.capped_notices(queue) else []
 
 
 def deliver_followup(job: message.FollowupJob) -> MessageResult:

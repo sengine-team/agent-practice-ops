@@ -4,7 +4,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_ops import desk_hook, message_ceiling, pointer_retire, wake
+from agent_ops import desk_hook, message_ceiling, message_hold, pointer_retire, wake
 from agent_ops import message as _msg
 from agent_ops import message_composer as composer
 from agent_ops import message_pointer as pointer
@@ -204,7 +204,11 @@ def _store_result(
     return _rcpt.update_receipt(rec, update, root=root)
 
 
-def flush_pointers(only: str = "", herdr: Runner | None = None) -> list[PointerResult]:
+def flush_pointers(
+    only: str = "",
+    herdr: Runner | None = None,
+    hold_paused: tuple[str, ...] = (),
+) -> list[PointerResult]:
     """Type owed inbox pointers into idle, empty desks; ``only`` names one queue."""
     runner = make_runner("herdr") if herdr is None else herdr
     results = pointer_retire.retire_gone_workers(runner, only)
@@ -214,8 +218,9 @@ def flush_pointers(only: str = "", herdr: Runner | None = None) -> list[PointerR
     )
     deadline = time.monotonic() + _PASS_WAIT_S
     for queue, desk in owed:
+        keep = message_hold.keep_for(queue, desk, hold_paused)
         unread, prompt = wake.queue_pointer_hooks(
-            queue, prompt_agent, pointer.typed_nothing
+            queue, prompt_agent, pointer.typed_nothing, keep
         )
         marks = (lambda q=queue, d=desk: {q: d}, unread, wake.pointer_mark)
         desks = pointer.Desks(
@@ -228,6 +233,6 @@ def flush_pointers(only: str = "", herdr: Runner | None = None) -> list[PointerR
             deadline,
         )
         with wake.pointer_lock(queue):
-            results.extend(pointer.flush(desks, queue))
+            results.extend(message_hold.flush(desks, queue, keep))
     message_ceiling.raise_ceiling_alerts()
     return results

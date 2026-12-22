@@ -11,6 +11,7 @@ from agent_ops.wake_pointer_files import file_lock, notified_mark, write_atomic
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
+    from contextlib import AbstractContextManager
     from pathlib import Path
 
 SEND_CEILING = 10
@@ -22,10 +23,15 @@ def _path(queue: str) -> Path:
     return notified_mark(queue).with_suffix(".sends")
 
 
+def _sends(raw: object) -> int:
+    """An unreadable count is at the ceiling, so its notice cannot retype forever."""
+    return raw if type(raw) is int else SEND_CEILING
+
+
 def _load(path: Path) -> _Counts:
     """Map each notice ID to its sends and whether its ceiling was alerted."""
     return {
-        str(row.get("id")): (int(str(row.get("sends"))), row.get("alerted") is True)
+        str(row.get("id")): (_sends(row.get("sends")), row.get("alerted") is True)
         for row in read_rows(path)
     }
 
@@ -40,6 +46,7 @@ def _save(path: Path, counts: _Counts) -> None:
 
 def _add(queue: str, ids: Sequence[str], step: int) -> None:
     """Add ``step`` sends to ``ids``, dropping notices that are no longer unread."""
+    queue = handoffs.canonical_division(queue, allow_desk=True)
     inbox = handoffs.list_handoffs(queue, inbox=True)
     unread = {item.id for item in inbox if item.delivered is None}
     path = _path(queue)
@@ -72,24 +79,35 @@ def counted_send(
     return error
 
 
-def muted_notices() -> list[tuple[str, str]]:
-    """Capped notices whose pointer was never confirmed and not yet alerted."""
+def alert_lock() -> AbstractContextManager[None]:
+    """Make checking for unalerted notices and filing their alert one step.
+
+    Its own file: a pass holds the handoff queues lock while it takes a
+    ``.sends`` lock, and filing an alert takes the queues lock.
+    """
+    return file_lock(notified_mark("oversee").with_name("ceiling-alerts"))
+
+
+def muted_notices() -> dict[str, list[str]]:
+    """Each desk's capped notices that were never confirmed nor alerted."""
     folder = notified_mark("oversee").parent
-    found: list[tuple[str, str]] = []
+    found: dict[str, list[str]] = {}
     for path in sorted(folder.glob("*.sends")):
         queue = path.stem
         announced = notified_batches(queue)
-        found.extend(
-            (queue, key)
+        ids = [
+            key
             for key, (sends, alerted) in _load(path).items()
             if sends >= SEND_CEILING and not alerted and key not in announced
-        )
+        ]
+        if ids:
+            found[queue] = ids
     return found
 
 
-def mark_alerted(queue: str, notice: str) -> None:
+def mark_alerted(queue: str, notices: Sequence[str]) -> None:
     path = _path(queue)
     with file_lock(path):
         counts = _load(path)
-        if notice in counts:
-            _save(path, {**counts, notice: (counts[notice][0], True)})
+        done = {key: (counts[key][0], True) for key in notices if key in counts}
+        _save(path, counts | done)
