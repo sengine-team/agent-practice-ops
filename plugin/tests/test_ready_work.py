@@ -617,6 +617,7 @@ def test_handoff_deliver_cli_wakes_and_flushes_pointer_for_idle_ready_plan(
         "    f.write(json.dumps(args) + '\\n')\n"
         "d = {'name': 'ovr-ap', 'pane_id': 'wAP:p1', 'workspace_id': 'wAP', 'tab_id': 't1',\n"
         "     'agent_status': 'idle', 'focused': False, 'interactive_ready': True}\n"
+        "d['completion_seq'] = (root / 'calls.jsonl').read_text().count('\"prompt\"')\n"
         "ws = [{'workspace_id': 'wAP', 'label': 'ap:ovr'}, {'workspace_id': 'wAO', 'label': 'ap:ao'}]\n"
         "out = {('agent', 'list'): {'agents': [d]}, ('agent', 'get'): {'agent': d},\n"
         "       ('workspace', 'list'): {'workspaces': ws}}\n"

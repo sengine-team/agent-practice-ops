@@ -308,7 +308,16 @@ def test_owner_chat_isolated_from_oversee_desks_and_ticks(env: Path) -> None:
     assert not any(r.typed for r in fl(herdr=_stub(r_chat, c1)))
     assert _has(c1, "agent", "prompt") is None
     c2: Calls = []
-    typed = fl(herdr=_stub(r_all, c2))
+    inner = _stub(r_all, c2)
+
+    def turns(args: Sequence[str]) -> CommandResult:
+        done = sum(c[:2] == ["agent", "prompt"] for c in c2)
+        if list(args[:2]) == ["agent", "list"]:
+            c2.append(list(args))
+            return _ok({"agents": [{**r, "completion_seq": done} for r in rows]})
+        return inner(args)
+
+    typed = fl(herdr=turns)
     assert {r.agent for r in typed if r.typed} == {"oversee", "ovr-ap"}
     assert all(c[2] != agent for c in c2 if c[:2] == ["agent", "prompt"])
     known = divisions.load_divisions()

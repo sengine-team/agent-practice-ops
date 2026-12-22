@@ -208,7 +208,9 @@ def flush_pointers(only: str = "", herdr: Runner | None = None) -> list[PointerR
         key=lambda pair: wake.queue_priority(pair[0]),
     )
     for queue, desk in owed:
-        unread, prompt = wake.queue_pointer_hooks(queue, prompt_agent)
+        unread, prompt = wake.queue_pointer_hooks(
+            queue, pointer.confirmed(prompt_agent, resolve_herdr_target)
+        )
         marks = (lambda q=queue, d=desk: {q: d}, unread, wake.pointer_mark)
         desks = pointer.Desks(*marks, resolve_herdr_target, prompt, runner)
         with wake.pointer_lock(queue):

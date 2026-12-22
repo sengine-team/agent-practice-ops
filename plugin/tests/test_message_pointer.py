@@ -25,6 +25,7 @@ from agent_ops import (
     message_delivery,
     message_focus_idle,
     message_pointer,
+    message_screen,
     offload_return,
     offload_return_collect,
     paths,
@@ -98,6 +99,13 @@ out = {("agent", "list"): {"agents": [desk]}, ("agent", "get"): {"agent": desk},
 if tuple(args[:2]) in out: print(json.dumps({"result": out[tuple(args[:2])]}))
 elif args[:2] == ["agent", "read"]: sys.stdout.write(screen)
 elif args[:2] != ["agent", "prompt"]: raise SystemExit(1)
+else:
+    turn, desk["screen"] = desk.get("turn", "finished"), screen
+    if turn == "working": desk["agent_status"] = "working"
+    if turn == "finished": desk["completion_seq"] = desk.get("completion_seq", 0) + 1
+    if turn == "history": desk["screen"] = "\\u276f " + args[3] + "\\n\\u276f \\n"
+    if turn == "unsent": desk["screen"] = "\\u276f " + args[3] + "\\n"
+    (root / "desk.json").write_text(json.dumps(desk), encoding="utf-8")
 """
 
 
@@ -173,6 +181,40 @@ def test_handoff_deliver_types_one_pointer_into_idle_empty_desk(
     assert "agent-ops handoff list --division sysadmin --inbox" in prompt[3]
     assert "\n" not in prompt[3]
     assert "Inbox newly queued: 0 notice(s)." in _deliver(capsys)
+    assert len(desk.prompts()) == 1
+
+
+@pytest.mark.parametrize("turn", ["none", "unsent"])
+def test_unconfirmed_pointer_stays_owed_and_is_sent_again(
+    desk: Desk, capsys: Cap, monkeypatch: MP, turn: str
+) -> None:
+    monkeypatch.setattr(message_screen, "CONFIRM_SECONDS", 0.0)
+    desk.set(turn=turn)
+    _queue("Check the mount")
+    out = _deliver(capsys)
+    assert "Pane notified: 0 pointer(s)." in out
+    assert "typed inbox pointer" not in out
+    assert "no turn started" in out
+    assert wake.pointer_mark("sysadmin").exists()
+    (notice,) = handoffs.list_handoffs("sysadmin", inbox=True)
+    watermark = wake.notified_mark("sysadmin")
+    assert not watermark.exists() or notice.id not in watermark.read_text()
+    desk.set(screen=DRAFT)
+    assert "draft in the composer" in _deliver(capsys)
+    assert len(desk.prompts()) == 1
+    desk.set()
+    assert "Pane notified: 1 pointer(s)." in _deliver(capsys)
+    assert len(desk.prompts()) == 2
+
+
+@pytest.mark.parametrize("turn", ["working", "finished", "history"])
+def test_started_or_already_finished_turn_is_typed_once(
+    desk: Desk, capsys: Cap, turn: str
+) -> None:
+    desk.set(turn=turn)
+    _queue("Check the mount")
+    assert "Pane notified: 1 pointer(s)." in _deliver(capsys)
+    _ = _deliver(capsys)
     assert len(desk.prompts()) == 1
 
 

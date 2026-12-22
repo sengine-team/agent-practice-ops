@@ -61,6 +61,7 @@ def _stall_herdr(
             "agent_status": status[0],
             "interactive_ready": True,
             "focused": False,
+            "completion_seq": len(prompts),
         }
         if args[:2] == ["agent", "list"]:
             return CommandResult(0, json.dumps({"result": {"agents": [agent]}}))

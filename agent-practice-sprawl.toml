@@ -3877,6 +3877,7 @@ name = "agent_ops.message_pointer"
 paths = [
     "plugin/scripts/agent_ops/message_focus_idle.py",
     "plugin/scripts/agent_ops/message_pointer.py",
+    "plugin/scripts/agent_ops/message_screen.py",
 ]
 tests = ["plugin/tests/test_message_pointer.py"]
 # Lead grant b-20261215-1514-0ad4 (expert b-20261215-1513-872f) charters message_focus_idle.py and raises budget_lines 137 -> 269 for focused-idle >= 60s inbox delivery (h-20261215-1442-5680).

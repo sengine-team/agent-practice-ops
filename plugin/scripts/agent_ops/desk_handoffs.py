@@ -141,7 +141,8 @@ wake.register_pointer_flusher(_flush_queue)
 
 def _prompt_oversee(herdr: Runner, name: str, body: str, owed: bool) -> str:
     msg = "Oversee inbox pointer is disabled or fenced"
-    return prompt_agent(herdr, name, body) if _enabled(owed) else msg
+    send = _ptr.confirmed(prompt_agent, _resolve_oversee)
+    return send(herdr, name, body) if _enabled(owed) else msg
 
 
 def _resolve_oversee(

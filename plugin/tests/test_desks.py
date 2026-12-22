@@ -73,6 +73,9 @@ class FakeHerdr:
             row = {"name": "ovr-ap", "agent": self.kind, "agent_status": self.leader}
             row.update({"state_change_seq": 5, "workspace_id": "wH2"})
             row.update({"pane_id": self.pane, "interactive_ready": True})
+            row["completion_seq"] = sum(
+                c[:2] == ["agent", "prompt"] for c in self.calls
+            )
             agents.append(JsonObject(row))
         ws = [{"workspace_id": "wA1", "label": "ap:ao"}]
         if self.workspace:

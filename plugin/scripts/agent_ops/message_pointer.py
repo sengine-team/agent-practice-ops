@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
@@ -19,6 +18,19 @@ from agent_ops.message_focus_idle import (
     survey_hold,
     unreadable_hold,
 )
+from agent_ops.message_screen import (
+    clean_lines,
+    composer_index,
+)
+from agent_ops.message_screen import (
+    composer_known as composer_known,
+)
+from agent_ops.message_screen import (
+    confirmed as confirmed,
+)
+from agent_ops.message_screen import (
+    draft_in_composer as draft_in_composer,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -32,54 +44,7 @@ class Output(Protocol):
     def stdout(self) -> str: ...
 
 
-_AGY_AUTO_MODE_PLACEHOLDER = "auto mode: edits & safe commands auto-approved"
-_AGY_SHIFT_TAB_PLACEHOLDER = "(shift+tab to cycle)"
-_AGY_STATUS_FOOTER = re.compile(r"(?m)^\s*(?:│\s*)?⏵⏵ [^(]*\(shift\+tab to cycle\).*$")
-_EMPTY_PROMPTS = frozenset(
-    {
-        "",
-        "ask codex to do anything",
-        _AGY_AUTO_MODE_PLACEHOLDER,
-        _AGY_SHIFT_TAB_PLACEHOLDER,
-        f"{_AGY_AUTO_MODE_PLACEHOLDER} {_AGY_SHIFT_TAB_PLACEHOLDER}",
-    }
-)
-_PROMPT_MARKS = frozenset({"\u276f", "\u276d", "\u203a", ">"})
-_PRIMARY_PROMPTS = frozenset({"\u276f", "\u276d", "\u203a"})
-
 type HerdrRun = Callable[[list[str]], Output]
-
-
-def _composer_index(lines: list[str]) -> int:
-    found = [-1, -1]
-    for index, stripped in enumerate(lines):
-        if stripped[:1] in _PRIMARY_PROMPTS:
-            found[0] = index
-        elif stripped[:1] in _PROMPT_MARKS:
-            found[1] = index
-    return found[0] if found[0] >= 0 else found[1]
-
-
-def _clean_lines(screen: str) -> list[str]:
-    return [line.strip().strip("│").strip() for line in screen.splitlines()]
-
-
-def composer_known(screen: str) -> bool:
-    return _composer_index(_clean_lines(screen)) >= 0
-
-
-def draft_in_composer(screen: str) -> bool:
-    lines = _clean_lines(_AGY_STATUS_FOOTER.sub("", screen))
-    index = _composer_index(lines)
-    if index < 0:
-        return True
-    parts = [lines[index][1:].strip()]
-    for line in lines[index + 1 :]:
-        if not line or line.startswith("╰") or set(line) <= set("─-╭╰│╮╯═"):
-            break
-        parts.append(line)
-    text = " ".join(parts).strip().lower()
-    return text not in _EMPTY_PROMPTS
 
 
 _CLAUDE_QUEUE = "Queued · ctrl+enter"
@@ -87,8 +52,8 @@ _CLAUDE_QUEUE = "Queued · ctrl+enter"
 
 def claude_queued(screen: str, payload: str = "") -> bool:
     """Locate the visible queued entry, matching its text when supplied."""
-    lines = _clean_lines(screen)
-    index = _composer_index(lines)
+    lines = clean_lines(screen)
+    index = composer_index(lines)
     if index < 0 or lines[index][:1] not in ("\u276f", "❭"):
         return False
     queued, marker, _ = "\n".join(lines[index:]).partition("\n" + _CLAUDE_QUEUE)
