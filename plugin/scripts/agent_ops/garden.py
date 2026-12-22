@@ -32,7 +32,7 @@ from agent_ops import (
 from agent_ops.garden_cli import cmd_garden_args as cmd_garden_args
 from agent_ops.garden_cli import configure_parser as configure_parser
 from agent_ops.garden_comms import scan_nightly_review as scan_nightly_review
-from agent_ops.garden_inbox import Notices
+from agent_ops.garden_obsolete import Notices
 from agent_ops.garden_report import GardenOptions as GardenOptions
 from agent_ops.garden_repos import default_exec as default_exec
 from agent_ops.garden_scan import (
