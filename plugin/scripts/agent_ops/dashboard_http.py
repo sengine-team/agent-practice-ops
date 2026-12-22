@@ -13,7 +13,6 @@ from threading import Event, Thread
 from typing import TYPE_CHECKING, Protocol, cast
 from urllib.parse import urlsplit
 
-from agent_ops import dashboard_http_socket
 from agent_ops.dashboard_http_actions import ActionGateway
 from agent_ops.dashboard_http_app import HOST_HEADER
 from agent_ops.dashboard_http_app import Access as Access
@@ -205,6 +204,9 @@ def _serve_command(args: argparse.Namespace) -> int:
                         file=sys.stderr,
                         flush=True,
                     )
+                    # Windows has no Unix socket server; loading this earlier breaks --help.
+                    from agent_ops import dashboard_http_socket
+
                     with dashboard_http_socket.listener(socket_app):
                         serve(application, adapter, port=port)
                 finally:
