@@ -30,7 +30,6 @@ def hook(root: Path, host: str, event: str, payload: dict[str, object]) -> str:
         assert tokens == [
             f"AGENT_RUNS_HOOK_HOST={host}",
             "python3",
-            *(["-B"] if host == "codex" else []),
             "${CLAUDE_PLUGIN_ROOT}/hooks/common/hook.py",
             event,
             "||",
