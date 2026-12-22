@@ -86,7 +86,7 @@ def _with_exact_grants(
 
 
 def env_pairs(
-    repo: Path, checkout: Path, *, remote: bool = False
+    repo: Path, checkout: Path, *, remote: bool = False, checking: bool = False
 ) -> tuple[tuple[str, str], ...]:
     """Evaluate grants locally and bind them to the worker's checkout."""
     main = repo.resolve()
@@ -107,6 +107,9 @@ def env_pairs(
     ):
         return ()
     lines: set[str] = grant_lines(grants, main / relative, tree / relative)
+    if not checking:
+        # A session outlives its launch, and Sprawl cannot see a sidecar grant's source change.
+        verified = [r for r in verified if "source_commit" not in r]
     if not remote:
         lines = _with_exact_grants(lines, verified, division, main, tree)
     if not lines:
@@ -122,5 +125,5 @@ def check_env(repo: Path, checkout: Path) -> dict[str, str]:
     env = os.environ.copy()
     env.pop(CONTEXT_ENV, None)
     env.pop(ROOT_ENV, None)
-    env.update(env_pairs(repo, checkout))
+    env.update(env_pairs(repo, checkout, checking=True))
     return env

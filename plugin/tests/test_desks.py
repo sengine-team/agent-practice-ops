@@ -204,7 +204,6 @@ def test_clean_idle_desk_may_sleep() -> None:
         (replace(CLEAN, draft=True), "unsent typed input"),
         (replace(CLEAN, workers=("ao-x",)), "1 active worker(s)"),
         (replace(CLEAN, runs=("r-1",)), "1 active run(s)"),
-        (replace(CLEAN, int_tabs=("ap:ovr-int-a",)), "1 int: tab(s)"),
         (replace(CLEAN, handoffs=("h-1", "h-2")), "2 undelivered handoff(s)"),
         (replace(CLEAN, inbox=("h-message-1",)), "1 unread inbox message(s)"),
     ],
@@ -226,7 +225,6 @@ def test_observe_reads_every_condition_from_herdr_and_state(divs: Divs) -> None:
     assert _observe(FakeHerdr(screen=f"{PROMPT} half typed"), divs).draft
     dlg = FakeHerdr(screen="Pick one\nEnter to select · Esc to cancel")
     assert _observe(dlg, divs).question == "question dialog open"
-    assert _observe(FakeHerdr(tabs=["ap:ovr", "ap:ovr-int-chat"]), divs).int_tabs
     worker = JsonObject(name="ao-w", agent_status="working", workspace_id="wA1")
     assert _observe(FakeHerdr(workers=[worker]), divs).workers == ("ao-w",)
     item = handoffs.add_handoff(handoffs.HandoffInput("agent-practice", "T", "M"))
@@ -287,9 +285,18 @@ def test_work_that_arrives_while_closing_starts_the_desk_again(divs: Divs) -> No
 def test_busy_desk_is_not_slept(divs: Divs) -> None:
     _idle_for(30 * MIN)
     _write_handoff()
-    herdr = FakeHerdr(tabs=["ap:ovr", "ap:ovr-int-chat"])
+    herdr = FakeHerdr(screen=f"{PROMPT} half typed")
     lines = desk_sleep.sleep_desks([divs["agent-practice"]], herdr, divs, _opts())
-    assert (lines, herdr.closed()) == (["kept ap:ovr awake (1 int: tab(s))"], [])
+    assert (lines, herdr.closed()) == (["kept ap:ovr awake (unsent typed input)"], [])
+
+
+def test_desk_sleeps_beside_an_owner_chat_tab(divs: Divs) -> None:
+    _idle_for(30 * MIN)
+    _write_handoff()
+    herdr = FakeHerdr(tabs=["ap:ovr", "ap:ovr-int-chat"])
+    [line] = desk_sleep.sleep_desks([divs["agent-practice"]], herdr, divs, _opts())
+    assert line.startswith("slept ap:ovr")
+    assert herdr.closed() == [herdr.pane]
 
 
 def test_desk_without_note_is_asked_then_sleeps_when_it_writes_one(

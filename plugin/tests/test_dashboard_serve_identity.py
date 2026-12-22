@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import os
 import socket
+import sys
+import tempfile
 from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -27,7 +29,7 @@ from agent_ops.dashboard_http import Access, DashboardApplication, ServeIdentity
 from agent_ops.dashboard_http_actions import ActionGateway
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Generator, Mapping
 
 LOGIN = "operator@example.invalid"
 HOST = "host.example.invalid:8447"
@@ -142,13 +144,24 @@ def test_socket_refuses_non_root_peer() -> None:
         assert not unix._root_peer(left)
 
 
+@pytest.fixture
+def short_dir() -> Generator[Path]:
+    """A private directory short enough for a Unix socket path."""
+    # mkdtemp adds eight characters to the prefix; Linux allows 107 bytes of path.
+    longest = f"{tempfile.gettempdir()}/ao-uds.12345678/agent-ops/dashboard-serve.sock"
+    short = sys.platform == "darwin" or len(os.fsencode(longest)) > 107
+    with tempfile.TemporaryDirectory(
+        prefix="ao-uds.", dir="/tmp" if short else None
+    ) as name:
+        yield Path(name).resolve()
+
+
 def test_real_listener_modes_and_refusal(
-    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+    short_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     if os.getuid() == 0:
         pytest.skip("requires an unprivileged process")
-    # Leave room for the socket name under Linux's 108-byte sun_path limit.
-    tmp_path = tmp_path_factory.mktemp("uds")
+    tmp_path = short_dir
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     with socket.socket(socket.AF_UNIX) as probe:
         try:

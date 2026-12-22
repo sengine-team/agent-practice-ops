@@ -103,7 +103,7 @@ def inside() -> None:
             check(
                 proc.returncode == fixture["exit"]
                 and proc.stdout == case["stdout"].encode()
-                and proc.stderr == fixture["stderr"].encode(),
+                and proc.stderr == case.get("stderr", fixture["stderr"]).encode(),
                 "Hook response changed: " + case["id"],
             )
             expected = enabled and mode == "normal"

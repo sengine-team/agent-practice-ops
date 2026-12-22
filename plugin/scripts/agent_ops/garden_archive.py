@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 _LIMIT = 128
+_INTERVAL = 86_400  # The garden timer runs once a day.
 _ORIGIN = "refs/remotes/origin/master"
 
 
@@ -46,7 +47,28 @@ def _archive_verdict(repo: Path, deadline: float, tip: str, origin: str) -> str:
     return "landed"
 
 
+def _unpushed(repo: Path, deadline: float) -> list[str]:
+    """Report a master whose oldest first-parent commit off origin is a day old."""
+    try:
+        local = ("config", "--type=bool", "--default=false", "--get")
+        if _git(repo, deadline, *local, "agent-ops.localOnly") == "true":
+            return []
+        ahead = f"{_ORIGIN}..refs/heads/master"
+        times = _git(repo, deadline, "log", "--first-parent", "--format=%ct", ahead)
+    except (OSError, subprocess.SubprocessError):
+        return []  # No master, no origin or no answer: nothing to compare.
+    ages = [time.time() - int(line) for line in times.splitlines()]
+    if not ages or max(ages) < _INTERVAL:
+        return []
+    count = len(ages)
+    return [f"unpushed ({repo.name}) master is {count} commits ahead for over a day"]
+
+
 def _scan(repo: Path, deadline: float) -> list[str]:
+    return [*_unpushed(repo, deadline), *_archives(repo, deadline)]
+
+
+def _archives(repo: Path, deadline: float) -> list[str]:
     try:
         refs = _git(
             repo,

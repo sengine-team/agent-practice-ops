@@ -338,8 +338,8 @@ Before an install writes anything, the install path runs `plan verify --sha
   listed as left for post-install or the owner. Every
   install must pass `--delivers <plan>`, which can repeat, or `--delivers none`
   for an install that delivers no whole plan. The install refuses when the flag
-  is missing, so a partial plan never ships silently. Partial plans are listed
-  in the install brief either way.
+  is missing, so a partial plan never ships silently. The installer prints
+  partial plans either way and files no brief for them.
 
 The same check covers each `docs/features/*.md` page. A feature page may carry
 its own acceptance contract block, and the pre-install run treats it as a plan.
@@ -356,10 +356,15 @@ a gate that gives no result while the rule is set to enforce.
 
 `scripts/install.bash` runs this gate right after it links the command, before it
 touches any agent host, timer or service. A refusal therefore only has to put the
-command back. It restores the previous command, or the install before it when the
-refused commit was already installed. It then files a `blocker` brief with both
-receipt IDs and leaves the plan status unchanged. An install that is interrupted
-or fails at an agent host also puts the previous command back.
+command back. It restores the last completed install recorded in
+`.install-revisions` that can still run, or removes the command when there is
+none. It then files a `blocker` brief with both receipt IDs and leaves the plan
+status unchanged. The brief says so when the command could not be restored.
+
+An install that is interrupted or fails at an agent host also puts the last
+completed command back, and files a blocker that names the hosts that may have
+moved. A marker file covers an install that is killed: the next install reports
+it and never rolls back to the unproven build.
 
 ## The tool sets `implemented`; people do not
 
@@ -394,9 +399,10 @@ from expert review `b-20261214-1056-395d`. This module closes all three.
   Release tags and non-target refs still need `release_guard`'s `--allow-push`
   grants. A refused push, for example because origin moved, files one `blocker`
   brief and holds further merges to that target until a later push succeeds.
-  Garden reports any repo whose local target is ahead of origin for longer than
-  one garden interval. The pre-install gate's on-origin check is the backstop.
-  Push stays inside the owner's standing grant for fast-forward pushes.
+  Garden reports any repo whose local master is ahead of origin for longer than
+  one garden interval, one day, judged by the oldest unpushed commit's date. The
+  pre-install gate's on-origin check is the backstop. Push stays inside the
+  owner's standing grant for fast-forward pushes.
 - **G2, post-merge Sprawl on run integration.** When a run's last unit lands on
   `run/<id>/integration`, the integrator runs `agent-practice-sprawl check
   --strict` on the integration tip before the run is offered for landing. A
@@ -661,14 +667,11 @@ applied above. The three open questions were settled as follows.
 
 ## Acceptance contract
 
-Three units need a note.
+Two units need a note.
 
 - **v4** has no executable check. Its pilot commit `68e895e` is not in the published
   history, so nobody can rerun those verdicts. The reviewer relies on the receipt
   recorded before publication, `v-20261220-1616-9e62`.
-- **v6** stays `partial`. Garden does not yet report a repository whose local
-  target stays ahead of origin. The last check names the test that would prove
-  it.
 - **v14** is a rule in another repository, which no check kind can read.
 
 A manual unit reports `not-run`, so `--mark` refuses this plan while v4 and v14
@@ -736,7 +739,7 @@ check = [
   { kind = "pytest", node = "plugin/tests/test_verification_push.py::test_integrator_merge_pushes_to_origin" },
   { kind = "pytest", node = "plugin/tests/test_verification_push.py::test_pipeline_land_pushes_to_origin_without_opt_in_flag" },
   { kind = "pytest", node = "plugin/tests/test_verification_push.py::test_moved_origin_not_forced_files_blocker_and_holds_next_merge" },
-  { kind = "pytest", node = "plugin/tests/test_garden_unpushed.py::test_repo_ahead_of_origin_for_an_interval_is_reported" },
+  { kind = "pytest", node = "plugin/tests/test_garden_archive.py::test_repo_ahead_of_origin_for_an_interval_is_reported" },
 ]
 
 [[unit]]
@@ -754,7 +757,9 @@ check = [
   { kind = "pytest", node = "plugin/tests/test_install_rehearsal.py::test_changed_live_commit_rolls_back" },
   { kind = "pytest", node = "plugin/tests/test_install_rehearsal.py::test_unit_absent_from_the_live_receipt_rolls_back" },
   { kind = "pytest", node = "plugin/tests/test_install_rehearsal.py::test_post_install_gate_that_crashes_rolls_back" },
-  { kind = "pytest", node = "plugin/tests/test_install_rehearsal.py::test_install_brief_lists_a_plan_that_is_not_fully_shipped" },
+  { kind = "pytest", node = "plugin/tests/test_install_rehearsal.py::test_install_prints_a_plan_that_is_not_fully_shipped" },
+  { kind = "pytest", node = "plugin/tests/test_install_rehearsal.py::test_stop_at_an_agent_host_names_the_moved_hosts" },
+  { kind = "pytest", node = "plugin/tests/test_install_rehearsal.py::test_interrupted_check_puts_the_previous_command_back" },
   { kind = "live", argv = ["agent-ops", "--help"], expect = "usage: agent-ops" },
 ]
 

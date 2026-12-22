@@ -20,15 +20,14 @@ from agent_ops.sprawl_exact_terms import module_index as _modules
 from agent_ops.sprawl_exact_terms import parent_charter as _parent
 from agent_ops.sprawl_exact_terms import parse_day as _day
 from agent_ops.sprawl_exact_terms import require as _require
+from agent_ops.sprawl_exact_terms import require_source as _source
 from agent_ops.sprawl_exact_terms import require_table as _table
 from agent_ops.sprawl_exact_terms import require_tables as _tables
 from agent_ops.sprawl_exact_terms import run_git_command as _git
 from agent_ops.sprawl_exact_terms import source_globs as _source_globs
 from agent_ops.sprawl_exact_terms import strings as _strings
 from agent_ops.sprawl_exact_terms import target_problem as target_problem
-from agent_ops.sprawl_repo_config import (
-    checkout_config,
-)
+from agent_ops.sprawl_repo_config import locate
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -224,17 +223,17 @@ def exact_keys(row: Row, main: Path, tree: Path) -> str:
     """Bind the accepted scope to the candidate charter bytes on this checkout."""
     try:
         before = _parent(row, main)
-        candidate = checkout_config(tree, main=main)
-        if candidate is None:
+        found = locate(tree, main)
+        if found is None:
             return ""
-        path = candidate.relative_to(tree).as_posix()
+        state, path, root = found
+        _source(row, root)
         parent, target = str(row["parent_commit"]), str(row["target"])
-        _ = _git(tree, "merge-base", "--is-ancestor", parent, "HEAD")
-        head = _table(tomllib.loads(_git(tree, "show", f"HEAD:{path}")))
+        _ = _git(state, "merge-base", "--is-ancestor", parent, "HEAD")
+        head = _table(tomllib.loads(_git(state, "show", f"HEAD:{path}")))
         _require(before == head, "stale parent charter")
-        raw = candidate.read_bytes()
+        raw = (state / path).read_bytes()
         after = _table(tomllib.loads(raw.decode("utf-8")))
-        root = candidate.parent
         allowed = set(_strings(row["importers"]))
         if target == "growth.tests":
             _growth(before, after, root, allowed)

@@ -11,9 +11,11 @@ from typing import TYPE_CHECKING
 from agent_ops.commands import make_runner
 from agent_ops.jsontypes import is_list
 from agent_ops.sprawl_repo_config import (
-    config_path,
     is_table,
+    pinned_files,
     read_toml,
+    require_home,
+    sidecar_problem,
 )
 
 if TYPE_CHECKING:
@@ -94,16 +96,37 @@ def target_problem(_kind: str, target: str, modules: Collection[str]) -> str:
 
 
 def metadata(repo: Path, parent: str, importers: tuple[str, ...], review: str) -> Table:
-    path = config_path(repo)
-    if not path or not _safe(str(path)) or not _SHA.fullmatch(parent):
+    home, path = require_home(repo)
+    if not _safe(str(path)) or not _SHA.fullmatch(parent):
         raise ValueError("missing charter or invalid parent commit")
-    blob = run_git_command(repo, "rev-parse", "--verify", f"{parent}:{path}")
-    return {
+    blob = run_git_command(home, "rev-parse", "--verify", f"{parent}:{path}")
+    terms: Table = {
         "parent_commit": parent,
         "charter": {"path": str(path), "blob": blob},
         "importers": sorted(importers),
         "review_by": review,
     }
+    if home != repo:
+        terms["source_commit"] = run_git_command(repo, "rev-parse", "HEAD")
+    return terms
+
+
+def require_source(row: Row, root: Path) -> None:
+    """Refuse when a listed file differs from the source commit a sidecar grant names.
+
+    HEAD, the index and the working file must each hold the reviewed mode and content.
+    """
+    form = "--format=%(objectmode) %(objectname)"
+    for path, commit in pinned_files(row):
+        reviewed = run_git_command(root, "ls-tree", form, commit, "--", path)
+        head = run_git_command(root, "ls-tree", form, "HEAD", "--", path)
+        index = run_git_command(root, "ls-files", form, "--", path)
+        # Filters stay on: --no-filters would refuse an unchanged file in a checkout that
+        # converts line endings. A configured clean filter can therefore hide a change.
+        blob = run_git_command(root, "hash-object", "--", path)
+        mode = ("100644", "100755")[bool((root / path).stat().st_mode & 0o100)]
+        same = {head, index, f"{mode} {blob}"} == {reviewed}
+        require(same, f"{path} changed since review")
 
 
 def source_globs(data: Table, target: str, paths: Collection[str] = ()) -> list[str]:
@@ -130,6 +153,7 @@ def parse_day(raw: object) -> datetime.date:
 
 
 def parent_charter(row: Row, repo: Path) -> Table:
+    """The reviewed charter, while the branch that holds it still has the same terms."""
     parent = str(row["parent_commit"])
     paths = strings(row["importers"])
     review = parse_day(row["review_by"])
@@ -143,6 +167,9 @@ def parent_charter(row: Row, repo: Path) -> Table:
     )
     expected = metadata(repo, parent, tuple(paths), str(review))
     require(row["charter"] == expected["charter"], "charter path or blob mismatch")
+    problem = sidecar_problem(row, repo)
+    require(not problem, problem)
+    repo, _ = require_home(repo)
     profile = repo / "agent-verify.toml"
     branch = (
         (read_toml(profile) or {}).get("base", "master")

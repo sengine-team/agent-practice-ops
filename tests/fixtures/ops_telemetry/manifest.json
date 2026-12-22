@@ -13,7 +13,7 @@
   "cases": [
     {"id": "pass", "input": "ls", "stdout": "", "status": "ok"},
     {"id": "deny", "input": "git commit -m synthetic", "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Dispatched `investigate` worker is read-only and may not run mutating shell commands.\"}}\n", "status": "ok"},
-    {"id": "malformed", "input": "{", "stdout": "", "status": "error"}
+    {"id": "malformed", "input": "{", "stdout": "", "stderr": "agent-ops: the hook failed: JSONDecodeError('Expecting property name enclosed in double quotes: line 1 column 2 (char 1)')\n", "status": "error"}
   ],
   "excluded": ["Codex", "Grok", "Antigravity", "unbound hooks", "other events", "tick", "historical workloads", "live hosts"]
 }

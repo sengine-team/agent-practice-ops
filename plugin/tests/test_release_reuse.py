@@ -25,6 +25,18 @@ def test_concurrent_reuse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
         ],
         check=True,
     )
+    # A branch checkout has no local master for the clone to track.
+    _ = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(checkout),
+            "update-ref",
+            "refs/remotes/origin/master",
+            "HEAD",
+        ],
+        check=True,
+    )
     commit = subprocess.check_output(
         ["git", "-C", str(checkout), "rev-parse", "origin/master"], text=True
     ).strip()

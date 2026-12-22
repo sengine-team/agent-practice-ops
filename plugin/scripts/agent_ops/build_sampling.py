@@ -9,6 +9,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from agent_ops import host_os
 from agent_ops.build_probes import Budget
 from agent_ops.build_probes import parse_list as _list
 from agent_ops.build_probes import parse_probes as _probes
@@ -102,7 +103,7 @@ def register(parser: argparse.ArgumentParser) -> None:
 def _alive(ident: ProcessIdentity, budget: Budget) -> bool:
     try:
         return _stat(ident.pid, budget)[0] == ident
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
         return False
 
 
@@ -134,7 +135,7 @@ def tick(slot: JsonObject, path: Path, budget: Budget) -> None:
         return
     previous = _prior(slot, root)
     _ = slot.pop("sample", None)
-    uptime = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+    uptime = host_os.boottime_ns()
     wall = time.time_ns()
     slot.update(status="unknown", attempt=start)
     save(path, slot, budget)

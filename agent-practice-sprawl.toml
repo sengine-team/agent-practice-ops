@@ -1083,6 +1083,7 @@ may_import = [
     "agent_ops.commands",
     "agent_ops.dirty_report",
     "agent_ops.dispatch_worktree",
+    "agent_ops.host_os",
     "agent_ops.merge_holds",
     "agent_ops.pane_tmp",
     "agent_ops.tools",
@@ -1708,6 +1709,7 @@ owns = "Allocating mode-0700 per-pane tmpdirs, formatting pane tmpdir env flags,
 capabilities = []
 may_import = [
     "agent_ops.commands",
+    "agent_ops.host_os",
     "agent_ops.tools",
 ]
 consumers = [
@@ -4488,6 +4490,7 @@ may_import = [
     "agent_ops.dispatch_queue",
     "agent_ops.dispatch_queue_storage",
     "agent_ops.divisions",
+    "agent_ops.host_os",
     "agent_ops.recipe_runner",
 ]
 consumers = ["agent_ops.cli"]
@@ -5337,6 +5340,7 @@ owns = "Hook and command performance sampling and bounded private segments."
 capabilities = []
 may_import = [
     "agent_ops.cost_history",
+    "agent_ops.host_os",
     "agent_ops.native_reports",
     "agent_ops.runtime_paths",
     "agent_ops.tick_runner",
@@ -5667,6 +5671,7 @@ capabilities = []
 may_import = [
     "agent_ops.base",
     "agent_ops.gitrun",
+    "agent_ops.host_os",
     "agent_ops.plan_provenance",
     "agent_ops.run_config",
     "agent_ops.runtime_paths",
@@ -5933,6 +5938,28 @@ reason = "Separate 102 nonblank lines by responsibility so changes can be checke
 owns = "Exercise candidate and importer binding across grant recording and export."
 capabilities = []
 may_import = []
+consumers = []
+
+[[module]]
+name = "tests.sprawl_joint"
+paths = []
+tests = ["plugin/tests/test_sprawl_joint.py"]
+budget_lines = 118
+reason = "Run the grant export and the installed Sprawl check together, which neither tool's own tests cover."
+owns = "Prove that Sprawl accepts the exact grants Agent Ops exports, for a charter in the repository and in a separate one."
+capabilities = []
+may_import = []
+consumers = ["tests.sprawl_sidecar"]
+
+[[module]]
+name = "tests.sprawl_sidecar"
+paths = []
+tests = ["plugin/tests/test_sprawl_sidecar.py"]
+budget_lines = 81
+reason = "Keep the refusals for a charter in a separate repository apart from the cross-tool check."
+owns = "Exercise what drops or refuses an exact grant whose charter is in a sidecar."
+capabilities = []
+may_import = ["tests.sprawl_joint"]
 consumers = []
 
 [[module]]
@@ -6229,6 +6256,7 @@ owns = "Dispatch process identity, file probes and stalled build reporting. Samp
 capabilities = ["subprocess"]
 may_import = [
     "agent_ops.build_progress",
+    "agent_ops.host_os",
     "agent_ops.tools",
 ]
 consumers = [
@@ -6239,13 +6267,33 @@ consumers = [
 ]
 
 [[module]]
+name = "agent_ops.host_os"
+paths = ["plugin/scripts/agent_ops/host_os.py"]
+public = ["plugin/scripts/agent_ops/host_os.py"]
+tests = ["plugin/tests/test_host_os.py"]
+budget_lines = 162
+reason = "macOS has no /proc. Seven modules need the same process, boot, mount and socket facts, and one reader keeps the libproc layouts in one place."
+owns = "Read process, boot, memory, mount and Unix socket facts that differ between Linux and macOS."
+capabilities = ["subprocess"]
+may_import = []
+consumers = [
+    "agent_ops.build_monitor",
+    "agent_ops.cleanup",
+    "agent_ops.pane_tmp",
+    "agent_ops.recipe_exec",
+    "agent_ops.telemetry",
+    "agent_ops.tick_runner",
+    "agent_ops.worker_admission",
+]
+
+[[module]]
 name = "agent_ops.garden_archive"
 paths = ["plugin/scripts/agent_ops/garden_archive.py"]
 public = ["plugin/scripts/agent_ops/garden_archive.py"]
 tests = ["plugin/tests/test_garden_archive.py"]
 budget_lines = 165
 reason = "Bounded read-only comparison of archived work against local tracking refs."
-owns = "Local archive discovery and ancestor classification."
+owns = "Local archive discovery, and comparison of archived and unpushed work with tracking refs."
 capabilities = ["subprocess"]
 may_import = []
 consumers = ["agent_ops.garden"]
@@ -6339,7 +6387,7 @@ budget_lines = 360
 reason = "Isolate recurring commands while sharing import costs and measuring each child."
 owns = "Tick sequence, process lifecycle and journal cost summaries. Track peak memory per recurring command."
 capabilities = ["subprocess"]
-may_import = []
+may_import = ["agent_ops.host_os"]
 consumers = [
     "agent_ops.cost_history",
     "agent_ops.telemetry",

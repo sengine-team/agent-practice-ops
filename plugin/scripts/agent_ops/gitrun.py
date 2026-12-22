@@ -9,7 +9,6 @@ is spent. Outside a hook call each git command gets ``GIT_SECONDS``.
 from __future__ import annotations
 
 import os
-import subprocess
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -73,6 +72,8 @@ def run_git_result(
         timeout = min(timeout, _BUDGET.deadline - time.monotonic())
         if timeout < MIN_SECONDS:
             return None
+    import subprocess
+
     try:
         done = subprocess.run(
             ["git", "-C", cwd, *args],

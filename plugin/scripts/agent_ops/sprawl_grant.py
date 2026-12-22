@@ -16,7 +16,7 @@ from agent_ops import (
 from agent_ops.projects_root import main_checkout
 from agent_ops.sprawl_api import run_strict_check
 from agent_ops.sprawl_delegations import KINDS
-from agent_ops.sprawl_repo_config import checkout_config
+from agent_ops.sprawl_repo_config import locate
 from agent_ops.sprawl_scopes import ID
 
 if TYPE_CHECKING:
@@ -168,9 +168,9 @@ def check() -> str:
     """Run the installed checker against this checkout with fresh scoped approvals."""
     tree = Path.cwd().resolve()
     main = main_checkout(tree)
-    if not main or not (config := checkout_config(tree, main=main)):
+    if not main or not (found := locate(tree, main)):
         return _refuse("run from a Git checkout root with a selected Sprawl charter")
-    status = run_strict_check(config.parent, sprawl_approvals.check_env(main, tree))
+    status = run_strict_check(found[2], sprawl_approvals.check_env(main, tree))
     notes = sprawl_inert.warnings(main, tree)
     if status:
         _refuse(" ".join([f"Sprawl check failed with status {status}.", *notes]))

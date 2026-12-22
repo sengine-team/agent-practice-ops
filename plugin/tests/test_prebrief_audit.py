@@ -15,7 +15,7 @@ from _prebrief_helpers import (
     _repo,
     _tool_stub,
 )
-from agent_ops import cli, hook
+from agent_ops import cli, hook, prebrief_audit
 from agent_ops.briefs import briefs_dir
 from agent_ops.prebrief_audit import AuditOptions, audit, stop_reason
 from agent_ops.prebrief_repo import CommandResult, default_run
@@ -281,7 +281,9 @@ def test_stop_hook_blocks_before_the_auto_brief(
     data = json.loads((FIXTURES / "claude-stop.json").read_text(encoding="utf-8"))
     payload = data["payload"]
     payload["cwd"] = str(tmp_path)
-    monkeypatch.setattr(hook, "stop_reason", lambda _cwd, _env: "fix the audit")
+    monkeypatch.setattr(
+        prebrief_audit, "stop_reason", lambda _cwd, _env: "fix the audit"
+    )
     monkeypatch.setattr(hook, "progress_stamp", lambda _run, _repos: (0.0, ""))
     reply = hook.handle(
         "claude",

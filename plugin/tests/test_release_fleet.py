@@ -49,6 +49,11 @@ def test_reachable_commit_and_repeat_build(
         ["git", "clone", "-q", "--shared", "--no-checkout", str(origin), str(repo)],
         check=True,
     )
+    # A branch checkout has no local master for the clone to track.
+    _ = subprocess.run(
+        ["git", "-C", str(repo), "update-ref", "refs/remotes/origin/master", "HEAD"],
+        check=True,
+    )
     sha = subprocess.check_output(
         ["git", "-C", str(repo), "rev-parse", "origin/master"], text=True
     ).strip()

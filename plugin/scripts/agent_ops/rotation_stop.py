@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
-import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -136,6 +134,9 @@ def _installed_cli() -> Path | None:
 
 def launch_detached(args: Sequence[str]) -> None:
     """Start an agent-ops command without the originating session or its streams."""
+    import shutil
+    import subprocess
+
     bundled = Path(__file__).resolve().parent.parent / "agent-ops"
     if os.environ.get("AGENT_RUNS_HOOK_HOST") == "codex" and not bundled.is_file():
         cmd = _installed_cli()
