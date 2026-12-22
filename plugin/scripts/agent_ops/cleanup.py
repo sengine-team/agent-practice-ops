@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import (
+    cleanup_gone,
     cleanup_live,
     cleanup_reaper,
     cleanup_sessions,
@@ -55,6 +56,8 @@ class CleanupResult:
     dirty_brief_ids: tuple[str, ...] = ()
     dirty_handoff_ids: tuple[str, ...] = ()
     worktrees_applied: bool = False
+    records_closed: tuple[str, ...] = ()
+    records_kept: tuple[str, ...] = ()
 
     def summary_line(self) -> str:
         tag = "cleanup (dry-run)" if self.dry_run else "cleanup"
@@ -68,6 +71,7 @@ class CleanupResult:
         ]
         if self.branches_pruned:
             parts.append(f"branches {len(self.branches_pruned)} pruned")
+        parts.extend(cleanup_gone.summary_parts(self.records_closed, self.records_kept))
         if self.dirty_brief_ids:
             parts.append(f"dirty reports {len(self.dirty_brief_ids)} division(s)")
         return f"{tag}: {'; '.join(parts)}"
@@ -84,6 +88,8 @@ class CleanupResult:
             "dirty_brief_ids": list(self.dirty_brief_ids),
             "dirty_handoff_ids": list(self.dirty_handoff_ids),
             "host_sessions_removed": self.host_sessions_removed,
+            "records_closed": list(self.records_closed),
+            "records_kept": list(self.records_kept),
         }
 
 
@@ -170,17 +176,27 @@ def _reap_worktrees_pass(
     state: Path,
     git: Runner,
     apply_wt: bool,
-) -> tuple[cleanup_worktrees.WorktreeCleanup, tuple[str, ...]]:
+) -> tuple[
+    cleanup_worktrees.WorktreeCleanup, tuple[str, ...], cleanup_gone.GoneRecords
+]:
     wt_cls = cleanup_worktrees.WorktreeCleanup
     if not _store_ok(state / "dispatch-worktrees.json"):
-        return wt_cls(refused=("store unreadable",)), ()
+        return wt_cls(refused=("store unreadable",)), (), cleanup_gone.GoneRecords()
     live = _resolve_live_herdr(cfg)
     if live is None:
-        return wt_cls(refused=("herdr unavailable",), incomplete=True), ()
+        return (
+            wt_cls(refused=("herdr unavailable",), incomplete=True),
+            (),
+            cleanup_gone.GoneRecords(),
+        )
     try:
         holds = merge_holds.load_holds(state)
     except (merge_holds.HoldStoreError, OSError, UnicodeError):
-        return wt_cls(refused=("merge hold store unreadable",), incomplete=True), ()
+        return (
+            wt_cls(refused=("merge hold store unreadable",), incomplete=True),
+            (),
+            cleanup_gone.GoneRecords(),
+        )
     moment = time.time() if cfg.now is None else cfg.now
     records = dispatch_worktree.load_worktrees(state)
     proofs = cleanup_supersession.resolve_cleanup_proofs(holds, records, state, moment)
@@ -213,10 +229,21 @@ def _reap_worktrees_pass(
         dispatch_worktree.finish_records(
             frozenset(trees.reaped_dispatch_ids), "reaped", state
         )
+    sweep = cleanup_gone.Sweep(
+        state,
+        git,
+        live,
+        moment,
+        scope.live_run_ids,
+        frozenset(proofs.superseded),
+        frozenset(trees.reaped_dispatch_ids),
+        cleanup_worktrees.live_checker(scope),
+    )
+    gone = cleanup_gone.close_gone(records, sweep, apply=apply_wt)
     reports = cleanup_worktrees.report_dirty_worktrees(
         trees, state_dir=state, dry_run=not apply_wt, now=moment
     )
-    return trees, tuple(r.brief_id for r in reports)
+    return trees, tuple(r.brief_id for r in reports), gone
 
 
 def run_cleanup(opts: CleanupOptions | None = None) -> CleanupResult:
@@ -225,7 +252,7 @@ def run_cleanup(opts: CleanupOptions | None = None) -> CleanupResult:
     git = make_runner("git") if cfg.git is None else cfg.git
     st = cleanup_state.prune_state(state, host.state_retention_days, apply=apply_all)
     tmp_res = cleanup_tmp.clean_dead_tmp(host.tmp_root, dry_run=not apply_all)
-    trees, bids = _reap_worktrees_pass(cfg, host, state, git, apply_wt)
+    trees, bids, gone = _reap_worktrees_pass(cfg, host, state, git, apply_wt)
     sessions = (
         cleanup_sessions.clean_host_sessions(
             retention_days=host.host_session_retention_days,
@@ -246,4 +273,6 @@ def run_cleanup(opts: CleanupOptions | None = None) -> CleanupResult:
         bids,
         (),
         apply_wt,
+        gone.closed,
+        gone.kept,
     )
