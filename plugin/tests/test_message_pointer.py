@@ -1295,6 +1295,61 @@ def test_sends_stop_at_three_with_one_alert(
     assert typing.sends == 3
 
 
+@pytest.mark.parametrize("change", ["new-mail", "new-session"])
+def test_one_batch_is_never_typed_more_than_ten_times(
+    desk: Desk, capsys: Cap, monkeypatch: MP, change: str
+) -> None:
+    _no_wait(monkeypatch)
+    desk.set(turn="none", agent_session="0")
+    _queue("Check the mount")
+    out = ""
+    for number in range(1, 15):
+        out = _deliver(capsys)
+        if change == "new-mail":
+            _queue(f"Notice {number}")
+        else:
+            desk.set(turn="none", agent_session=str(number))
+    assert len(desk.prompts()) == 10
+    assert "gave up after 10 sends of this mail" in out
+    for item in handoffs.list_handoffs("sysadmin", inbox=True):
+        assert handoffs.acknowledge(item, now=5.0) is not None
+    _queue("A later batch")
+    _ = _deliver(capsys)
+    assert len(desk.prompts()) == 11
+
+
+def test_urgent_desks_go_first_even_when_tried_more_recently() -> None:
+    for queue, priority, tried in (
+        ("normal-untried", "normal", None),
+        ("normal-tried", "normal", 100.0),
+        ("urgent-tried", "urgent", 200.0),
+    ):
+        _ = handoffs.add_handoff(
+            handoffs.HandoffInput(queue, "T", "M", inbox=True, priority=priority)
+        )
+        if tried is not None:
+            state = wake.pointer_mark(queue).with_suffix(".typing")
+            state.parent.mkdir(parents=True, exist_ok=True)
+            _ = state.write_text("{}", encoding="utf-8")
+            os.utime(state, (tried, tried))
+    queues = ["normal-tried", "normal-untried", "urgent-tried"]
+    assert sorted(queues, key=wake.pass_order) == [
+        "urgent-tried",
+        "normal-untried",
+        "normal-tried",
+    ]
+
+
+def test_an_already_delivered_urgent_notice_does_not_jump_the_queue() -> None:
+    old = handoffs.add_handoff(
+        handoffs.HandoffInput("aa", "Old", "M", inbox=True, priority="urgent")
+    )
+    _ = handoffs.add_handoff(handoffs.HandoffInput("aa", "New", "M", inbox=True))
+    assert old is not None
+    assert handoffs.acknowledge(old, now=5.0) is not None
+    assert wake.queue_priority("aa") == wake.priority_rank("normal")
+
+
 def test_unsent_text_keeps_the_first_failure_time(
     desk: Desk, capsys: Cap, monkeypatch: MP
 ) -> None:

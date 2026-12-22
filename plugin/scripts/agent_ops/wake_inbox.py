@@ -85,6 +85,13 @@ def unread_batch(
     return tuple(i.id for i in shown), prefix + headline
 
 
+def queue_priority(recipient: str) -> int:
+    """Return the highest unread inbox priority rank for ``recipient``."""
+    found = handoffs.list_handoffs(recipient, inbox=True)
+    unread = (item.priority for item in found if item.delivered is None)
+    return handoffs.priority_rank(next(unread, None))
+
+
 def queue_pointer_hooks[R](
     queue: str, send: Callable[[R, str, str], str]
 ) -> tuple[

@@ -141,10 +141,14 @@ def _prepare[R: HerdrRun](
     if prior and prior.sends >= screens.SEND_LIMIT:
         return f"gave up after {prior.sends} sends without a turn"
     draft = screen.returncode != 0 or draft_in_composer(screen.stdout)
-    if hold := survey_hold(name, screen.stdout, draft=draft):
-        return hold
+    hold = survey_hold(name, screen.stdout, draft=draft)
     pane = (agent, recent.stdout)
-    return screens.typing_before(batch[0], batch[1], pane, prior=prior, now=time.time())
+    typing = screens.typing_before(
+        batch[0], batch[1], pane, prior=prior, now=time.time()
+    )
+    if not hold and typing.total > screens.SEND_CEILING:
+        hold = f"gave up after {screens.SEND_CEILING} sends of this mail"
+    return hold or typing
 
 
 def _deliver[R: HerdrRun](
