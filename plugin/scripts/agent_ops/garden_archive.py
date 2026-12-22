@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
 _LIMIT = 128
 _INTERVAL = 86_400  # The garden timer runs once a day.
@@ -47,25 +47,38 @@ def _archive_verdict(repo: Path, deadline: float, tip: str, origin: str) -> str:
     return "landed"
 
 
-def _unpushed(repo: Path, deadline: float) -> list[str]:
-    """Report a master whose oldest first-parent commit off origin is a day old."""
+def _unpushed(repo: Path, deadline: float, key: str, behind: set[str]) -> list[str]:
+    """Report a default branch when it first falls a day behind origin."""
     try:
         local = ("config", "--type=bool", "--default=false", "--get")
         if _git(repo, deadline, *local, "agent-ops.localOnly") == "true":
+            behind.discard(key)
             return []
-        ahead = f"{_ORIGIN}..refs/heads/master"
+        head = ("for-each-ref", "--format=%(symref)", "refs/remotes/origin/HEAD")
+        remote = "refs/remotes/origin/"
+        branch = _git(repo, deadline, *head).removeprefix(remote) or "master"
+        ahead = f"{remote}{branch}..refs/heads/{branch}"
         times = _git(repo, deadline, "log", "--first-parent", "--format=%ct", ahead)
     except (OSError, subprocess.SubprocessError):
-        return []  # No master, no origin or no answer: nothing to compare.
+        return []  # No branch, no origin or no answer: keep the earlier state.
     ages = [time.time() - int(line) for line in times.splitlines()]
-    if not ages or max(ages) < _INTERVAL:
-        return []
-    count = len(ages)
-    return [f"unpushed ({repo.name}) master is {count} commits ahead for over a day"]
+    if max(ages, default=0) < _INTERVAL:
+        behind.discard(key)
+    elif key not in behind:
+        behind.add(key)
+        return [
+            f"unpushed ({repo.name}) {branch} is {len(ages)} commits ahead of origin; oldest unpushed commit is over a day old"
+        ]
+    return []
 
 
-def _scan(repo: Path, deadline: float) -> list[str]:
-    return [*_unpushed(repo, deadline), *_archives(repo, deadline)]
+def _key(repo: Path, common: Path, skip: Callable[[Path], bool]) -> str | None:
+    return None if skip(repo) or skip(common.parent) else str(common)
+
+
+def _scan(repo: Path, deadline: float, key: str | None, behind: set[str]) -> list[str]:
+    unpushed = _unpushed(repo, deadline, key, behind) if key else []
+    return [*unpushed, *_archives(repo, deadline)]
 
 
 def _archives(repo: Path, deadline: float) -> list[str]:
@@ -105,22 +118,21 @@ def _archives(repo: Path, deadline: float) -> list[str]:
         return [f"archive incomplete ({repo.name}) unable to inspect local refs"]
 
 
-def inventory(repos: Mapping[Path, str], grouped: dict[str, list[str]]) -> list[str]:
-    """Scan each common Git directory once. Only ancestry proves landing here."""
+def inventory(
+    repos: Mapping[Path, str],
+    grouped: dict[str, list[str]],
+    behind: set[str] | None = None,
+    skip: Callable[[Path], bool] = lambda _: False,
+) -> list[str]:
+    """Scan each Git directory once; ``behind`` remembers reported unpushed ones."""
+    seen: set[str] = set() if behind is None else behind
     deadline = time.monotonic() + 30
     groups: dict[Path, tuple[Path, set[str]]] = {}
     findings: list[str] = []
     for repo, owner in repos.items():
         try:
-            common = Path(
-                _git(
-                    repo,
-                    deadline,
-                    "rev-parse",
-                    "--path-format=absolute",
-                    "--git-common-dir",
-                )
-            ).resolve()
+            find = ("rev-parse", "--path-format=absolute", "--git-common-dir")
+            common = Path(_git(repo, deadline, *find)).resolve()
         except (ValueError, OSError, subprocess.SubprocessError):
             findings.append(f"archive incomplete ({repo.name}) no local Git inventory")
             continue
@@ -130,9 +142,17 @@ def inventory(repos: Mapping[Path, str], grouped: dict[str, list[str]]) -> list[
             (
                 repo,
                 owners,
-                pool.submit(_scan, repo, deadline) if len(owners) == 1 else None,
+                pool.submit(
+                    _scan,
+                    repo,
+                    deadline,
+                    _key(repo, common, skip),
+                    seen,
+                )
+                if len(owners) == 1
+                else None,
             )
-            for repo, owners in groups.values()
+            for common, (repo, owners) in groups.items()
         ]
         for repo, owners, job in jobs:
             rows = (

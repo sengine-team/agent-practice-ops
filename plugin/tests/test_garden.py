@@ -23,6 +23,7 @@ from agent_ops import (
     garden_plans,
     garden_report,
     garden_repos,
+    garden_scan,
     handoffs,
     paths,
     runs,
@@ -881,3 +882,40 @@ def test_sprawl_intake_keyed_by_rule_and_division(
     _ = garden.run_garden(one, now=now + 120, exec_fn=fake_exec)
     (again,) = handoffs.list_handoffs("alpha")
     assert (again.id, again.message) == (item.id, item.message)
+
+
+def test_garden_scan_skips_upstream_and_excluded_unpushed_and_remembers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    mine, vendor, quiet = (tmp_path / name for name in ("mine", "vendor", "quiet"))
+    for repo in (mine, vendor, quiet):
+        _old_unpushed_repo(repo)
+    monkeypatch.setattr(garden_report, "is_upstream", lambda path: path == vendor)
+    monkeypatch.setattr(garden_report, "recurrence_exclusions", lambda: {quiet})
+    scope = GardenScope("d", 0, 0, {}, None, (mine, vendor, quiet), None)
+
+    def scan(*, notify: bool, dry_run: bool = False) -> list[str]:
+        cfg = garden_report.GardenOptions(
+            archive_scan=True, notify=notify, dry_run=dry_run
+        )
+        return [r.split(" ")[1] for r in garden_scan._inventory(scope, {}, cfg)]
+
+    # A preview or a manual run shows the state and uses up no notice.
+    assert scan(notify=True, dry_run=True) == ["(mine)"]
+    assert scan(notify=False) == ["(mine)"]
+    assert scan(notify=True) == ["(mine)"]
+    assert scan(notify=True) == []
+
+
+def _old_unpushed_repo(repo: Path) -> None:
+    """A master one day-old commit ahead of its tracking ref."""
+    env = {**os.environ, "GIT_COMMITTER_DATE": "1000000000 +0000"}
+    base = ["git", "-C", str(repo), "-c", "user.name=T", "-c", "user.email=t@e.invalid"]
+    _ = subprocess.run(["git", "init", "-q", "-b", "master", str(repo)], check=True)
+    for args in (
+        ("commit", "-qm", "pushed", "--allow-empty"),
+        ("update-ref", "refs/remotes/origin/master", "HEAD"),
+        ("commit", "-qm", "old", "--allow-empty"),
+    ):
+        _ = subprocess.run([*base, *args], env=env, check=True)
