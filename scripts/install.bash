@@ -911,8 +911,8 @@ if cfg.is_file():
         val = rules.get(rule, default_mode) if isinstance(rules, dict) else default_mode
         if val in ("observe", "enforce"):
             mode = val
-    except (OSError, tomllib.TOMLDecodeError):
-        pass
+    except (OSError, ValueError) as exc:
+        print(f"Cannot read {cfg}: {exc}. The {rule} gate only reports.", file=sys.stderr)
 print(mode)
 PY
 }
@@ -948,10 +948,6 @@ for unit in decision.deferred:
     print(f"pre-install: left for post-install or the owner: {unit}", file=sys.stderr)
 for reason in decision.reasons:
     print(f"pre-install ({decision.verdict}): {reason}", file=sys.stderr)
-if decision.verdict == "refuse":
-    sys.exit(1)
-if decision.verdict == "would-refuse":
-    sys.exit(2)
 PY
 }
 
@@ -989,37 +985,112 @@ post_file.write_text(
 )
 for reason in decision.reasons:
     print(f"post-install ({decision.verdict}): {reason}", file=sys.stderr)
-if decision.verdict == "refuse":
-    sys.exit(1)
-if decision.verdict == "would-refuse":
-    sys.exit(2)
 PY
+}
+
+# Print a gate's verdict. A gate that wrote none has proved nothing.
+gate_verdict() {
+	local rule=$1 file=$2 verdict
+	verdict=$(jq -r '.verdict // empty' "$file" 2>/dev/null) || verdict=
+	if [[ -z $verdict ]]; then
+		verdict=would-refuse
+		if [[ $(gate_mode "$rule") == enforce ]]; then verdict=refuse; fi
+	fi
+	printf '%s\n' "$verdict"
+}
+
+gate_list() {
+	local file=$1 field=$2 separator=$3 text
+	text=$(jq -r --arg f "$field" --arg s "$separator" '.[$f] | join($s)' "$file" 2>/dev/null) || text=
+	printf '%s\n' "${text:-$4}"
 }
 
 file_install_brief() {
 	local severity=$1 title=$2 summary=$3
 	"$root/plugin/scripts/agent-ops" brief add \
 		--division agent-practice --repo agent-practice-ops \
-		--severity "$severity" --title "$title" --summary "$summary" >/dev/null 2>&1 || true
+		--severity "$severity" --title "$title" --summary "$summary" >/dev/null 2>&1 ||
+		printf 'agent-practice-ops: could not file the %s brief: %s: %s\n' "$severity" "$title" "$summary" >&2
+}
+
+# Point the command at an earlier target, or remove it when there was none.
+restore_command() {
+	link_pending=0
+	if [[ -n $1 ]]; then ln -sfnT -- "$1" "$command_link"; else rm -f -- "$command_link"; fi
+}
+
+# The newest recorded install other than this revision that can still run.
+earlier_command() {
+	local history="$providers/.install-revisions" last='' older='' id path
+	[[ -f $history && ! -L $history ]] || return 0
+	read -r last older <"$history" || :
+	for id in "$last" "$older"; do
+		path="$providers/$id/plugin/scripts/agent-ops"
+		if [[ $id =~ ^[0-9a-f]{40}$ && $id != "$revision" && -x $path ]]; then
+			printf '%s\n' "$path"
+			return 0
+		fi
+	done
+}
+
+# Undo a command link whose install did not finish, then drop scratch files.
+finish_install() {
+	if ((link_pending)); then restore_command "$previous"; fi
+	rm -rf -- "$stage" "$pre_gate_file"
+}
+
+refuse_post_install() {
+	local details=$1 outcome='rolled back' earlier
+	if ((cli)) && [[ $previous == "$target" ]]; then
+		# The refused revision was already installed, so undoing this run is not enough.
+		earlier=$(earlier_command)
+		if [[ -n $earlier ]]; then
+			restore_command "$earlier"
+			outcome='rolled back; agent hosts and services may still use it'
+		else
+			link_pending=0
+			outcome='no earlier install to restore'
+		fi
+	elif ((cli)); then
+		restore_command "$previous"
+	fi
+	file_install_brief blocker "Post-install verification failed for ${revision:0:12}; $outcome" "$details"
+	die "Post-install verification failed for $revision; $outcome."
+}
+
+check_post_install() {
+	local post_file="$stage/post-gate.json" binary=$target verdict details
+	if ((cli)); then binary=$command_link; fi
+	run_post_install_gate "$pre_gate_file" "$post_file" "$binary" || :
+	verdict=$(gate_verdict post-install "$post_file")
+	[[ $verdict != pass ]] || return 0
+	details="pre_receipts=$(gate_list "$pre_gate_file" receipt_ids , none)"
+	details+=" post_receipts=$(gate_list "$post_file" receipt_ids , none)"
+	details+=" reasons=$(gate_list "$post_file" reasons '; ' 'the gate gave no result')"
+	if [[ $verdict == refuse ]]; then refuse_post_install "$details"; fi
+	file_install_brief info "Post-install gate would-refuse ${revision:0:12}" "$details"
 }
 
 pre_gate_file=
+stage=
+previous=
+link_pending=0
+trap finish_install EXIT
 if ((! remove && ! dry)) && [[ ${AOPS_SKIP_INSTALL_GATES:-0} != 1 ]]; then
 	pre_gate_file=$(mktemp "${TMPDIR:-/tmp}/agent-ops-pre-gate.XXXXXXXX.json")
-	trap 'rm -f -- "$pre_gate_file"' EXIT
-	pre_rc=0
-	run_pre_install_gate "$pre_gate_file" || pre_rc=$?
-	if ((pre_rc == 1)); then
-		die "Pre-install verification refused commit $revision."
-	elif ((pre_rc == 2)); then
+	run_pre_install_gate "$pre_gate_file" || :
+	case $(gate_verdict pre-install "$pre_gate_file") in
+	pass) ;;
+	refuse) die "Pre-install verification refused commit $revision." ;;
+	*)
 		file_install_brief info "Pre-install gate would-refuse $revision" \
-			"$(jq -r '(.reasons | join("; ")) + " receipts=" + (.receipt_ids | join(","))' "$pre_gate_file")"
-	fi
+			"$(gate_list "$pre_gate_file" reasons '; ' 'the gate gave no result') receipts=$(gate_list "$pre_gate_file" receipt_ids , none)"
+		;;
+	esac
 fi
 mkdir -p -- "$providers"
 exec {install_lock}<"$providers"
 flock "$install_lock"
-previous=
 if [[ -L $command_link ]]; then previous=$(readlink -- "$command_link"); fi
 if ((cli && ! remove)) && [[ -e $command_link || -L $command_link ]]; then
 	if [[ $previous != */plugin/scripts/agent-ops ]] || ! managed_snapshot "${previous%/plugin/scripts/agent-ops}"; then
@@ -1028,7 +1099,6 @@ if ((cli && ! remove)) && [[ -e $command_link || -L $command_link ]]; then
 fi
 if ((! remove)); then
 	stage=$(mktemp -d "$providers/.staging.XXXXXXXX")
-	trap 'rm -rf -- "$stage" "$pre_gate_file"' EXIT
 	mkdir -m 755 -- "$stage/source"
 	git -C "$root" archive "$revision" .claude-plugin .agents/plugins plugin | tar -x -C "$stage/source"
 	if [[ -e $snapshot || -L $snapshot ]]; then
@@ -1037,11 +1107,19 @@ if ((! remove)); then
 		mv -T -- "$stage/source" "$snapshot"
 	fi
 	[[ -x $target ]] || die "Incomplete snapshot at $snapshot."
+	if ((cli)); then
+		mkdir -p -- "$bin_dir"
+		link_pending=1
+		if [[ $previous != "$target" ]]; then ln -sfnT -- "$target" "$command_link"; fi
+	fi
+	# Prove the command before any agent host or service moves to this revision.
+	if [[ -n $pre_gate_file ]]; then check_post_install; fi
 fi
 for host in "${hosts[@]}"; do
 	"${host}_host"
 	herdr_integration_host "$host"
 done
+link_pending=0
 if ((cleanup_timer && remove)); then
 	unlink_timer_units cleanup agent-ops-cleanup.service agent-ops-cleanup.timer
 fi
@@ -1058,13 +1136,9 @@ fi
 if ((sprawl_full_timer && remove)); then
 	remove_copied_timer_units 'weekly full Sprawl scan' agent-sprawl-full-scan.service agent-sprawl-full-scan.timer
 fi
-if ((cli)); then
-	if ((remove)); then
-		if [[ $previous == */plugin/scripts/agent-ops ]] && managed_snapshot "${previous%/plugin/scripts/agent-ops}"; then rm -- "$command_link"; fi
-	elif [[ $previous != "$target" ]]; then
-		mkdir -p -- "$bin_dir"
-		ln -sfnT -- "$target" "$command_link"
-	fi
+if ((cli && remove)) && [[ $previous == */plugin/scripts/agent-ops ]] &&
+	managed_snapshot "${previous%/plugin/scripts/agent-ops}"; then
+	rm -- "$command_link"
 fi
 if ((systemd || (! remove && (dashboard_service || cleanup_timer || garden_escalate_timer || desk_sleep_timer || maintenance_timer || sprawl_full_timer)))); then
 	if ((systemd)); then refresh_systemd; fi
@@ -1086,34 +1160,6 @@ if ((systemd || (! remove && (dashboard_service || cleanup_timer || garden_escal
 	fi
 fi
 if ((! remove)); then
-	if [[ -n $pre_gate_file && -f $pre_gate_file ]]; then
-		post_gate_file="$stage/post-gate.json"
-		live_bin=$target
-		if ((cli)); then live_bin=$command_link; fi
-		post_rc=0
-		run_post_install_gate "$pre_gate_file" "$post_gate_file" "$live_bin" || post_rc=$?
-		if ((post_rc == 1)); then
-			if ((cli)); then
-				if [[ -n $previous && -x $previous ]]; then
-					ln -sfnT -- "$previous" "$command_link"
-				elif [[ -L $command_link ]]; then
-					rm -f -- "$command_link"
-				fi
-			fi
-			pre_ids=$(jq -r '.receipt_ids | join(",")' "$pre_gate_file")
-			post_ids=$(jq -r '.receipt_ids | join(",")' "$post_gate_file")
-			post_reasons=$(jq -r '.reasons | join("; ")' "$post_gate_file")
-			file_install_brief blocker "Post-install verification failed for ${revision:0:12}; rolled back" \
-				"pre_receipts=$pre_ids post_receipts=$post_ids reasons=$post_reasons"
-			die "Post-install verification failed for $revision; rolled back."
-		elif ((post_rc == 2)); then
-			pre_ids=$(jq -r '.receipt_ids | join(",")' "$pre_gate_file")
-			post_ids=$(jq -r '.receipt_ids | join(",")' "$post_gate_file")
-			post_reasons=$(jq -r '.reasons | join("; ")' "$post_gate_file")
-			file_install_brief info "Post-install gate would-refuse ${revision:0:12}" \
-				"pre_receipts=$pre_ids post_receipts=$post_ids reasons=$post_reasons"
-		fi
-	fi
 	if ((cli)); then
 		warn_claude_provider_drift
 		warn_grok_provider_drift

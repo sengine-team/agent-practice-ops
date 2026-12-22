@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from agent_ops.verification_contract import parse_contract
-from agent_ops.verification_link_git import repository_ids, resolve_commit
+from agent_ops.verification_link_git import resolve_commit
+from agent_ops.verification_live import latest_live_verdicts
 from agent_ops.verification_markdown import contract_section
 from agent_ops.verification_merge_gate import (
     MergeGateDecision,
@@ -24,7 +25,7 @@ from agent_ops.verification_post_gate import (
     post_install_gate,
     repo_root,
 )
-from agent_ops.verification_receipt import last_verdicts, receipts_for, rows_of
+from agent_ops.verification_receipt import rows_of
 from agent_ops.verification_scratch import Limits
 from agent_ops.verification_verify import VerifyRequest, origin_state, verify_sha
 
@@ -78,15 +79,6 @@ def discover_contract_plans(repo: Path, sha: str) -> tuple[str, ...]:
         if declared:
             found.append(rel)
     return tuple(found)
-
-
-def _latest_live_verdicts(root: Path, plan: str) -> dict[str, str]:
-    live_only = [
-        r
-        for r in receipts_for(str(root), plan, repository_ids)
-        if r.get("mode") == "live"
-    ]
-    return last_verdicts(live_only)
 
 
 def _origin_reasons(root: Path, sha: str) -> list[str]:
@@ -161,7 +153,7 @@ def _check_plan_pre(
     request: VerifyRequest, plan: str, text: str, delivered: bool
 ) -> _PlanCheck:
     try:
-        live_prev = _latest_live_verdicts(request.repo, plan)
+        live_prev = latest_live_verdicts(request.repo, plan)
     except (OSError, ValueError) as exc:
         return _PlanCheck(reasons=(f"could not check {plan}: {exc}",))
     try:

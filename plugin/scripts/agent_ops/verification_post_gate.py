@@ -122,11 +122,9 @@ def post_install_gate(
     except ValueError as exc:
         return GateDecision(verdict=decide_gate([str(exc)], mode), reasons=(str(exc),))
 
-    if live_sha != sha:
-        reason = f"live commit {live_sha[:12]} differs from candidate {sha[:12]}"
-        return GateDecision(verdict=decide_gate([reason], mode), reasons=(reason,))
-
     reasons: list[str] = []
+    if live_sha != sha:
+        reasons.append(f"live commit {live_sha[:12]} differs from candidate {sha[:12]}")
     receipt_ids: list[str] = []
     post_receipts: list[dict[str, object]] = []
     for pre in pre_receipts:
@@ -138,7 +136,8 @@ def post_install_gate(
             continue
         post_receipts.append(post)
         receipt_ids.append(str(post.get("id", "")))
-        reasons.extend(_compare_plan(plan, pre, post))
+        if live_sha == sha:  # Another commit's receipt is evidence, not a match.
+            reasons.extend(_compare_plan(plan, pre, post))
 
     return GateDecision(
         verdict=decide_gate(reasons, mode),
