@@ -983,6 +983,8 @@ for unit in decision.deferred:
     print(f"pre-install: left for post-install or the owner: {unit}", file=sys.stderr)
 for plan in decision.partial_plans:
     print(f"pre-install: not fully shipped: {plan}", file=sys.stderr)
+for warning in decision.warnings:
+    print(f"pre-install: warning: {warning}", file=sys.stderr)
 for reason in decision.reasons:
     print(f"pre-install ({decision.verdict}): {reason}", file=sys.stderr)
 PY
@@ -1020,6 +1022,8 @@ post_file.write_text(
     ),
     encoding="utf-8",
 )
+for warning in decision.warnings:
+    print(f"post-install: warning: {warning}", file=sys.stderr)
 for reason in decision.reasons:
     print(f"post-install ({decision.verdict}): {reason}", file=sys.stderr)
 PY
@@ -1050,8 +1054,9 @@ file_install_brief() {
 		printf 'agent-practice-ops: could not file the %s brief: %s: %s\n' "$severity" "$title" "$summary" >&2
 }
 
-# The command of the last completed install that can still run, never the refused
-# one. Without a usable history, the old link serves unless its install was cut off.
+# The command to put back, never the refused one. When nothing was refused, the old
+# link wins unless its install was cut off. Otherwise the last completed install
+# that can still run comes first.
 earlier_command() {
 	local id path last='' older=''
 	[[ -n $previous ]] || return 0
@@ -1059,13 +1064,24 @@ earlier_command() {
 	path=${previous%/plugin/scripts/agent-ops}
 	path=${path##*/}
 	if [[ $path == "$unfinished" ]]; then path=; fi
-	for id in "$last" "$older" "$path"; do
+	local -a ids=("$last" "$older" "$path")
+	if [[ -z $refused ]]; then ids=("$path" "$last" "$older"); fi
+	for id in "${ids[@]}"; do
 		path="$providers/$id/plugin/scripts/agent-ops"
 		if [[ $id =~ ^[0-9a-f]{40}$ && $id != "$refused" && -x $path ]]; then
 			printf '%s\n' "$path"
 			return 0
 		fi
 	done
+}
+
+# Drop this run's marker. An earlier unfinished install stays reported.
+restore_marker() {
+	if [[ -n $unfinished ]]; then
+		printf '%s\n' "$unfinished" >"$marker"
+	else
+		rm -f -- "$marker"
+	fi
 }
 
 # Put the last completed command back, or remove the link, and set outcome.
@@ -1084,7 +1100,7 @@ roll_back() {
 		return 0
 	fi
 	link_pending=0
-	if ((${#moved[@]} == 0)); then rm -f -- "$marker"; fi
+	if ((${#moved[@]} == 0)); then restore_marker; fi
 	if [[ $previous == "$target" ]]; then outcome+='; agent hosts and services may still use it'; fi
 }
 
@@ -1092,6 +1108,7 @@ roll_back() {
 finish_install() {
 	local outcome='the command was not changed' summary
 	if ((link_pending)); then roll_back; fi
+	if ((untouched)); then restore_marker; fi
 	if ((${#moved[@]})); then
 		summary="$outcome. agent hosts that may have moved: ${moved[*]}. Rerun the install for them."
 		printf 'agent-practice-ops: %s\n' "$summary" >&2
@@ -1106,9 +1123,11 @@ refuse_post_install() {
 	if ((cli)); then
 		roll_back
 		# A refused build must not be a later rollback target.
-		if [[ -f $history ]]; then sed -Ei "1s/^$revision ([0-9a-f]{40})$/\\1/" "$history"; fi
+		if [[ -f $history ]] && ! sed -Ei "1s/^$revision ([0-9a-f]{40})$/\\1/" "$history"; then
+			outcome+='; the install history still lists the refused build'
+		fi
 	else
-		rm -f -- "$marker"
+		restore_marker
 	fi
 	file_install_brief blocker "Post-install verification failed for ${revision:0:12}; $outcome" "$details"
 	die "Post-install verification failed for $revision; $outcome."
@@ -1131,6 +1150,7 @@ pre_gate_file=
 stage=
 previous=
 link_pending=0
+untouched=0
 moved=()
 refused=
 unfinished=
@@ -1173,6 +1193,8 @@ if ((! remove)); then
 	fi
 	[[ -x $target ]] || die "Incomplete snapshot at $snapshot."
 	printf '%s\n' "$revision" >"$marker"
+	# Without the command, nothing has changed until an agent host does.
+	untouched=$((! cli))
 	if ((cli)); then
 		mkdir -p -- "$bin_dir"
 		link_pending=1
@@ -1181,6 +1203,7 @@ if ((! remove)); then
 	# Prove the command before any agent host or service moves to this revision.
 	if [[ -n $pre_gate_file ]]; then check_post_install; fi
 fi
+untouched=0
 for host in "${hosts[@]}"; do
 	if ((! remove)); then moved+=("$host"); fi
 	"${host}_host"
@@ -1236,5 +1259,6 @@ if ((! remove)); then
 	fi
 	manage_desk_timer
 	prune_providers
-	rm -f -- "$marker"
 fi
+# The install completed, or an uninstall left nothing unproven.
+rm -f -- "$marker"

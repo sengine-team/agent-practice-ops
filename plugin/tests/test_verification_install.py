@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import stat
 import subprocess
+from functools import partial
 from pathlib import Path
 
 import pytest
-from agent_ops import config
+from agent_ops import config, verification_post_gate
 from agent_ops.verification_contract import parse_contract
 from agent_ops.verification_gates import post_install_gate, pre_install_gate
 from agent_ops.verification_links import LinkDraft, add_links
@@ -478,10 +479,128 @@ def test_timed_out_check_is_not_called_a_regression(
 
     for _attempt in range(2):  # A check that never ran must not erase history.
         decision = pre_install_gate(
-            repo, "HEAD", (), mode="enforce", limits=Limits(0.5, 30)
+            repo, "HEAD", (PLAN_PATH,), mode="enforce", limits=Limits(0.5, 30)
         )
         assert decision.verdict == "refuse"
         [reason] = decision.reasons
         assert "could not check" in reason
         assert "timed out" in reason
         assert "regressed" not in reason
+
+
+_SLOW_CLI = '{ kind = "cli", argv = ["plugin/scripts/agent-ops"], expect = "usage" }'
+
+
+def _slow_when_flagged(tmp_path: Path, repo: Path) -> Path:
+    """Commit a command that hangs while the returned flag file exists."""
+    flag = tmp_path / "slow"
+    script = repo / "plugin" / "scripts" / "agent-ops"
+    script.parent.mkdir(parents=True)
+    _ = script.write_text(
+        f"#!/bin/sh\n[ -f '{flag}' ] && exec sleep 5\necho usage\n", encoding="utf-8"
+    )
+    script.chmod(0o755)
+    return flag
+
+
+def test_timeout_on_a_plan_not_delivered_only_warns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, _, _ = _init_repo_with_origin(tmp_path)
+    flag = _slow_when_flagged(tmp_path, repo)
+    sha = _with_contract(repo, _SLOW_CLI)
+    flag.touch()
+
+    decision = pre_install_gate(repo, sha, (), mode="enforce", limits=Limits(0.5, 30))
+
+    assert decision.verdict == "pass", decision.reasons
+    [warning] = decision.warnings
+    assert "could not check" in warning
+    assert "timed out" in warning
+    assert decision.partial_plans == (PLAN_PATH,)
+
+
+def test_timeout_does_not_hide_a_regression_on_a_plan_not_delivered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, _, _ = _init_repo_with_origin(tmp_path)
+    flag = _slow_when_flagged(tmp_path, repo)
+    sha = _with_contract(repo, f'{_SLOW_CLI}, {{ kind = "path", path = "hello.txt" }}')
+    _ship_live(tmp_path, repo, sha)
+    _break_and_push(repo)
+    flag.touch()
+
+    decision = pre_install_gate(
+        repo, "HEAD", (), mode="enforce", limits=Limits(0.5, 30)
+    )
+
+    assert decision.verdict == "refuse"
+    assert any("regressed unit" in reason for reason in decision.reasons)
+
+
+@pytest.mark.parametrize("slow", ["pre", "post"])
+@pytest.mark.parametrize("delivered", [False, True])
+def test_post_install_timeout_refuses_only_a_delivered_plan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, slow: str, delivered: bool
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, _, _ = _init_repo_with_origin(tmp_path)
+    flag = _slow_when_flagged(tmp_path, repo)
+    sha = _with_contract(repo, _SLOW_CLI)
+    limits = Limits(0.5, 30)
+    monkeypatch.setattr(
+        verification_post_gate, "VerifyRequest", partial(VerifyRequest, limits=limits)
+    )
+    delivers = (PLAN_PATH,) if delivered else ()
+    if slow == "pre":
+        flag.touch()
+    pre = pre_install_gate(repo, sha, delivers, mode="enforce", limits=limits)
+    flag.unlink(missing_ok=True)
+    if slow == "post":
+        flag.touch()
+
+    decision = post_install_gate(
+        repo,
+        sha,
+        pre.receipts,
+        mode="enforce",
+        live_binary=_make_live_binary(tmp_path, sha),
+    )
+
+    if delivered:
+        assert decision.verdict == "refuse", decision.warnings
+    else:
+        assert decision.verdict == "pass", decision.reasons
+        assert any("could not check" in warning for warning in decision.warnings)
+
+
+def test_regression_seen_only_after_a_timed_out_check_still_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, _, _ = _init_repo_with_origin(tmp_path)
+    flag = _slow_when_flagged(tmp_path, repo)
+    sha = _with_contract(repo, _SLOW_CLI)
+    _ship_live(tmp_path, repo, sha)
+    limits = Limits(0.5, 30)
+    flag.touch()
+    pre = pre_install_gate(repo, sha, (), mode="enforce", limits=limits)
+    flag.unlink()
+    script = repo / "plugin" / "scripts" / "agent-ops"
+    _ = script.write_text("#!/bin/sh\necho broken\n", encoding="utf-8")
+    _git(repo, "commit", "-am", "broken")
+    _git(repo, "push", "origin", "master")
+    broken = _git(repo, "rev-parse", "HEAD")
+
+    decision = post_install_gate(
+        repo,
+        broken,
+        pre.receipts,
+        mode="enforce",
+        live_binary=_make_live_binary(tmp_path, broken),
+    )
+
+    assert decision.verdict == "refuse"
+    assert any("regressed unit" in reason for reason in decision.reasons)

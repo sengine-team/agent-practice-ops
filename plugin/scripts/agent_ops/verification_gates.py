@@ -96,6 +96,7 @@ class _PlanCheck:
     reasons: tuple[str, ...] = ()
     incomplete: bool = True
     deferred: tuple[str, ...] = ()
+    warnings: tuple[str, ...] = ()  # Timeouts on plans this install does not deliver.
 
 
 _LATER_KINDS = frozenset({"manual", "live"})
@@ -126,13 +127,16 @@ def _judge_units(
 ) -> _PlanCheck:
     reasons: list[str] = []
     deferred: list[str] = []
+    warnings: list[str] = []
+    # A time limit on a plan this install does not deliver is only worth a warning.
+    on_timeout = reasons if delivered else warnings
     incomplete = False
     for row in rows_of(receipt.get("units")):
         uid = str(row.get("id", ""))
         said = str(row.get("verdict", ""))
         if said == "unchecked":
             incomplete = True
-            reasons.append(f"could not check {plan}#{uid}: {_stopped(row)}")
+            on_timeout.append(f"could not check {plan}#{uid}: {_stopped(row)}")
             continue
         if live_prev.get(uid) == "shipped" and said not in ("shipped", "not-run"):
             reasons.append(
@@ -146,7 +150,9 @@ def _judge_units(
         incomplete = True
         if delivered:
             reasons.append(f"delivered plan {plan} is incomplete (unit {uid}: {said})")
-    return _PlanCheck(receipt, tuple(reasons), incomplete, tuple(deferred))
+    return _PlanCheck(
+        receipt, tuple(reasons), incomplete, tuple(deferred), tuple(warnings)
+    )
 
 
 def _check_plan_pre(
@@ -198,15 +204,18 @@ def pre_install_gate(
     partial_plans: list[str] = []
     receipts: list[dict[str, object]] = []
     deferred: list[str] = []
+    warnings: list[str] = []
     for plan in plans:
         _, text = _git(root, "show", f"{sha}:{plan}")
         request = VerifyRequest(root, root / plan, sha, limits=limits or Limits())
         checked = _check_plan_pre(request, plan, text, plan in delivered_set)
         if checked.receipt is not None:
-            receipts.append(checked.receipt)
+            delivered = plan in delivered_set
+            receipts.append({**checked.receipt, "delivered": delivered})
             receipt_ids.append(str(checked.receipt.get("id", "")))
         reasons.extend(checked.reasons)
         deferred.extend(checked.deferred)
+        warnings.extend(checked.warnings)
         if checked.incomplete:
             partial_plans.append(plan)
 
@@ -217,4 +226,5 @@ def pre_install_gate(
         partial_plans=tuple(partial_plans),
         receipts=tuple(receipts),
         deferred=tuple(deferred),
+        warnings=tuple(warnings),
     )

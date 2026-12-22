@@ -29,6 +29,7 @@ class GateDecision:
     partial_plans: tuple[str, ...] = ()
     receipts: tuple[dict[str, object], ...] = ()
     deferred: tuple[str, ...] = ()  # Units only checkable after install.
+    warnings: tuple[str, ...] = ()  # Timeouts on plans this install does not deliver.
 
 
 def decide_gate(reasons: list[str], mode: GateMode) -> GateVerdict:
@@ -72,38 +73,84 @@ def _live_targets(unit: dict[str, object]) -> list[str]:
     ]
 
 
+def _stopped_checks(unit: dict[str, object]) -> dict[tuple[str, str], str]:
+    return {
+        (str(c.get("kind", "")), str(c.get("target", ""))): str(c.get("output"))
+        for c in rows_of(unit.get("checks"))
+        if c.get("incomplete")
+    }
+
+
+def _set_aside(
+    name: str, pre: dict[str, object], post: dict[str, object]
+) -> tuple[list[str], list[str], set[tuple[str, str]]]:
+    """Warn about checks a time limit stopped; a regression among them still counts."""
+    before, after = _stopped_checks(pre), _stopped_checks(post)
+    stopped = before | after
+    warnings = [
+        f"could not check {name}: {output} ({target})"
+        for (_, target), output in stopped.items()
+    ]
+    reasons = [
+        f"regressed unit {name}: {target} fails after install"
+        for _, target, outcome in _shared_outcomes(post, set(before) - set(after))
+        if outcome == "fail" and post.get("verdict") == "regressed"
+    ]
+    return reasons, warnings, set(stopped)
+
+
+def _compare_unit(
+    name: str,
+    pre_u: dict[str, object] | None,
+    post_u: dict[str, object],
+    delivered: bool,
+) -> tuple[list[str], list[str]]:
+    reasons: list[str] = []
+    warnings: list[str] = []
+    aside: set[tuple[str, str]] = set()
+    if not delivered:
+        reasons, warnings, aside = _set_aside(name, pre_u or {}, post_u)
+    reasons.extend(
+        f"could not check {name}: {check.get('output')} ({check.get('target')})"
+        if check.get("incomplete")
+        else f"live check failed for {name}: {check.get('target')}"
+        for check in rows_of(post_u.get("checks"))
+        if check.get("kind") == "live"
+        and check.get("outcome") != "pass"
+        and ("live", str(check.get("target", ""))) not in aside
+    )
+    if pre_u is None:
+        reasons.append(f"unit {name} missing from pre-install receipt")
+        return reasons, warnings
+    if _live_targets(pre_u) != _live_targets(post_u):
+        reasons.append(f"live check targets differ for {name}")
+    pre_shared = [o for o in _shared_outcomes(pre_u) if o[:2] not in aside]
+    shared_keys = {(k, t) for k, t, _ in pre_shared}
+    if pre_shared != _shared_outcomes(post_u, shared_keys):
+        reasons.append(f"post-install mismatch for {name}: shared checks differed")
+    return reasons, warnings
+
+
 def _compare_plan(
     plan: str, pre: dict[str, object], post: dict[str, object]
-) -> list[str]:
-    reasons: list[str] = []
+) -> tuple[list[str], list[str]]:
+    """Compare one plan; a receipt not marked otherwise counts as delivered."""
+    delivered = pre.get("delivered") is not False
     pre_units = {str(u.get("id", "")): u for u in rows_of(pre.get("units"))}
     post_units = {str(u.get("id", "")): u for u in rows_of(post.get("units"))}
-    reasons.extend(
+    reasons = [
         f"unit {plan}#{uid} missing from post-install receipt"
         for uid in pre_units
         if uid not in post_units
-    )
+    ]
+    warnings: list[str] = []
     for uid, post_u in post_units.items():
-        reasons.extend(
-            f"could not check {plan}#{uid}: {check.get('output')} ({check.get('target')})"
-            if check.get("incomplete")
-            else f"live check failed for {plan}#{uid}: {check.get('target')}"
-            for check in rows_of(post_u.get("checks"))
-            if check.get("kind") == "live" and check.get("outcome") != "pass"
+        found, said = _compare_unit(
+            f"{plan}#{uid}", pre_units.get(uid), post_u, delivered
         )
-        pre_u = pre_units.get(uid)
-        if pre_u is None:
-            reasons.append(f"unit {plan}#{uid} missing from pre-install receipt")
-            continue
-        if _live_targets(pre_u) != _live_targets(post_u):
-            reasons.append(f"live check targets differ for {plan}#{uid}")
-        pre_shared = _shared_outcomes(pre_u)
-        shared_keys = {(k, t) for k, t, _ in pre_shared}
-        if pre_shared != _shared_outcomes(post_u, shared_keys):
-            reasons.append(
-                f"post-install mismatch for {plan}#{uid}: shared checks differed"
-            )
-    return reasons
+        reasons.extend(found)
+        warnings.extend(said)
+    return reasons, warnings
 
 
 def post_install_gate(
@@ -114,7 +161,10 @@ def post_install_gate(
     mode: GateMode = "observe",
     live_binary: Path | None = None,
 ) -> GateDecision:
-    """Verify the installed live binary matches pre-install receipts and live checks."""
+    """Verify the installed live binary matches pre-install receipts and live checks.
+
+    A timeout only warns on a plan the pre-install receipt marks as not delivered.
+    """
     root = repo_root(repo)
     try:
         sha = resolve_commit(root, candidate)
@@ -127,6 +177,7 @@ def post_install_gate(
         reasons.append(f"live commit {live_sha[:12]} differs from candidate {sha[:12]}")
     receipt_ids: list[str] = []
     post_receipts: list[dict[str, object]] = []
+    warnings: list[str] = []
     for pre in pre_receipts:
         plan = str(pre.get("plan", ""))
         try:
@@ -137,11 +188,14 @@ def post_install_gate(
         post_receipts.append(post)
         receipt_ids.append(str(post.get("id", "")))
         if live_sha == sha:  # Another commit's receipt is evidence, not a match.
-            reasons.extend(_compare_plan(plan, pre, post))
+            found, said = _compare_plan(plan, pre, post)
+            reasons.extend(found)
+            warnings.extend(said)
 
     return GateDecision(
         verdict=decide_gate(reasons, mode),
         reasons=tuple(reasons),
         receipt_ids=tuple(receipt_ids),
         receipts=tuple(post_receipts),
+        warnings=tuple(warnings),
     )
