@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import tomllib
-from hashlib import sha256
 from typing import TYPE_CHECKING, TypeGuard
 
 from agent_ops import message_receipts as _rcpt
@@ -137,7 +136,7 @@ def send_worker(
     from agent_ops import message_delivery
     from agent_ops.message import DeliveryRequest
 
-    rid = f"m-{sha256(opts.key.encode()).hexdigest()[:16]}" if opts.key else ""
+    rid = wake.keyed_receipt_id(opts.key) if opts.key else ""
     if opts.key.startswith("bootstrap:"):
         return _hold_bootstrap(target, subject, body, opts, rid)
     req = DeliveryRequest(target, subject, body, herdr=_as_runner(opts.herdr))

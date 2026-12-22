@@ -149,6 +149,7 @@ def test_garden_counts_clean_nudge_only_until_dispatch_merges(tmp_path: Path) ->
     assert scan_comms(state, {}, now=10_000, herdr=closed) == [f"{prefix} x2"]
 
     repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
     record = DispatchWorktree(
         did, "media", str(repo), str(repo / "wt"), "branch", "base", "worker", 1.0
     )

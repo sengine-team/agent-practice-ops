@@ -14,9 +14,10 @@ if TYPE_CHECKING:
 
 
 def _nothing_to_commit(worktree: Path, git: Runner) -> bool:
-    """True when the worktree is gone, or a checkout with no visible changes."""
-    if not worktree.exists():
-        return True
+    """True for a checkout with no visible changes.
+
+    A removed worktree needs proof, which ``obsolete_decision_receipts`` checks.
+    """
     if not (worktree / ".git").exists():
         return False
     found = git(

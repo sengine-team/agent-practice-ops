@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops.jsontypes import is_list
 from agent_ops.wake_notified import read_rows
+from agent_ops.wake_pending import spent_reminders
 
 if TYPE_CHECKING:
     from agent_ops.jsontypes import JsonObject
@@ -19,8 +20,8 @@ _stale_check: object = None
 
 
 def obsolete_decision_receipts(state_dir: Path) -> set[str]:
-    """Find handoffs that lost their purpose when the source dialog cleared."""
-    return {
+    """Find handoffs that lost their purpose: cleared dialogs and spent reminders."""
+    return spent_reminders(state_dir) | {
         value
         for row in read_rows(state_dir / "decisions.json")
         if row.get("cleared") is not None

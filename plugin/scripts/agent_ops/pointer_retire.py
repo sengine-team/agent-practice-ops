@@ -1,4 +1,4 @@
-"""Retire owed pointers for desk-less workers whose Herdr agent is gone."""
+"""Retire what no longer needs delivery: gone workers' pointers and spent reminders."""
 
 from __future__ import annotations
 
@@ -6,11 +6,15 @@ import time
 from typing import TYPE_CHECKING
 
 from agent_ops import divisions, message_receipt_parse, wake
+from agent_ops import message_receipts as receipts
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 from agent_ops.message_pointer import PointerResult
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from agent_ops.commands import Runner
+    from agent_ops.message_receipts import MessageReceipt
 
 GRACE_S = 1800.0
 
@@ -107,3 +111,29 @@ def retire_gone_workers(herdr: Runner, only: str = "") -> list[PointerResult]:
             )
         )
     return out
+
+
+def open_receipts(root: Path | None, *, expire: bool) -> list[MessageReceipt]:
+    """The receipts still worth acting on: spent commit reminders are left out.
+
+    With ``expire``, an undelivered spent one is also closed, so nothing retries
+    or escalates it.
+    """
+    spent = wake.obsolete_decision_receipts(wake.resolve_state_dir(root))
+    live: list[MessageReceipt] = []
+    for rec in receipts.list_receipts(root=root):
+        if rec.id not in spent:
+            live.append(rec)
+        elif expire:
+            _expire(rec, root)
+    return live
+
+
+def _expire(rec: MessageReceipt, root: Path | None) -> None:
+    with receipts.send_lock(rec.id, root):
+        current = receipts.load_receipt(rec.id, root=root) or rec
+        if receipts.undelivered(current):
+            gone = receipts.ReceiptUpdate(
+                state="expired", detail="the dispatch worktree was removed"
+            )
+            _ = receipts.update_receipt(current, gone, root=root)

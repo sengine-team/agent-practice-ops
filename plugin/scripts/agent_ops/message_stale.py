@@ -12,6 +12,7 @@ from agent_ops.cli_io import out as _out
 from agent_ops.message import DeliveryRequest, MessageKind
 from agent_ops.message_composer import owner_division
 from agent_ops.message_delivery import SendOptions, send
+from agent_ops.pointer_retire import open_receipts
 from agent_ops.wake import WakeOptions
 
 if TYPE_CHECKING:
@@ -36,7 +37,7 @@ def check_stale(
     retried = escalated = 0
     findings: list[str] = []
     errors = list(_scan_errors(root))
-    listed = receipts.list_receipts(root=root)
+    listed = open_receipts(root, expire=escalate)
     for receipt in listed:
         try:
             cur, retried_now = receipt, False
@@ -58,7 +59,7 @@ def check_stale(
 def deliver_held(scope: str, now: float) -> int:
     scope = scope.casefold()
     failed = False
-    for rec in receipts.list_receipts():
+    for rec in open_receipts(None, expire=True):
         if rec.state != "held" or rec.delivery_mode != "idle-only":
             continue
         if scope and rec.division.casefold() != scope:

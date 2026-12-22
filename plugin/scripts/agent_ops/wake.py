@@ -8,12 +8,12 @@ and wakes that request a pointer get a queue mark for ``message_pointer``.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from hashlib import sha256
 from typing import TYPE_CHECKING, Literal
 
 from agent_ops import handoff_messages, handoffs, inbox_cutover
 from agent_ops import wake_inbox as _wi
 from agent_ops import wake_notified as _wn
+from agent_ops import wake_pending as _wp
 from agent_ops import wake_scan as _ws
 
 STUCK_HANDOFF_SECONDS = _ws.STUCK_HANDOFF_SECONDS
@@ -31,6 +31,7 @@ arm_pointer, notice_label = _wi.arm_pointer, _wi.notice_label
 unread_batch, queue_pointer_hooks = _wi.unread_batch, _wi.queue_pointer_hooks
 filter_new_notices = _wi.filter_new_notices
 notified_batches, record_notified = _wn.notified_batches, _wn.record_notified
+receipt_id, keyed_receipt_id = _wp.receipt_id, _wp.keyed_receipt_id
 notified_mark, pointer_queues = _wn.notified_mark, _wn.pointer_queues
 pointer_lock, pointer_mark = _wn.pointer_lock, _wn.pointer_mark
 pointer_request = _wn.pointer_request
@@ -122,13 +123,6 @@ def _safe_recipient(recipient: str) -> bool:
     return bool(recipient) and all(
         character.isprintable() and character not in "/\\" for character in recipient
     )
-
-
-def receipt_id(recipient: str, body: str, key: str) -> str:
-    """Return a repeatable cross-queue-safe ID for one message intent."""
-    identity = key.strip() or body.strip()
-    digest = sha256(f"{recipient}\n{identity}".encode()).hexdigest()
-    return f"h-message-{digest[:20]}"
 
 
 def wake_agent(

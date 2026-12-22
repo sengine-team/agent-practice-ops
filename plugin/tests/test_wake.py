@@ -7,12 +7,26 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import briefs, divisions, handoffs, handoffs_deliver, wake
+from agent_ops import (
+    briefs,
+    clean_hold,
+    cli,
+    divisions,
+    handoffs,
+    handoffs_deliver,
+    message_receipts,
+    message_stale,
+    wake,
+)
+from agent_ops.commands import CommandResult
+from agent_ops.dispatch_worktree_store import DispatchWorktree, upsert_record
 from agent_ops.handoff_messages import SourceMessage, add_source_message
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from pathlib import Path
+
+    from agent_ops.dispatch_worktree_store import WorktreeStatus
 
 
 def test_wake_queues_one_deduplicated_inbox_record(
@@ -341,3 +355,124 @@ def test_unqualified_dependency_brief_waits_for_fallback(
     assert ([item.id for item in sent], failed) == ([follow.id], [])
     (notice,) = handoffs.list_handoffs("desk", inbox=True)
     assert "Dependency brief" not in notice.message
+
+
+def _reminder_is_closed(state: Path, status: str, worktree: Path) -> bool:
+    repo = state.parent / "repo"
+    (repo / ".git").mkdir(parents=True, exist_ok=True)
+    record = DispatchWorktree(
+        "d-1", "media", str(repo), str(worktree), "b", "base", "worker", 1.0
+    )
+    upsert_record(replace(record, status=status), state)
+    reminder = wake.receipt_id("dispatch:d-1", "", "clean:d-1")
+    return reminder in wake.obsolete_decision_receipts(state)
+
+
+@pytest.mark.parametrize(
+    ("status", "present", "closed"),
+    [
+        ("merged", False, True),
+        ("reaped", False, True),
+        ("reaped", True, False),
+        # A checkout left behind is judged by Garden, which can ask Git.
+        ("merged", True, False),
+        ("active", False, False),
+        ("conflict", False, False),
+        ("failed", False, False),
+        ("returned", False, False),
+        ("reverted", False, False),
+    ],
+)
+def test_a_clean_reminder_closes_only_with_evidence(
+    tmp_path: Path, status: WorktreeStatus, present: bool, closed: bool
+) -> None:
+    worktree = tmp_path / "wt"
+    if present:
+        # Not a checkout Git can read, so what it holds is unknown.
+        (worktree / "left").mkdir(parents=True)
+    assert _reminder_is_closed(tmp_path / "state", status, worktree) is closed
+
+
+def test_a_clean_reminder_without_a_record_stays_open(tmp_path: Path) -> None:
+    assert wake.obsolete_decision_receipts(tmp_path) == set()
+
+
+def test_handoff_list_drops_the_reminder_of_a_merged_dispatch(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    scratch_state = divisions.state_path()
+    assert scratch_state.is_relative_to(tmp_path.parent)
+    opts = wake.WakeOptions(key="clean:d-1", state_dir=scratch_state)
+    queued = wake.wake_agent(
+        "worker", "Commit your changes", division="dispatch:d-1", opts=opts
+    )
+    assert queued.outcome == "queued"
+    argv = ["handoff", "list", "--division", "dispatch:d-1", "--inbox"]
+    assert cli.main(argv) == 0
+    assert queued.detail in capsys.readouterr().out
+
+    assert _reminder_is_closed(scratch_state, "merged", tmp_path / "gone")
+
+    assert cli.main(argv) == 0
+    assert queued.detail not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("lost", ["repo", "parent", "denied"])
+def test_an_unprovable_absence_keeps_the_reminder(tmp_path: Path, lost: str) -> None:
+    state, repo = tmp_path / "state", tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    parent = tmp_path / "trees"
+    parent.mkdir()
+    worktree = parent / "wt"
+    if lost == "repo":
+        (repo / ".git").rmdir()
+    elif lost == "parent":
+        parent.rmdir()
+    record = DispatchWorktree(
+        "d-1", "media", str(repo), str(worktree), "b", "base", "worker", 1.0
+    )
+    upsert_record(replace(record, status="merged"), state)
+    reminder = wake.receipt_id("dispatch:d-1", "", "clean:d-1")
+    parent_mode = 0o000 if lost == "denied" else 0o755
+    if parent.exists():
+        parent.chmod(parent_mode)
+    try:
+        assert reminder not in wake.obsolete_decision_receipts(state)
+    finally:
+        if parent.exists():
+            parent.chmod(0o755)
+
+
+@pytest.mark.parametrize(("status", "closed"), [("merged", True), ("active", False)])
+def test_the_receipt_send_nudge_writes_closes_with_its_dispatch(
+    tmp_path: Path, status: WorktreeStatus, closed: bool
+) -> None:
+    state, repo = tmp_path / "state", tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    (repo / ".worktrees").mkdir()
+    worktree = repo / ".worktrees" / "dispatch-d-1"
+    record = DispatchWorktree(
+        "d-1", "media", str(repo), str(worktree), "b", "base", "worker", 1.0
+    )
+    upsert_record(record, state)
+
+    def no_agents(_args: Sequence[str]) -> CommandResult:
+        return CommandResult(0, '{"result": {"agents": []}}', "")
+
+    hold = clean_hold.HoldContext(no_agents, no_agents, {}, 0.0, False, state)
+    assert clean_hold.send_nudge(hold, "", record) == ""
+    (sent,) = message_receipts.list_receipts(root=state)
+    upsert_record(replace(record, status=status), state)
+    later = sent.created_at + 3600
+
+    report = message_stale.check_stale(escalate=False, now=later, root=state)
+    assert (report.findings == ()) is closed
+    assert message_receipts.load_receipt(sent.id, root=state) == sent
+
+    report = message_stale.check_stale(now=later, root=state)
+
+    kept = message_receipts.load_receipt(sent.id, root=state)
+    assert kept is not None
+    assert (kept.state == "expired") is closed
+    assert (report.escalated == 0) is closed
