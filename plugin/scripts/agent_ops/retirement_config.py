@@ -14,6 +14,9 @@ The retirement tables are in agent-ops ``config.toml``::
 
 Both are empty by default. A table that cannot be read in full lists nothing to
 retire, and every dispatch with supersession evidence stays fenced.
+
+A missing file or a removed entry is a valid empty table: it lifts that fence
+without any message, unless the retirement already wrote its journal.
 """
 
 from __future__ import annotations

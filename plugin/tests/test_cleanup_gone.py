@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import cleanup, host_config
+from agent_ops import cleanup, host_config, paths
 from agent_ops.commands import CommandResult, make_runner
 from agent_ops.dispatch_worktree_store import (
     dispatch_lock,
@@ -209,7 +209,7 @@ def test_one_ref_listing_per_repo_and_git_failure_keeps(
     assert result.records_kept == tuple(
         f"{did}: git failed" for did in ("d-a", "d-b", "d-c")
     )
-    listed = [c for c in calls if "for-each-ref" in c and "refs/heads" in c]
+    listed = [c for c in calls if "--format=%(refname)" in c]
     assert len(listed) == 1
 
 
@@ -269,3 +269,70 @@ def test_busy_dispatch_lock_keeps_the_record(box: tuple[Path, Path, str]) -> Non
 
     assert _status(state) == {"d-a": "active"}
     assert result.records_kept == ("d-a: dispatch lock busy",)
+
+
+def test_record_on_replaced_history_is_kept(box: tuple[Path, Path, str]) -> None:
+    state, repo, base = box
+    _ = _gone(repo, "d-old", "f" * 40)
+    _ = _gone(repo, "d-new", base)
+
+    result = sweep(state, repo, now=NOW)
+
+    assert _status(state) == {"d-old": "active", "d-new": "reaped"}
+    assert result.records_kept == ("d-old: history replaced",)
+
+
+def test_moved_worktree_is_kept(box: tuple[Path, Path, str], tmp_path: Path) -> None:
+    state, repo, base = box
+    _ = _gone(repo, "d-a", base)
+    tree = dw(repo, "d-a")
+    _ = git(repo, "worktree", "move", str(tree), str(tmp_path / "moved"))
+    _ = (tmp_path / "moved" / "draft.txt").write_text("x", encoding="utf-8")
+
+    result = sweep(state, repo, now=NOW)
+
+    assert _status(state) == {"d-a": "active"}
+    assert result.records_kept == ("d-a: branch checked out elsewhere",)
+
+
+@pytest.mark.parametrize(
+    "ref",
+    [
+        "refs/remotes/origin/dispatch/d-a",
+        "refs/archive/retired/d-a",
+        "refs/offload/d-a",
+        "refs/heads/rescue/d-a-wip",
+    ],
+)
+def test_unlanded_work_under_another_ref_is_kept(
+    box: tuple[Path, Path, str], ref: str
+) -> None:
+    state, repo, base = box
+    _ = _gone(repo, "d-a", base)
+    _ = _gone(repo, "d-b", base)
+    tip = git(repo, "commit-tree", "HEAD^{tree}", "-p", base, "-m", "wip").strip()
+    _ = git(repo, "update-ref", ref, tip)
+    _ = git(repo, "update-ref", "refs/archive/retired/d-b", base)
+
+    result = sweep(state, repo, now=NOW)
+
+    assert _status(state) == {"d-a": "active", "d-b": "reaped"}
+    assert result.records_kept == ("d-a: another ref has unlanded commits",)
+
+
+def test_closing_logs_the_previous_statuses(box: tuple[Path, Path, str]) -> None:
+    state, repo, base = box
+    _ = _gone(repo, "d-a", base)
+    _ = _gone(repo, "d-c", base, conflict=True)
+
+    _ = sweep(state, repo, now=NOW, dry_run=True)
+    assert not paths.events_file().exists()
+    _ = sweep(state, repo, now=NOW)
+
+    events = [
+        json.loads(x)
+        for x in paths.events_file().read_text(encoding="utf-8").split("\n")
+        if x
+    ]
+    [closed] = [e for e in events if e["kind"] == "dispatch-records-closed"]
+    assert closed["previous"] == {"d-a": "active", "d-c": "conflict"}

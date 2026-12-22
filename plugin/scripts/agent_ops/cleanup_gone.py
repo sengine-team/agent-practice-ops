@@ -14,6 +14,7 @@ from agent_ops import (
     dispatch_worktree,
     merge_holds,
 )
+from agent_ops.runs import log_event
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -91,6 +92,11 @@ def _write(
             if rec.dispatch_id in ids
         ]
         again = _decide([rec for rec in fresh if rec.repo not in busy], sweep)
+        if again.closed:
+            # Logged first, so a wrong close can always be undone.
+            was = {rec.dispatch_id: rec.status for rec in fresh}
+            previous = {ident: was[ident] for ident in again.closed}
+            log_event("dispatch-records-closed", previous=previous)
         dispatch_worktree.finish_records(frozenset(again.closed), "reaped", sweep.state)
     waiting = (
         f"{rec.dispatch_id}: dispatch lock busy" for rec in fresh if rec.repo in busy
