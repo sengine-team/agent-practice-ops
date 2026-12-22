@@ -127,7 +127,9 @@ def mark_done(handoff_id: str, *, now: float | None = None) -> Handoff | None:
 def clearing_step(raw: JsonObject) -> str:
     """Name the command that moves a delivered handoff toward done."""
     item = decode_handoff(raw)
-    if item is None or handoff_rollout.complete(item):
+    if item is None:
+        return "next: repair the damaged handoff record"
+    if handoff_rollout.complete(item):
         return f"close: agent-ops handoff done {raw.get('id')}"
     if item.damaged_rollout:
         return "next: repair the damaged rollout metadata"
@@ -139,9 +141,10 @@ def clearing_step(raw: JsonObject) -> str:
     )
     stages = handoff_rollout.STAGES
     step = stages[stages.index(stage) + 1] if stage else stages[0]
+    evidence = "<evidence-json>" if step == "verified" else "<evidence>"
     return (
         f"next: agent-ops handoff rollout {item.id} {host} {step}"
-        f" {revision or '<revision>'} <evidence>"
+        f" {revision or '<revision>'} {evidence}"
     )
 
 

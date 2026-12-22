@@ -378,13 +378,13 @@ and the full CI gate.
   that an absent, unreadable or invalid selected sidecar in main, with no
   root charter, cannot make `integrate.default_checks` silently skip
   Sprawl. Preserve the no-config and valid root and sidecar cases.
-- **Module scope cap.** The initial candidate moves
+- **Module scope cap.** The first draft of this unit moved
   `agent_ops.module_scope` from 394 to 461 nonblank lines, including owned
   tests, against a cap of 395. Measure the revised ownership and fit the
   cap while keeping the landing checks and their tests. If that cannot
   fit, submit the measured cap and the exact
   `limit-weakening:module.agent_ops.module_scope.budget_lines-><N>`
-  separately. The initial candidate's keys carry no cap permission. Keep the
+  separately. That draft's keys carry no cap permission. Keep the
   existing approvals-to-tools residual and the baseline byte-identical.
 
 ### Authority and installed proof for u1
@@ -436,8 +436,11 @@ times, because the exception has a review date and the baseline edge does not.
 
 ## Units
 
-A protected integrator account for scoped grant checks was not built and would
-be a separate later step.
+Three parts of an earlier design were dropped and are not built: a protected
+integrator account, scope evidence bound to one candidate for ordinary
+new-module and edge grants with its exporter, and the `agent_ops.scoped_gate`
+module. Ordinary grants still use the existing, broader builders. Any of these
+would be a separate later step.
 
 Land [u1](#u1) before the following units so they can resolve the real charter
 path.
