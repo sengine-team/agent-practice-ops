@@ -348,6 +348,30 @@ def test_unit_absent_from_the_live_receipt_rolls_back(host: Host) -> None:
     assert f"unit {_PLAN}#u2 missing from post-install receipt" in blocker.summary
 
 
+def test_install_needs_a_full_result_for_the_exact_commit(host: Host) -> None:
+    policy = "version = 1\nenabled = true\n"
+    commit = host.publish(
+        {_PLAN: _contract(_LIVE), "agent-ops-verification.toml": policy}
+    )
+
+    done = host.install("--delivers", _PLAN)
+
+    assert done.returncode == 1
+    assert f"Missing full ci verification for {commit}" in done.stderr
+    assert host.installed() is None
+
+
+def test_install_brief_lists_a_plan_that_is_not_fully_shipped(host: Host) -> None:
+    commit = host.publish({_PLAN: _contract(_path("install.sh"), _path("gone.txt"))})
+
+    done = host.install("--delivers", "none")
+
+    assert done.returncode == 0, done.stderr
+    [brief] = host.briefs("info")
+    assert commit[:12] in brief.title
+    assert f"partial_plans={_PLAN}" in brief.summary
+
+
 def test_refused_first_install_leaves_no_command(host: Host) -> None:
     commit = host.publish({_PLAN: _contract(_path("install.sh"), _BAD_LIVE)})
 

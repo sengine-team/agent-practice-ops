@@ -946,6 +946,8 @@ out_file.write_text(
 )
 for unit in decision.deferred:
     print(f"pre-install: left for post-install or the owner: {unit}", file=sys.stderr)
+for plan in decision.partial_plans:
+    print(f"pre-install: not fully shipped: {plan}", file=sys.stderr)
 for reason in decision.reasons:
     print(f"pre-install ({decision.verdict}): {reason}", file=sys.stderr)
 PY
@@ -1084,7 +1086,7 @@ if ((! remove && ! dry)) && [[ ${AOPS_SKIP_INSTALL_GATES:-0} != 1 ]]; then
 	refuse) die "Pre-install verification refused commit $revision." ;;
 	*)
 		file_install_brief info "Pre-install gate would-refuse $revision" \
-			"$(gate_list "$pre_gate_file" reasons '; ' 'the gate gave no result') receipts=$(gate_list "$pre_gate_file" receipt_ids , none)"
+			"$(gate_list "$pre_gate_file" reasons '; ' 'the gate gave no result') partial_plans=$(gate_list "$pre_gate_file" partial_plans , none) receipts=$(gate_list "$pre_gate_file" receipt_ids , none)"
 		;;
 	esac
 fi
@@ -1167,4 +1169,8 @@ if ((! remove)); then
 	fi
 	manage_desk_timer
 	prune_providers
+	if [[ -n $pre_gate_file && $(gate_list "$pre_gate_file" partial_plans , none) != none ]]; then
+		file_install_brief info "Installed ${revision:0:12} with unfinished plans" \
+			"partial_plans=$(gate_list "$pre_gate_file" partial_plans , none)"
+	fi
 fi

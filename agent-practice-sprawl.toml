@@ -5071,12 +5071,15 @@ may_import = []
 consumers = []
 
 [[module]]
-name = "tests.install_rehearsal"
+name = "tests.gate_rehearsal"
 paths = []
-tests = ["plugin/tests/test_install_rehearsal.py"]
-budget_lines = 390
+tests = [
+    "plugin/tests/test_install_rehearsal.py",
+    "plugin/tests/test_run_unit_gates.py",
+]
+budget_lines = 530
 reason = "Keep shared tests counted once across the modules they exercise."
-owns = "Rehearse the merge, pre-install and post-install gates against a scratch install."
+owns = "Rehearse the merge gates on both merge paths, and the install gates against a scratch install."
 capabilities = []
 may_import = []
 consumers = []
@@ -5099,6 +5102,7 @@ paths = [
 tests = [
     "plugin/tests/test_install_rehearsal.py",
     "plugin/tests/test_link_resolution_batch.py",
+    "plugin/tests/test_run_unit_gates.py",
     "plugin/tests/test_verification_full.py",
     "plugin/tests/test_verification_gates.py",
     "plugin/tests/test_verification_install.py",
