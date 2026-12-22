@@ -15,8 +15,10 @@ from agent_ops import (
     dispatch_worker,
     dispatch_worktree,
     dispatch_worktree_merge,
+    dispatch_worktree_plan,
     herdr_launch,
     merge_hold_gate,
+    merge_holds,
     verification_gates,
     verification_links,
     verification_receipt,
@@ -227,6 +229,33 @@ def test_partial_unit_enforce_holds_with_plan_unit(
     assert "b.txt" in holds[0].detail
     assert "receipt v-" in holds[0].detail
     assert verification_links.active_links() == ()
+
+
+def test_a_retiered_plan_unit_hold_still_holds_the_merge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state_dir = _setup_env(monkeypatch, tmp_path, "enforce")
+    repo = _init_repo(tmp_path)
+    wt = _make_dispatch(
+        repo, state_dir, "d-enf-2", ("a.txt",), (("docs/plan.md", "u1"),)
+    )
+    _ = dispatch_worktree_merge.integrate_dispatch(
+        wt, state_dir=state_dir, agent_statuses={}
+    )
+    [hold] = merge_hold_gate.load_holds(state_dir)
+    monkeypatch.setenv("AGENT_OPS_STATE_DIR", str(state_dir))
+    for key in merge_holds.OWNER_ONLY_ENVS:
+        monkeypatch.delenv(key, raising=False)
+    fixed = merge_holds.retier_hold(hold.id, "owner", "mistake", {"HOME": "x"})
+    assert not isinstance(fixed, str)
+
+    tip = _git(Path(wt.worktree), "rev-parse", "HEAD")
+
+    res = dispatch_worktree_plan.plan_unit_refusal(wt, tip, state_dir)
+
+    assert res is not None
+    assert (res.outcome, res.brief_id) == ("pending", fixed.id)
+    assert len(merge_hold_gate.load_holds(state_dir)) == 2
 
 
 def test_dispatch_without_plan_links_is_untouched(
