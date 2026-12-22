@@ -186,7 +186,8 @@ def _assert_rolled_back(
 ) -> briefs.Brief:
     """The refused commit is not installed and one blocker names both receipts."""
     assert done.returncode == 1, done.stderr
-    assert "rolled back" in done.stderr
+    outcome = "rolled back" if restored else "no earlier install to restore"
+    assert outcome in done.stderr
     assert host.installed() == restored
     [blocker] = host.briefs("blocker")
     assert refused[:12] in blocker.title
@@ -361,15 +362,14 @@ def test_install_needs_a_full_result_for_the_exact_commit(host: Host) -> None:
     assert host.installed() is None
 
 
-def test_install_brief_lists_a_plan_that_is_not_fully_shipped(host: Host) -> None:
-    commit = host.publish({_PLAN: _contract(_path("install.sh"), _path("gone.txt"))})
+def test_install_prints_a_plan_that_is_not_fully_shipped(host: Host) -> None:
+    _ = host.publish({_PLAN: _contract(_path("install.sh"), _path("gone.txt"))})
 
     done = host.install("--delivers", "none")
 
     assert done.returncode == 0, done.stderr
-    [brief] = host.briefs("info")
-    assert commit[:12] in brief.title
-    assert f"partial_plans={_PLAN}" in brief.summary
+    assert f"not fully shipped: {_PLAN}" in done.stderr
+    assert host.briefs("info") == []
 
 
 def test_refused_first_install_leaves_no_command(host: Host) -> None:
@@ -443,6 +443,95 @@ def test_interrupted_check_puts_the_previous_command_back(host: Host) -> None:
 
     assert done.returncode == -15
     assert host.installed() == first
+
+
+def _good_then_bad(host: Host) -> tuple[str, str]:
+    """Install a good commit, then publish one whose live check fails."""
+    first = host.publish({_PLAN: _contract(_LIVE)})
+    assert host.install("--delivers", _PLAN).returncode == 0
+    return first, host.publish({_PLAN: _contract(_path("install.sh"), _BAD_LIVE)})
+
+
+def test_rollback_removes_a_command_whose_old_build_is_gone(host: Host) -> None:
+    first, second = _good_then_bad(host)
+    (host.home / _PROVIDERS / first / "plugin/scripts/agent-ops").unlink()
+
+    done = host.install("--delivers", "none")
+
+    _ = _assert_rolled_back(host, done, second, None)
+    assert not host.command.is_symlink()
+
+
+def test_failed_rollback_still_files_the_blocker(host: Host) -> None:
+    first, second = _good_then_bad(host)
+    host.shim("ln", f'if [[ $* == *"/{first}/"* ]]; then exit 1; fi\nexec "$real" "$@"')
+
+    done = host.install("--delivers", "none")
+
+    assert done.returncode == 1
+    assert host.installed() == second
+    [blocker] = host.briefs("blocker")
+    assert "the refused build is still installed" in blocker.title
+
+
+def test_install_after_a_killed_one_reports_it_and_skips_its_build(host: Host) -> None:
+    first, second = _good_then_bad(host)
+    host.shim(
+        "python3",
+        'if [[ $* == *post-gate.json* ]]; then kill -KILL $PPID; exit 0; fi\nexec "$real" "$@"',
+    )
+    assert host.install("--delivers", "none").returncode == -9
+    assert host.installed() == second
+    (host.root / "b/python3").unlink()
+    third = host.publish({"note.txt": "x\n"})
+
+    done = host.install("--delivers", "none")
+
+    _ = _assert_rolled_back(host, done, third, first)
+    assert f"install of {second} did not finish" in done.stderr
+    assert "did not finish" not in host.install("--delivers", "none").stderr
+
+
+def test_refused_reinstall_is_not_a_later_rollback_target(host: Host) -> None:
+    first, _ = _good_then_bad(host)
+    _set_rules(host, "observe")
+    assert host.install("--delivers", "none").returncode == 0
+    _set_rules(host, "enforce")
+    assert host.install("--delivers", "none").returncode == 1
+    assert host.installed() == first
+    _ = host.publish({"note.txt": "x\n"})
+
+    assert host.install("--delivers", "none").returncode == 1
+
+    assert host.installed() == first
+
+
+@pytest.mark.parametrize("stop", ["kill -TERM $PPID", "exit 3"])
+def test_stop_at_an_agent_host_names_the_moved_hosts(host: Host, stop: str) -> None:
+    first = host.publish({_PLAN: _contract(_LIVE)})
+    assert host.install("--delivers", _PLAN).returncode == 0
+    second = host.publish({"note.txt": "x\n"})
+    host.shim("agy", f'if [[ $* == "plugin install"* ]]; then {stop}; fi')
+
+    done = host.install("--host", "agy", "--delivers", _PLAN)
+
+    assert done.returncode != 0
+    assert host.installed() == first
+    [blocker] = host.briefs("blocker")
+    assert second[:12] in blocker.title
+    assert "agent hosts that may have moved: agy" in blocker.summary
+    assert blocker.summary in done.stderr
+
+
+def test_refused_install_without_the_command_changes_nothing(host: Host) -> None:
+    first, _ = _good_then_bad(host)
+
+    done = host.install("--host", "agy", "--skip-cli", "--delivers", "none")
+
+    assert done.returncode == 1
+    assert "nothing was changed" in done.stderr
+    assert host.installed() == first
+    assert "plugin install" not in host.host_calls()
 
 
 def test_blocker_that_cannot_be_filed_is_printed(host: Host) -> None:

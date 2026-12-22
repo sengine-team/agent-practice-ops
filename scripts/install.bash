@@ -1050,46 +1050,65 @@ file_install_brief() {
 		printf 'agent-practice-ops: could not file the %s brief: %s: %s\n' "$severity" "$title" "$summary" >&2
 }
 
-# Point the command at an earlier target, or remove it when there was none.
-restore_command() {
-	link_pending=0
-	if [[ -n $1 ]]; then ln -sfnT -- "$1" "$command_link"; else rm -f -- "$command_link"; fi
-}
-
-# The newest recorded install other than this revision that can still run.
+# The command of the last completed install that can still run, never the refused
+# one. Without a usable history, the old link serves unless its install was cut off.
 earlier_command() {
-	local history="$providers/.install-revisions" last='' older='' id path
-	[[ -f $history && ! -L $history ]] || return 0
-	read -r last older <"$history" || :
-	for id in "$last" "$older"; do
+	local id path last='' older=''
+	[[ -n $previous ]] || return 0
+	if [[ -f $history && ! -L $history ]]; then read -r last older <"$history" || :; fi
+	path=${previous%/plugin/scripts/agent-ops}
+	path=${path##*/}
+	if [[ $path == "$unfinished" ]]; then path=; fi
+	for id in "$last" "$older" "$path"; do
 		path="$providers/$id/plugin/scripts/agent-ops"
-		if [[ $id =~ ^[0-9a-f]{40}$ && $id != "$revision" && -x $path ]]; then
+		if [[ $id =~ ^[0-9a-f]{40}$ && $id != "$refused" && -x $path ]]; then
 			printf '%s\n' "$path"
 			return 0
 		fi
 	done
 }
 
-# Undo a command link whose install did not finish, then drop scratch files.
+# Put the last completed command back, or remove the link, and set outcome.
+roll_back() {
+	local earlier
+	earlier=$(earlier_command)
+	outcome='rolled back'
+	if [[ -n $earlier ]]; then
+		ln -sfnT -- "$earlier" "$command_link" || outcome=
+	else
+		outcome='no earlier install to restore, so the command was removed'
+		rm -f -- "$command_link" || outcome=
+	fi
+	if [[ -z $outcome ]]; then
+		outcome='could not roll back; the refused build is still installed'
+		return 0
+	fi
+	link_pending=0
+	if ((${#moved[@]} == 0)); then rm -f -- "$marker"; fi
+	if [[ $previous == "$target" ]]; then outcome+='; agent hosts and services may still use it'; fi
+}
+
+# Undo an install that stopped early, then drop scratch files.
 finish_install() {
-	if ((link_pending)); then restore_command "$previous"; fi
+	local outcome='the command was not changed' summary
+	if ((link_pending)); then roll_back; fi
+	if ((${#moved[@]})); then
+		summary="$outcome. agent hosts that may have moved: ${moved[*]}. Rerun the install for them."
+		printf 'agent-practice-ops: %s\n' "$summary" >&2
+		file_install_brief blocker "Install of ${revision:0:12} stopped at an agent host" "$summary"
+	fi
 	rm -rf -- "$stage" "$pre_gate_file"
 }
 
 refuse_post_install() {
-	local details=$1 outcome='rolled back' earlier
-	if ((cli)) && [[ $previous == "$target" ]]; then
-		# The refused revision was already installed, so undoing this run is not enough.
-		earlier=$(earlier_command)
-		if [[ -n $earlier ]]; then
-			restore_command "$earlier"
-			outcome='rolled back; agent hosts and services may still use it'
-		else
-			link_pending=0
-			outcome='no earlier install to restore'
-		fi
-	elif ((cli)); then
-		restore_command "$previous"
+	local details=$1 outcome='nothing was changed'
+	refused=$revision
+	if ((cli)); then
+		roll_back
+		# A refused build must not be a later rollback target.
+		if [[ -f $history ]]; then sed -Ei "1s/^$revision ([0-9a-f]{40})$/\\1/" "$history"; fi
+	else
+		rm -f -- "$marker"
 	fi
 	file_install_brief blocker "Post-install verification failed for ${revision:0:12}; $outcome" "$details"
 	die "Post-install verification failed for $revision; $outcome."
@@ -1112,6 +1131,11 @@ pre_gate_file=
 stage=
 previous=
 link_pending=0
+moved=()
+refused=
+unfinished=
+history="$providers/.install-revisions"
+marker="$providers/.install-unfinished"
 trap finish_install EXIT
 if ((! remove && ! dry)) && [[ ${AOPS_SKIP_INSTALL_GATES:-0} != 1 ]]; then
 	pre_gate_file=$(mktemp "${TMPDIR:-/tmp}/agent-ops-pre-gate.XXXXXXXX.json")
@@ -1129,6 +1153,10 @@ mkdir -p -- "$providers"
 exec {install_lock}<"$providers"
 flock "$install_lock"
 if [[ -L $command_link ]]; then previous=$(readlink -- "$command_link"); fi
+if [[ -f $marker ]]; then
+	unfinished=$(<"$marker")
+	printf 'agent-practice-ops: the install of %s did not finish; its command or agent hosts may be unproven.\n' "$unfinished" >&2
+fi
 if ((cli && ! remove)) && [[ -e $command_link || -L $command_link ]]; then
 	if [[ $previous != */plugin/scripts/agent-ops ]] || ! managed_snapshot "${previous%/plugin/scripts/agent-ops}"; then
 		die "Move the existing $command_link aside before installing this revision."
@@ -1144,6 +1172,7 @@ if ((! remove)); then
 		mv -T -- "$stage/source" "$snapshot"
 	fi
 	[[ -x $target ]] || die "Incomplete snapshot at $snapshot."
+	printf '%s\n' "$revision" >"$marker"
 	if ((cli)); then
 		mkdir -p -- "$bin_dir"
 		link_pending=1
@@ -1153,10 +1182,12 @@ if ((! remove)); then
 	if [[ -n $pre_gate_file ]]; then check_post_install; fi
 fi
 for host in "${hosts[@]}"; do
+	if ((! remove)); then moved+=("$host"); fi
 	"${host}_host"
 	herdr_integration_host "$host"
 done
 link_pending=0
+moved=()
 if ((cleanup_timer && remove)); then
 	unlink_timer_units cleanup agent-ops-cleanup.service agent-ops-cleanup.timer
 fi
@@ -1205,8 +1236,5 @@ if ((! remove)); then
 	fi
 	manage_desk_timer
 	prune_providers
-	if [[ -n $pre_gate_file && $(gate_list "$pre_gate_file" partial_plans , none) != none ]]; then
-		file_install_brief info "Installed ${revision:0:12} with unfinished plans" \
-			"partial_plans=$(gate_list "$pre_gate_file" partial_plans , none)"
-	fi
+	rm -f -- "$marker"
 fi
