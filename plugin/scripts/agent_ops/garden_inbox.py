@@ -9,7 +9,7 @@ from agent_ops import divisions, divisions_match, garden_loop_health, paths, run
 from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
-    from collections.abc import Container, Mapping
+    from collections.abc import Mapping
     from pathlib import Path
 
     from agent_ops.garden_scan import GardenScope
@@ -48,29 +48,48 @@ def _unconfirmed(mark: Path, now: float) -> bool | None:
             mark.with_suffix(".typing").read_text(encoding="utf-8"),
             object_pairs_hook=JsonObject,
         )
+        if not isinstance(row, JsonObject):
+            return None
+        sends = float(str(row.get("sends")))
+        first = float(str(row.get("first")))
     except (OSError, ValueError):
         return None
-    if not isinstance(row, JsonObject):
-        return None
-    sends, first = row.get("sends"), row.get("first")
-    capped = isinstance(sends, int) and sends >= _SEND_LIMIT
-    return capped or (isinstance(first, float) and now - first > _POINTER_S)
+    return sends >= _SEND_LIMIT or now - first > _POINTER_S
+
+
+def _due(mark: Path, now: float) -> bool:
+    """Whether ``mark`` has been owed long enough to report."""
+    typed = _unconfirmed(mark, now)
+    if typed is not None:
+        return typed
+    # An Oversee mark with nothing typed is held or switched off.
+    if mark.suffix != ".pointer":
+        return False
+    try:
+        return now - mark.stat().st_mtime > _POINTER_S
+    except OSError:
+        return False
+
+
+def _backlog(state_dir: Path, queue: str, rows: list[JsonObject], now: float) -> int:
+    """Count old unread rows, unless a pointer finding already covers them."""
+    folder = state_dir / "handoffs/pointers"
+    marks = (folder / f"{queue}{end}" for end in (".pointer", ".oversee-owed"))
+    if any(m.exists() and _due(m, now) for m in marks):
+        return 0
+    return sum(_unacked(r, now) for r in rows)
 
 
 def pointer_finding(
     mark: Path, divs: Mapping[str, divisions.Division], now: float
 ) -> str | None:
+    if not _due(mark, now):
+        return None
     try:
-        typed = _unconfirmed(mark, now)
-        if typed is None and mark.suffix == ".oversee-owed":
-            return None  # Held or switched off: nothing was typed.
-        due = now - mark.stat().st_mtime > _POINTER_S if typed is None else typed
-        if not due:
-            return None
         target = mark.read_text(encoding="utf-8").strip()
     except OSError:
         return None
-    q = mark.stem
+    q, typed = mark.stem, _unconfirmed(mark, now)
     if _only_garden_notices(mark.parent.parent / "inbox" / f"{q}.json"):
         return None
     cands = (target, q, q.removeprefix("agent:"))
@@ -86,8 +105,6 @@ def scan_inboxes(
     obs: set[str],
     splits: set[str],
     owners: Mapping[str, str],
-    *,
-    covered: Container[str] = (),
 ) -> list[str]:
     out: list[str] = []
     for p in sorted((state_dir / "handoffs/inbox").glob("*.json")):
@@ -111,7 +128,7 @@ def scan_inboxes(
                 else "repo inbox outside configured division"
             )
             out.append(f"comms: unread {reason} [{owner}|{p.stem}] x{unread}")
-        elif p.stem not in covered and (n := sum(_unacked(r, now) for r in kept)):
+        elif n := _backlog(state_dir, p.stem, kept, now):
             out.append(f"comms: unacked inbox >2h [{p.stem}] x{n}")
     return out
 

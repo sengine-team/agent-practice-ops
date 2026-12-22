@@ -15,10 +15,11 @@ from agent_ops.message_focus_idle import (
 )
 from agent_ops.message_focus_idle import (
     clear_focus,
-    focus_gate,
     ready_focus_state,
     survey_hold,
-    unreadable_hold,
+)
+from agent_ops.message_focus_idle import (
+    idle_hold as idle_hold,
 )
 from agent_ops.message_screen import claude_queued as claude_queued
 from agent_ops.message_screen import composer_known as composer_known
@@ -38,34 +39,6 @@ class Output(Protocol):
 
 
 type HerdrRun = Callable[[list[str]], Output]
-
-
-def idle_hold(
-    target: str,
-    agent: Mapping[str, object],
-    herdr: HerdrRun,
-    *,
-    focus_state: Path | None = None,
-    now: float | None = None,
-) -> str:
-    """Return why ``agent`` must not be typed into now, or "" when it is safe."""
-    status = agent_text(agent, "agent_status").lower() or "unknown"
-    name = agent_text(agent, "name") or target
-    if status not in {"idle", "done"}:
-        clear_focus(focus_state)
-        return f"{name} is {status}; held until the pane is idle"
-    focused = agent.get("focused") is True
-    if focused and focus_state is None:
-        return f"{name} is focused; held until the composer is idle"
-    screen = herdr(["agent", "read", name, "--source", "visible"])
-    if screen.returncode != 0:
-        clear_focus(focus_state)
-        return unreadable_hold(name, focused=focused)
-    draft = draft_in_composer(screen.stdout)
-    if hold := survey_hold(name, screen.stdout, draft=draft):
-        clear_focus(focus_state)
-        return hold
-    return focus_gate(name, agent, screen.stdout, focus_state, now)
 
 
 type UnreadBatch = tuple[tuple[str, ...], str]
@@ -129,11 +102,10 @@ def _sent[R: HerdrRun](
     return PointerResult(queue, name, True, f"typed inbox pointer into {name}", ids)
 
 
-def _wait[R: HerdrRun](
-    desks: Desks[R], typing: screens.Typing, name: str, herdr: R
-) -> bool:
+def _wait[R: HerdrRun](desks: Desks[R], typing: screens.Typing, name: str) -> bool:
     deadline = time.monotonic() + screens.WAIT_SECONDS
     while True:
+        herdr = desks.herdr
         found = desks.resolve(name, herdr)
         agent = found[0] if found else None
         screen, recent = _read(herdr, name), _read(herdr, name, _RECENT)
@@ -144,43 +116,75 @@ def _wait[R: HerdrRun](
         time.sleep(screens.POLL_SECONDS)
 
 
-def _send[R: HerdrRun](
-    desks: Desks[R], queue: str, name: str, *, herdr: R, prior: screens.Typing | None
-) -> PointerResult | None:
-    batch = desks.unread(queue)
-    if not batch[0]:
-        return None
-    state = desks.mark(queue).with_suffix(".typing")
+def _prepare[R: HerdrRun](
+    desks: Desks[R],
+    name: str,
+    *,
+    prior: screens.Typing | None,
+    batch: UnreadBatch,
+) -> str | screens.Typing:
+    """Return why not to send now, or the pane as it is just before the send."""
     if time.monotonic() >= desks.deadline:
-        return PointerResult(queue, name, False, "pass wait budget spent; still owed")
+        return "pass wait budget spent; still owed"
+    herdr = desks.herdr
     found = desks.resolve(name, herdr)
     if found is None:
-        return PointerResult(queue, name, False, f"no Herdr agent matched {name!r}")
-    agent, recent = found[0], _read(herdr, name, _RECENT).stdout
+        return f"no Herdr agent matched {name!r}"
+    agent, recent = found[0], _read(herdr, name, _RECENT)
+    if recent.returncode != 0:
+        # Without a baseline, an older copy of the text could pass as proof.
+        return f"{name} recent output could not be read; held"
     # The screen is read last, so nothing runs between this check and the send.
     screen = _read(herdr, name)
     if prior and screens.new_audience(prior, batch[0], agent):
         prior = replace(prior, sends=0)
     if prior and prior.sends >= screens.SEND_LIMIT:
-        hold = f"gave up after {prior.sends} sends without a turn"
-        return PointerResult(queue, name, False, hold)
+        return f"gave up after {prior.sends} sends without a turn"
     draft = screen.returncode != 0 or draft_in_composer(screen.stdout)
     if hold := survey_hold(name, screen.stdout, draft=draft):
-        return PointerResult(queue, name, False, hold)
-    text = pointer_text(queue, batch[1])
-    pane = (agent, recent)
-    typing = screens.typing_before(batch[0], text, pane, prior=prior, now=time.time())
+        return hold
+    pane = (agent, recent.stdout)
+    return screens.typing_before(batch[0], batch[1], pane, prior=prior, now=time.time())
+
+
+def _deliver[R: HerdrRun](
+    desks: Desks[R],
+    queue: str,
+    name: str,
+    *,
+    prior: screens.Typing | None,
+    typing: screens.Typing,
+) -> str:
+    """Type the pointer and wait for its turn; return why it is still owed."""
+    state = desks.mark(queue).with_suffix(".typing")
     # A kill before the prompt returns must not use up a send.
     screens.save_typing(state, replace(typing, sends=typing.sends - 1))
-    if error := desks.prompt(herdr, name, text):
+    if error := desks.prompt(desks.herdr, name, typing.text):
         screens.save_typing(state, prior)
-        return PointerResult(queue, name, False, error)
+        return error
     screens.save_typing(state, typing)
-    if _wait(desks, typing, name, herdr):
-        return _sent(desks, queue, name, batch[0])
-    _ = desks.forget(queue, batch[0])
-    hold = f"typed into {name} but no turn started; still owed"
-    return PointerResult(queue, name, False, hold)
+    if _wait(desks, typing, name):
+        return ""
+    _ = desks.forget(queue, tuple(typing.ids.split()))
+    return f"typed into {name} but no turn started; still owed"
+
+
+def _send[R: HerdrRun](
+    desks: Desks[R], queue: str, name: str, prior: screens.Typing | None
+) -> PointerResult | None:
+    batch = desks.unread(queue)
+    if not batch[0]:
+        return None
+    pointer = (batch[0], pointer_text(queue, batch[1]))
+    typing = _prepare(desks, name, prior=prior, batch=pointer)
+    hold = (
+        typing
+        if isinstance(typing, str)
+        else _deliver(desks, queue, name, prior=prior, typing=typing)
+    )
+    if hold:
+        return PointerResult(queue, name, False, hold)
+    return _sent(desks, queue, name, batch[0])
 
 
 def _type_pointer[R: HerdrRun](
@@ -203,7 +207,7 @@ def _type_pointer[R: HerdrRun](
         hold = f"{name} is not interactive-ready; held until it is"
     if hold:
         return PointerResult(queue, name, False, hold)
-    return _send(desks, queue, name, herdr=target_herdr, prior=prior)
+    return _send(replace(desks, herdr=target_herdr), queue, name, prior)
 
 
 def flush[R: HerdrRun](desks: Desks[R], only: str = "") -> list[PointerResult]:

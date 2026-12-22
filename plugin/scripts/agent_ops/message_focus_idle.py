@@ -1,6 +1,6 @@
 """Track focused-pane idle stability for inbox pointer delivery.
 
-This module imports nothing from agent_ops. It checks optional Herdr input
+It checks optional Herdr input
 timestamps when present and otherwise tracks how long a focused pane has kept
 an unchanged empty composer across delivery ticks.
 """
@@ -14,9 +14,13 @@ import time
 from hashlib import sha256
 from typing import TYPE_CHECKING
 
+from agent_ops.message_screen import draft_in_composer
+
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
     from pathlib import Path
+
+    from agent_ops.message_screen import Output
 
 FOCUSED_IDLE_SECONDS = 60.0
 _INPUT_TIME_KEYS = (
@@ -148,3 +152,31 @@ def survey_hold(name: str, screen: str, *, draft: bool) -> str:
     return (
         f"{name} has a draft in the composer; held until it is empty" if draft else ""
     )
+
+
+def idle_hold(
+    target: str,
+    agent: Mapping[str, object],
+    herdr: Callable[[list[str]], Output],
+    *,
+    focus_state: Path | None = None,
+    now: float | None = None,
+) -> str:
+    """Return why ``agent`` must not be typed into now, or "" when it is safe."""
+    status = agent_text(agent, "agent_status").lower() or "unknown"
+    name = agent_text(agent, "name") or target
+    if status not in {"idle", "done"}:
+        clear_focus(focus_state)
+        return f"{name} is {status}; held until the pane is idle"
+    focused = agent.get("focused") is True
+    if focused and focus_state is None:
+        return f"{name} is focused; held until the composer is idle"
+    screen = herdr(["agent", "read", name, "--source", "visible"])
+    if screen.returncode != 0:
+        clear_focus(focus_state)
+        return unreadable_hold(name, focused=focused)
+    draft = draft_in_composer(screen.stdout)
+    if hold := survey_hold(name, screen.stdout, draft=draft):
+        clear_focus(focus_state)
+        return hold
+    return focus_gate(name, agent, screen.stdout, focus_state, now)

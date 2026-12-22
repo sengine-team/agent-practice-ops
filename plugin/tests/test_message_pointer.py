@@ -94,7 +94,8 @@ with (root / "calls.jsonl").open("a", encoding="utf-8") as log:
 desk = json.loads((root / "desk.json").read_text(encoding="utf-8"))
 screen = desk.pop("screen")
 recent = desk.pop("recent", screen)
-if args[:2] == ["agent", "read"] and "recent" in args: screen = recent
+if args[:2] == ["agent", "read"] and "recent" in args and desk.get("no_recent"): raise SystemExit(1)
+elif args[:2] == ["agent", "read"] and "recent" in args: screen = recent
 elif args[:2] == ["agent", "read"] and desk.get("screens"):
     screen = desk["screens"].pop(0)
     (root / "desk.json").write_text(json.dumps(desk | {"screen": json.loads((root / "desk.json").read_text(encoding="utf-8"))["screen"]}), encoding="utf-8")
@@ -1380,3 +1381,10 @@ def test_retry_does_not_reset_the_pointer_age(
     desk.set(turn="none")
     _ = _deliver(capsys)
     assert mark.stat().st_mtime == 1000.0
+
+
+def test_unreadable_recent_output_holds_the_send(desk: Desk, capsys: Cap) -> None:
+    desk.set(no_recent=True)
+    _queue("Check the mount")
+    assert "could not be read" in _deliver(capsys)
+    assert desk.prompts() == []
