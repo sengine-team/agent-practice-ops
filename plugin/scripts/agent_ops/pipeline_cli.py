@@ -98,7 +98,13 @@ def configure_pipeline_parser(
         default=pipeline.DEFAULT_TIMEOUT,
         help="max wait per stage such as 30m or 2h (default 2h)",
     )
-    _ = cmd.add_argument(
+    publication = cmd.add_mutually_exclusive_group()
+    _ = publication.add_argument(
+        "--local-only",
+        action="store_true",
+        help="land without pushing anything; a later managed push of the target still includes it",
+    )
+    _ = publication.add_argument(
         "--push",
         action="store_true",
         help="require publication to --remote after a clean fast-forward merge (default automatic origin push for published targets)",
@@ -170,17 +176,20 @@ def options_from_args(
         timeout_seconds=timeout,
         push=bool(getattr(args, "push", False)),
         remote=_str_opt(args, "remote", "origin") or "origin",
+        local_only=bool(getattr(args, "local_only", False)),
         design=design,
         scope=scope,
     )
 
 
-def _report_pipeline(res: pipeline.PipelineResult, *, json_out: bool) -> int:
+def report(res: pipeline.PipelineResult, *, json_out: bool) -> int:
     if json_out:
         _ = sys.stdout.write(f"{json.dumps(res.to_dict())}\n")
         return 0 if res.ok else 1
     if res.ok:
         pushed = " (pushed)" if res.pushed else ""
+        if res.local_only:
+            pushed = " (not pushed: local-only)"
         _ = sys.stdout.write(
             f"pipeline: landed {res.commit[:12]} into {res.target_branch}{pushed} "
             f"[build: {res.build_dispatch_id}, review: {res.review_dispatch_id}]\n"
@@ -212,7 +221,7 @@ def cmd_pipeline_args(
     except ValueError as exc:
         _ = sys.stderr.write(f"agent-ops: {exc}\n")
         return 2
-    return _report_pipeline(res, json_out=json_out)
+    return report(res, json_out=json_out)
 
 
 def _write_stage(stream: object, message: str) -> None:

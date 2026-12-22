@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
+from agent_ops.commands import CommandResult
 from agent_ops.verification_cli import verification_push
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from agent_ops.commands import Runner
 
 LOCAL_ONLY_KEY = "agent-ops.localOnly"
@@ -35,6 +38,17 @@ def publication_mode(repo: str, git: Runner) -> PublicationMode:
     raw = git(["-C", repo, *_QUERY, "--get", LOCAL_ONLY_KEY])
     bad = raw.returncode == 0 and raw.stdout.strip().lower() not in _BOOL_WORDS
     return "local-only" if bad else "unknown"
+
+
+def landing_git(git: Runner, *, local_only: bool) -> Runner:
+    """``git``, reading the setting as true for a one-off local-only landing."""
+
+    def forced(args: Sequence[str]) -> CommandResult:
+        if LOCAL_ONLY_KEY in args:
+            return CommandResult(0, "true\n")
+        return git(args)
+
+    return forced if local_only else git
 
 
 def unreadable(repo: str) -> str:

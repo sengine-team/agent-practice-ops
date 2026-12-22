@@ -63,6 +63,10 @@ build, run `agent-ops pipeline --dispatch <dispatch_id>`.
    `run/` and `dispatch/` branches. Use `--push` to request a push explicitly or `--push --remote <name>` to choose
    another remote. Pass `--json` for structured output.
 
+`--local-only` lands one run without pushing anything, including a retry of an earlier failed push, and cannot be
+combined with `--push`. The output says `(not pushed: local-only)` and `--json` reports `local_only: true`. It does
+not persist: a later managed push of the target includes the commit. Use the setting below to prevent that.
+
 To keep a repository's landings local, run `git config agent-ops.localOnly true` in it. The pipeline, automatic
 dispatch merges and verification batches then skip publication, and `pipeline --push` refuses before merging. The
 setting lives in the local Git config, so it persists and is never committed. A value that is not a boolean also

@@ -57,6 +57,7 @@ class PipelineOptions:
     timeout_seconds: float = 7200.0
     push: bool = False
     remote: str = "origin"
+    local_only: bool = False
     design: str = ""
     scope: str = ""
 
@@ -91,6 +92,7 @@ class PipelineResult:
     build_brief_id: str = ""
     review_brief_id: str = ""
     pushed: bool = False
+    local_only: bool = False
     detail: str = ""
 
     def to_dict(self) -> dict[str, object]:
@@ -105,6 +107,7 @@ class PipelineResult:
             "build_brief_id": self.build_brief_id,
             "review_brief_id": self.review_brief_id,
             "pushed": self.pushed,
+            "local_only": self.local_only,
             "detail": self.detail,
         }
 
@@ -331,6 +334,13 @@ def _run_review_stage(
     return review_id, review_brief, None
 
 
+def _publication_note(opts: PipelineOptions, target: str, *, pushed: bool) -> str:
+    if opts.local_only:
+        return " (not pushed: local-only)"
+    remote = opts.remote if opts.push else "origin"
+    return f" and pushed to {remote}/{target}" if pushed else ""
+
+
 def run_pipeline(
     opts: PipelineOptions, deps: PipelineDeps | None = None
 ) -> PipelineResult:
@@ -368,6 +378,7 @@ def run_pipeline(
             remote=opts.remote,
             state_dir=ctx.state_dir,
             pipeline_hold=hold_reason,
+            local_only=opts.local_only,
         ),
         ctx.git,
     )
@@ -384,9 +395,11 @@ def run_pipeline(
             review_brief_id=review_brief.id,
             detail=land.detail,
         )
-    remote = opts.remote if opts.push else "origin"
-    suffix = f" and pushed to {remote}/{check.target_branch}" if land.pushed else ""
-    _emit(ctx, f"landed {check.commit[:12]} into {check.target_branch}{suffix}")
+    _emit(
+        ctx,
+        f"landed {check.commit[:12]} into {check.target_branch}"
+        f"{_publication_note(opts, check.target_branch, pushed=land.pushed)}",
+    )
     return PipelineResult(
         True,
         "landed",
@@ -398,4 +411,5 @@ def run_pipeline(
         build_brief_id=build_brief.id,
         review_brief_id=review_brief.id,
         pushed=land.pushed,
+        local_only=opts.local_only,
     )

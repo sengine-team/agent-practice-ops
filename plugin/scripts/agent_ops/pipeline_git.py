@@ -40,6 +40,7 @@ class LandOptions:
     remote: str = "origin"
     state_dir: Path | None = None
     pipeline_hold: str = ""
+    local_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -126,7 +127,9 @@ def fast_forward_land(
     git: Runner | None = None,
 ) -> LandResult:
     """Fast-forward merge ``opts.commit`` into ``opts.target_branch`` and push when required."""
-    git_run = make_runner("git") if git is None else git
+    git_run = local_publication.landing_git(
+        make_runner("git") if git is None else git, local_only=opts.local_only
+    )
     if (
         opts.push
         and local_publication.publication_mode(rec.repo, git_run) == "local-only"

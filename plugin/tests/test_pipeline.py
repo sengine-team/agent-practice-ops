@@ -23,6 +23,7 @@ from agent_ops import (
     pipeline,
     pipeline_cli,
     pipeline_git,
+    verification_cli,
 )
 from agent_ops.commands import CommandResult, make_runner
 
@@ -760,6 +761,61 @@ def test_pipeline_local_only_repo_lands_without_publishing(
         assert "agent-ops.localOnly" in res.detail
     else:
         assert (res.ok, landed) == (True, commit_sha)
+
+
+@pytest.mark.parametrize("push_hold", [False, True])
+def test_pipeline_local_only_option_lands_and_never_pushes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], push_hold: bool
+) -> None:
+    repo, remote = _init_repo_with_remote(tmp_path)
+    state_dir = tmp_path / "state"
+    build_id, review_id = "d-20261222-0003-aaaa", "d-20261222-0004-bbbb"
+    base_sha = _git(repo, "rev-parse", "HEAD")
+    if push_hold:
+        _ = _git(repo, "commit", "-q", "--allow-empty", "-m", "unpublished")
+        tip = _git(repo, "rev-parse", "HEAD")
+        push = verification_cli.verification_push
+        hold = push.PushHold(str(repo), "master", tip, "x", "b-1")
+        _ = push.record_push_hold(hold, state_dir=state_dir)
+    _ = _make_build_worktree(repo, state_dir, build_id)
+    wt = repo / ".worktrees" / f"dispatch-{build_id}"
+    _ = (wt / "README.md").write_text("updated\n", encoding="utf-8")
+    _ = _git(wt, "commit", "-q", "-am", "Update README")
+    commit_sha = _git(wt, "rev-parse", "HEAD")
+    _ = _brief(state_dir, build_id, "Build done", "CI ok")
+
+    def fake_dispatch(
+        opts: dispatch_worker.DispatchOptions,
+    ) -> dispatch_worker.DispatchResult:
+        _ = _brief(state_dir, review_id, "Clean", "PASS: ready")
+        return _rev_result(repo, opts, review_id)
+
+    clock = _FakeClock()
+    res = pipeline.run_pipeline(
+        pipeline.PipelineOptions(dispatch_id=build_id, local_only=True),
+        pipeline.PipelineDeps(
+            dispatch_fn=fake_dispatch,
+            state_dir=state_dir,
+            sleep=clock.sleep,
+            clock=clock.clock,
+        ),
+    )
+
+    assert (res.ok, res.pushed, res.local_only) == (True, False, True)
+    assert res.to_dict()["local_only"] is True
+    assert _git(repo, "rev-parse", "refs/heads/master") == commit_sha
+    assert _git(remote, "rev-parse", "refs/heads/master") == base_sha
+    assert pipeline_cli.report(res, json_out=False) == 0
+    assert "(not pushed: local-only)" in capsys.readouterr().out
+
+
+def test_pipeline_refuses_local_only_with_push(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    argv = ["pipeline", "--dispatch", "d-1", "--local-only", "--push"]
+    with pytest.raises(SystemExit):
+        _ = cli.main(argv)
+    assert "not allowed with" in capsys.readouterr().err
 
 
 def test_local_only_repo_is_never_an_automatic_push_target(tmp_path: Path) -> None:
