@@ -40,7 +40,9 @@ def state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("AGENT_OPS_STATE_DIR", str(tmp_path / "state"))
     hosts = tmp_path / "XDG_CONFIG_HOME/agent-practice/host.toml"
     hosts.parent.mkdir(parents=True)
-    _ = hosts.write_text(_HOSTS.format(name="server") + _HOSTS.format(name="spare"))
+    _ = hosts.write_text(
+        _HOSTS.format(name="server") + _HOSTS.format(name="spare"), encoding="utf-8"
+    )
     ok = offload.ProbeResult(True, 1.0, 1.0, 0, "")
     monkeypatch.setattr(offload, "probe_host", lambda *_a: ok)
     return tmp_path / "XDG_STATE_HOME/agent-ops/releases"
@@ -55,7 +57,8 @@ def _publish(tmp_path: Path) -> JsonObject:
     store.mkdir(parents=True)
     _ = (store / f"release-{COMMIT}.tar.zst").write_bytes(blob)
     _ = (store / "manifest.json").write_text(
-        json.dumps({"commit": COMMIT, "digest": digest, "files": files})
+        json.dumps({"commit": COMMIT, "digest": digest, "files": files}),
+        encoding="utf-8",
     )
     return JsonObject(
         commit=COMMIT,

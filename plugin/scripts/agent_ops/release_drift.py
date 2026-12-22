@@ -26,7 +26,9 @@ def _rows(names: Sequence[str]) -> list[JsonObject]:
     rows: list[JsonObject] = []
     for name in names:
         try:
-            rows += release_inspect.live_rows(state, store, events, commit, (name,))
+            rows += release_inspect.live_rows(
+                state, store, events=events, commit=commit, names=(name,)
+            )
         except _FAILURES:
             rows.append(JsonObject(host=name, verdict="unreachable", expected=commit))
     return rows

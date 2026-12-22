@@ -173,6 +173,7 @@ def _row(
 def live_rows(
     state: Path,
     store: Path,
+    *,
     events: list[JsonObject],
     commit: str,
     names: tuple[str, ...],
@@ -192,7 +193,12 @@ def live_rows(
 
 
 def report(
-    state: Path, store: Path, action: str, names: tuple[str, ...], requested: str
+    state: Path,
+    store: Path,
+    action: str,
+    *,
+    names: tuple[str, ...],
+    requested: str,
 ) -> int:
     events = (
         receipts.snapshot(state)
@@ -204,7 +210,7 @@ def report(
         commit = bundle.sha(commit)
     digest = _pin(store, commit)[0]
     rows: list[JsonObject] = []
-    for row in live_rows(state, store, events, commit, names):
+    for row in live_rows(state, store, events=events, commit=commit, names=names):
         rows.append(row)
         if action == "verify":
             details = JsonObject(

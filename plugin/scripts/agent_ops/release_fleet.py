@@ -43,7 +43,11 @@ def _report(args: Arguments, state: Path, store: Path, names: tuple[str, ...]) -
         print(json.dumps(report))
         return int(action != "status" and not report["ok"])
     return release_inspect.report(
-        state, store, action, names, args.release_id if action == "verify" else ""
+        state,
+        store,
+        action,
+        names=names,
+        requested=args.release_id if action == "verify" else "",
     )
 
 
@@ -98,10 +102,15 @@ def _rollout(args: Arguments, repo: Path, store: Path, target: _Target) -> int:
                 artifact, plans, names, operation, args.release_approval
             ),
             lambda host, rev: (
-                release_inspect.report(state, store, "drift", (host,), rev) == 0
+                release_inspect.report(
+                    state, store, "drift", names=(host,), requested=rev
+                )
+                == 0
             ),
         )
-        return release_inspect.report(state, store, "verify", names, commit)
+        return release_inspect.report(
+            state, store, "verify", names=names, requested=commit
+        )
 
 
 def _offline_deploy(
