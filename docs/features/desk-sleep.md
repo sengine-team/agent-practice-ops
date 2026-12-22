@@ -2,7 +2,7 @@
 kind: feature
 status: draft
 date: 2026-12-13
-last_verified: 2026-12-19
+last_verified: 2026-12-22
 ---
 
 # Desk sleep and wake
@@ -16,7 +16,7 @@ start again when work arrives for it. Its workspace stays open with a
 
 - **Kind:** feature
 - **Status:** draft
-- **Last verified:** 2026-12-19
+- **Last verified:** 2026-12-22
 - **Read when:** checking which desks are asleep, sleeping an idle desk, or finding
   out why a desk stayed awake or started again.
 - **Search terms:** desk sleep, desk wake, idle desk, free RAM, sleeping tab,
@@ -72,9 +72,12 @@ stopped when it has no workspace, and nothing starts it then.
    awake if Agent Ops cannot send the pointer or the note never arrives. The
    command prints each line as it happens, and a `waiting up to ...` line
    before the wait, so a long wait is never silent.
-5. To sleep the desk, Agent Ops opens the sleeping tab and closes every other
-   pane in the workspace, plain shell tabs included. That ends the agent. It marks the sleep request done, so the next start
-   does not see it.
+5. To sleep the desk, Agent Ops opens the sleeping tab and closes only the
+   desk's own pane. Other tabs in the workspace, plain shell tabs included, stay
+   open. Closing the pane ends the agent. If the close is blocked or fails while
+   the desk is still unchanged, Agent Ops removes the sleeping tab. Once the desk
+   sleeps, Agent Ops marks the sleep request done, so the next start does not see
+   it.
 6. Run `agent-ops desks wake DIVISION` to start a desk by hand. It also needs an
    orchestrator session. For a desk with no workspace it prints `stopped` and
    exits 1; start that desk with `agent-ops oversee DIVISION`.
@@ -149,5 +152,7 @@ the wait. Other reasons appear in the command's output. For timer runs, read it 
 
 - `plugin/tests/test_desks.py` covers each blocking condition, the handoff
   request and wait, closing with a fake Herdr and `/proc`, waking, wake on
-  `handoff deliver` and on a routed owner answer, and the producer hooks. No live
-  desk was slept.
+  `handoff deliver` and on a routed owner answer, and the producer hooks. Its
+  fake workspace has a sibling tab, and sleeping closes only the desk's pane.
+- On 2026-12-22 step 5 was checked against `desk_close.py` and these tests. No
+  live desk was slept for that check.
