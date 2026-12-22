@@ -11,7 +11,6 @@ from agent_ops import (
     divisions,
     handoffs,
     handoffs_orders,
-    herdr_panes,
     leader_load,
     oversee_sessions,
     rotate_herdr,
@@ -37,7 +36,6 @@ class DeskView:
     draft: bool = False
     workers: tuple[str, ...] = ()
     runs: tuple[str, ...] = ()
-    int_tabs: tuple[str, ...] = ()
     handoffs: tuple[str, ...] = ()
     inbox: tuple[str, ...] = ()
     quota: desk_screen.Quota = ""
@@ -60,7 +58,6 @@ def idle_blockers(view: DeskView, idle_after_s: float) -> list[str]:
         "unsent typed input" if view.draft else "",
         _count(view.workers, "active worker(s)"),
         _count(view.runs, "active run(s)"),
-        _count(view.int_tabs, "int: tab(s)"),
         _count(view.handoffs, "undelivered handoff(s)"),
         _count(view.inbox, "unread inbox message(s)"),
     )
@@ -77,11 +74,6 @@ def _open_question(
         if asking or (pane and row.get("pane") == pane):
             return f"open owner question {row.get('id')}"
     return ""
-
-
-def _int_tabs(runner: Runner, ws_id: str) -> tuple[str, ...]:
-    labels = herdr_panes.tab_label_map(runner, ws_id).values()
-    return tuple(label for label in labels if divisions.is_interactive_label(label))
 
 
 def pending_work(
@@ -156,7 +148,6 @@ def observe(
     paused = div.name in division_pause.paused()
     pending, unread = pending_work(div, moment)
     runs = () if paused else load.runs
-    tabs = _int_tabs(herdr.runner, leader.ws_id)
     return DeskView(
         leader.status,
         idle_s,
@@ -164,7 +155,6 @@ def observe(
         draft,
         load.dispatches,
         runs,
-        tabs,
         pending,
         unread,
         quota,
