@@ -135,6 +135,7 @@ def collect_repos(
                     today=datetime.fromtimestamp(scope.now, UTC).date(),
                     check_json=scan.sprawl_json,
                     canonical=_checkout(repo),
+                    keep_cleared=True,
                 )
             except (OSError, ValueError) as exc:
                 debt = f"{repo.name}: could not read Sprawl debt ({exc})"

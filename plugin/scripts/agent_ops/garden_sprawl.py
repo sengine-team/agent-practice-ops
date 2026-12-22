@@ -148,6 +148,7 @@ def refactor_handoff(
     today: date,
     check_json: str | None,
     canonical: Path | None = None,
+    keep_cleared: bool = False,
 ) -> RefactorHandoff | None:
     """Summarize the baseline and any redesign findings for a canonical repo.
 
@@ -165,7 +166,7 @@ def refactor_handoff(
         if check_json is not None
         else None
     )
-    if not accepted and not due:
+    if not accepted and not due and not keep_cleared:
         return None
 
     cap_priority, pressure = _cap_pressure(used, cap)

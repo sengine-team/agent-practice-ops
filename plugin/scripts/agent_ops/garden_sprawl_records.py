@@ -24,12 +24,12 @@ class Group(NamedTuple):
     rule: str
 
 
-class Records(NamedTuple):
-    """One group's history: the record to write and the repositories closed out."""
+class Record(NamedTuple):
+    """One generation of a group's record, as currently stored."""
 
     ident: str
-    stored: dict[str, str]
-    finished: frozenset[str]
+    lines: dict[str, str]
+    item: handoffs.Handoff | None
 
 
 def _lines(message: str) -> dict[str, str]:
@@ -37,33 +37,44 @@ def _lines(message: str) -> dict[str, str]:
     return {match[2]: line for match, line in found if match}
 
 
-def read_records(group: Group) -> Records:
-    """Walk finished generations up to the open or not yet filed record."""
-    finished: set[str] = set()
+def read_records(group: Group) -> list[Record]:
+    """Every generation, ending with the one that may still take repositories.
+
+    A delivered or linked record has been seen, so it gains no repository.
+    """
+    found: list[Record] = []
     for generation in itertools.count():
         key = json.dumps((group.rule, group.division, generation)).encode()
         ident = f"garden-sprawl-{hashlib.sha256(key).hexdigest()}"
         item = handoffs.find_receipt(group.division, ident)
-        if item is None or item.done is None:
-            stored = {} if item is None else _lines(item.message)
-            return Records(ident, stored, frozenset(finished))
-        finished.update(_lines(item.message))
+        found.append(Record(ident, _lines(item.message) if item else {}, item))
+        if item is None or not (item.done or item.delivered or item.runs):
+            return found
     raise AssertionError("unreachable")
 
 
-def merged(
-    records: Records, rule: str, debts: Sequence[tuple[RefactorHandoff, str]]
+def refreshed(
+    record: Record,
+    rule: str,
+    debts: Sequence[tuple[RefactorHandoff, str]],
+    elsewhere: frozenset[str] | None,
 ) -> dict[str, str]:
-    lines = dict(records.stored)
+    """``record``'s lines after this scan.
+
+    It gains repositories only when ``elsewhere`` names those other records hold.
+    """
+    lines = dict(record.lines)
     for debt, old in debts:
         repo = str(debt.checkout)
-        if rule != "redesign-due" or debt.redesign_known:
+        if rule == "redesign-due" and not debt.redesign_known:
+            continue
+        found = next((item for item in debt.rules if item.rule == rule), None)
+        if found is None:
             _ = lines.pop(repo, None)
-        for found in debt.rules:
-            if found.rule == rule and repo not in records.finished:
-                text = " ".join(found.text.split())
-                replaces = f" Replaces {old}." if old else ""
-                lines[repo] = f"- [{found.priority}] {repo} | {text}{replaces}"
+        elif repo in lines or (elsewhere is not None and repo not in elsewhere):
+            text = " ".join(found.text.split())
+            replaces = f" Replaces {old}." if old else ""
+            lines[repo] = f"- [{found.priority}] {repo} | {text}{replaces}"
     return lines
 
 

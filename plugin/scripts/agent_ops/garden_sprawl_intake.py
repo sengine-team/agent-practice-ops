@@ -7,10 +7,10 @@ from typing import TYPE_CHECKING
 from agent_ops import handoffs
 from agent_ops.garden_sprawl_records import (
     Group,
-    Records,
-    merged,
+    Record,
     priority_of,
     read_records,
+    refreshed,
 )
 
 if TYPE_CHECKING:
@@ -21,69 +21,92 @@ if TYPE_CHECKING:
 _RULES = ("accepted-debt", "cap-pressure", "redesign-due")
 
 
-def _claim(
-    debt: RefactorHandoff, history: Sequence[Records], division: str
-) -> str | None:
+def _claim(debt: RefactorHandoff, listed: bool, division: str) -> str | None:
     """Return the old path-key ID to fold in, ``""`` for none, ``None`` to skip.
 
-    A repository already listed under a rule has moved. Otherwise its old
-    record keeps it: a finished one stays silent, and one with a linked run is
-    left to that run.
+    An old record stays in charge of an unlisted repository when it is finished,
+    linked to a run, or holds a redesign finding this scan could not re-read.
     """
-    repo = str(debt.checkout)
-    if any(repo in r.stored or repo in r.finished for r in history):
-        return ""
     old = handoffs.find_receipt(division, debt.dedup_key)
     if old is None:
         return ""
-    return None if old.done is not None or old.runs else old.id
+    if old.done is not None or old.runs or not debt.redesign_known:
+        return "" if listed else None
+    return old.id
 
 
-def _file(group: Group, ident: str, lines: dict[str, str], now: float) -> str:
+def _file(group: Group, ident: str, lines: dict[str, str], now: float) -> None:
     body = [lines[repo] for repo in sorted(lines)]
     priority = priority_of(body)
-    title = f"[{priority} priority] Refactor Sprawl debt: {group.rule}"
-    message = "\n".join(
-        [
-            *body,
-            "Verify that the debt still applies, then plan and execute an "
-            "authorized bounded refactor.",
-        ]
+    closing = (
+        "Verify that the debt still applies, then plan and execute an authorized "
+        "bounded refactor."
+        if body
+        else "No repository still has this debt; close this handoff."
     )
     item = handoffs.HandoffInput(
-        group.division, f"{title} in {group.division}", message, priority=priority
+        group.division,
+        f"[{priority} priority] Refactor Sprawl debt: {group.rule} in {group.division}",
+        "\n".join([*body, closing]),
+        priority=priority,
     )
-    return handoffs.add_handoff(item, now=now, receipt=ident).title
+    _ = handoffs.add_handoff(item, now=now, receipt=ident)
+
+
+def _save(
+    group: Group, record: Record, lines: dict[str, str], *, writable: bool, now: float
+) -> None:
+    """Store ``lines``, closing an unseen record that no longer lists anything."""
+    if not lines and record.item is None:
+        return
+    _file(group, record.ident, lines, now)
+    if not lines and writable:
+        _ = handoffs.mark_done(record.ident, now=now)
+
+
+def _rule(
+    group: Group,
+    records: Sequence[Record],
+    moving: Sequence[tuple[RefactorHandoff, str]],
+    *,
+    now: float,
+    preview: bool,
+) -> list[str]:
+    """Bring one rule's records up to date and return their digest lines."""
+    taken = frozenset(repo for record in records[:-1] for repo in record.lines)
+    scanned = {str(debt.checkout) for debt, _ in moving}
+    out: list[str] = []
+    state = "intake candidate" if preview else "intake"
+    for record in records:
+        if record.item is not None and record.item.done is not None:
+            continue
+        writable = record is records[-1]
+        lines = refreshed(record, group.rule, moving, taken if writable else None)
+        if not preview:
+            _save(group, record, lines, writable=writable, now=now)
+        if scanned & lines.keys():
+            out.append(
+                f"Sprawl {state} for {group.division}: {group.rule} ({record.ident})"
+            )
+    return out
 
 
 def _division(
     division: str, debts: Sequence[RefactorHandoff], now: float, preview: bool
 ) -> list[str]:
     history = {rule: read_records(Group(division, rule)) for rule in _RULES}
+    listed = {repo for found in history.values() for r in found for repo in r.lines}
     moving = [
         (debt, old)
         for debt in debts
-        if (old := _claim(debt, tuple(history.values()), division)) is not None
+        if (old := _claim(debt, str(debt.checkout) in listed, division)) is not None
     ]
     out: list[str] = []
     for rule, records in history.items():
-        lines = merged(records, rule, moving)
-        if not any(
-            found.rule == rule and str(debt.checkout) in lines
-            for debt, _ in moving
-            for found in debt.rules
-        ):
-            continue
-        title = (
-            f"{rule} (preview)"
-            if preview
-            else _file(Group(division, rule), records.ident, lines, now)
-        )
-        state = "intake candidate" if preview else "intake"
-        out.append(f"Sprawl {state} for {division}: {title} ({records.ident})")
+        out += _rule(Group(division, rule), records, moving, now=now, preview=preview)
     if not preview:
-        for _, old in moving:
-            if old:
+        for debt, old in moving:
+            if old and debt.rules:
                 _ = handoffs.mark_done(old, now=now)
     return out
 

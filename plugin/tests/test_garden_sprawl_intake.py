@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -43,6 +44,10 @@ def _queue(*debts: RefactorHandoff, preview: bool = False) -> list[str]:
 def _legacy(debt: RefactorHandoff) -> str:
     item = handoffs.HandoffInput("alpha", debt.title, debt.message, priority="low")
     return handoffs.add_handoff(item, now=NOW, receipt=debt.dedup_key).id
+
+
+def _see(item: handoffs.Handoff) -> handoffs.Handoff | None:
+    return handoffs.update_handoff(item.id, lambda now: replace(now, delivered=NOW))
 
 
 def _open() -> list[handoffs.Handoff]:
@@ -130,3 +135,66 @@ def test_unread_redesign_report_keeps_the_stored_line(tmp_path: Path) -> None:
     [item] = _open()
     assert "one redesign-due" in item.message
     assert "two redesign-due" in item.message
+
+
+@pytest.mark.parametrize("seen", ["delivered", "linked"])
+def test_a_new_repo_gets_its_own_record_once_one_is_seen(
+    tmp_path: Path, seen: str
+) -> None:
+    one, two = (_debt(tmp_path, name, "accepted-debt") for name in ("one", "two"))
+    _ = _queue(one)
+    [first] = _open()
+    _ = handoffs.link_run(first.id, "r-demo") if seen == "linked" else _see(first)
+
+    assert len(_queue(one, two)) == 2
+    _ = handoffs.mark_done(first.id, now=NOW)
+    _ = _queue(one, two)
+
+    [second] = _open()
+    assert "two accepted-debt" in second.message
+    assert "one accepted-debt" not in second.message
+
+
+def test_resolved_debt_leaves_the_record(tmp_path: Path) -> None:
+    _ = _queue(_debt(tmp_path, "one", "accepted-debt"))
+    [seen] = _open()
+    _ = _see(seen)
+    _ = _queue(_debt(tmp_path, "two", "cap-pressure"))
+
+    _ = _queue(_debt(tmp_path, "one"), _debt(tmp_path, "two"))
+
+    [kept] = _open()
+    assert kept.id == seen.id
+    assert "one accepted-debt" not in kept.message
+    assert "close this handoff" in kept.message
+
+
+def test_old_record_closes_after_a_partly_failed_filing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    debt = _debt(tmp_path, "one", "accepted-debt", "redesign-due")
+    old = _legacy(debt)
+    add = handoffs.add_handoff
+
+    def flaky(
+        item: handoffs.HandoffInput, *, now: float, receipt: str
+    ) -> handoffs.Handoff:
+        if "redesign-due" in item.title:
+            raise OSError("disk full")
+        return add(item, now=now, receipt=receipt)
+
+    monkeypatch.setattr(handoffs, "add_handoff", flaky)
+    _ = _queue(debt)
+    monkeypatch.setattr(handoffs, "add_handoff", add)
+    _ = _queue(debt)
+
+    assert old not in [item.id for item in _open()]
+    assert len(_open()) == 2
+
+
+def test_old_record_waits_for_a_redesign_report(tmp_path: Path) -> None:
+    old = _legacy(_debt(tmp_path, "one"))
+
+    _ = _queue(_debt(tmp_path, "one", "accepted-debt", redesign_known=False))
+
+    assert [item.id for item in _open()] == [old]

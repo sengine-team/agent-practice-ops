@@ -53,6 +53,15 @@ def _scan(
     return (item,) if item is not None else ()
 
 
+def test_a_clean_repo_is_still_reported_to_intake(tmp_path: Path) -> None:
+    _config(tmp_path)
+
+    item = refactor_handoff(tmp_path, today=_TODAY, check_json=None, keep_cleared=True)
+
+    assert item is not None
+    assert item.rules == ()
+
+
 def test_unconfigured_and_unseeded_repos(tmp_path: Path) -> None:
     assert _scan(tmp_path) == ()
     _config(tmp_path, cap=0)
