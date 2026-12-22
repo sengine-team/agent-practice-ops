@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
-import shutil
+import subprocess
 from typing import TYPE_CHECKING
 
 import pytest
 from _dispatch_helpers import git
 from agent_ops import sprawl_approvals, sprawl_exact
-from test_sprawl_joint import CHARTER, EXCEPTION, TESTS, edit, record, set_up, today
+from test_sprawl_joint import EXCEPTION, TESTS, edit, record, set_up, today
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
     from pathlib import Path
 
 NAME = "agent-practice-sprawl.toml"
@@ -27,80 +26,75 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return set_up(tmp_path, monkeypatch, "sidecar")
 
 
-def test_carve_needs_an_in_repo_charter(tmp_path: Path, home: Path) -> None:
+def test_carve_needs_an_in_repo_charter(home: Path) -> None:
     for field in ("budget_lines", "paths"):
         with pytest.raises(ValueError, match="needs a charter inside the source repo"):
-            record(tmp_path / "repo", home, f"module.child.{field}")
+            record(home.parent / "repo", home, f"module.child.{field}")
 
 
-def test_briefs_must_name_the_source_commit(tmp_path: Path, home: Path) -> None:
+def test_briefs_must_name_the_source_commit(home: Path) -> None:
     with pytest.raises(ValueError, match="lacks the line source-commit="):
-        record(tmp_path / "repo", home, TESTS, pin=False)
-
-
-def _symlink(_app: Path, home: Path) -> None:
-    (home / NAME).rename(home / "real.toml")
-    (home / NAME).symlink_to("real.toml")
-
-
-def _missing(_app: Path, home: Path) -> None:
-    shutil.rmtree(home)
-
-
-def _broken_git(_app: Path, home: Path) -> None:
-    (home / ".git/HEAD").unlink()
-
-
-def _lost_objects(_app: Path, home: Path) -> None:
-    shutil.rmtree(home / ".git/objects")
-    (home / ".git/objects").mkdir()
-
-
-def _own_charter(app: Path, _home: Path) -> None:
-    (app / NAME).write_text(CHARTER)
-    git(app, "add", ".")
-    git(app, "commit", "-m", "own charter")
+        record(home.parent / "repo", home, TESTS, pin=False)
 
 
 @pytest.mark.parametrize(
-    "damage", [_symlink, _missing, _broken_git, _lost_objects, _own_charter]
+    "damage",
+    [
+        f"cd ../notes; mv {NAME} real.toml; ln -s real.toml {NAME}",
+        "rm -rf ../notes",
+        "rm ../notes/.git/HEAD",
+        "rm -rf ../notes/.git/objects; mkdir ../notes/.git/objects",
+        f"cp ../notes/{NAME} .; git add .; git commit -qm 'own charter'",
+    ],
 )
-def test_unusable_sidecar_is_refused_and_drops_a_grant(
-    tmp_path: Path, home: Path, damage: Callable[[Path, Path], None]
-) -> None:
-    app, parent = tmp_path / "repo", git(home, "rev-parse", "HEAD")
+def test_unusable_sidecar_is_refused_and_drops_a_grant(home: Path, damage: str) -> None:
+    app, parent = home.parent / "repo", git(home, "rev-parse", "HEAD")
     record(app, home, TESTS)
     edit(home, TESTS)
     assert exported(app).startswith(f"exact:{TESTS} ")
-    damage(app, home)
+    subprocess.run(["sh", "-ec", damage], cwd=app, check=True)
     assert not exported(app)
     with pytest.raises(ValueError, match=r"missing charter|could not verify rev-parse"):
         sprawl_exact.metadata(app, parent, ("tools/smoke.py",), today())
 
 
+def test_row_without_a_source_commit_exports_nothing(home: Path) -> None:
+    app, parent = home.parent / "repo", git(home, "rev-parse", "HEAD")
+    terms = sprawl_exact.metadata(app, parent, ("tools/smoke.py",), today())
+    row = dict(terms, target=TESTS, overseer="practice")
+    edit(home, TESTS)
+    assert sprawl_exact.exact_keys(row, app, app)
+    del row["source_commit"]
+    assert not sprawl_exact.exact_keys(row, app, app)
+
+
 @pytest.mark.parametrize("target", [TESTS, EXCEPTION])
+@pytest.mark.parametrize(
+    "change",
+    [
+        "echo 'x = 1' >> $F",
+        "rm $F",
+        "chmod 755 $F",
+        "echo 'x = 1' >> $F; git add $F; git show HEAD:$F > $F",
+        "echo 'x = 1' >> $F; git commit -qam x; git checkout -q HEAD~1 -- $F",
+        "git rm -q --cached $F",
+    ],
+)
 def test_source_change_after_the_grant_drops_it(
-    tmp_path: Path, home: Path, target: str
+    home: Path, target: str, change: str
 ) -> None:
-    app = tmp_path / "repo"
-    source = app / "tools/smoke.py"
+    app = home.parent / "repo"
     record(app, home, target)
     edit(home, target)
+    git(app, "commit", "--allow-empty", "-m", "unrelated")
     assert exported(app)
     assert not sprawl_approvals.env_pairs(app, app), "a launch must not carry it"
-    (app / "README.md").write_text("unrelated\n")
-    git(app, "commit", "-am", "unrelated")
-    assert exported(app)
-    source.write_text("import helper\nhelper.run()\n")
-    assert not exported(app)
-    git(app, "commit", "-am", "changed after review")
-    assert not exported(app)
-    source.unlink()
+    subprocess.run(["sh", "-ec", f"F=tools/smoke.py; {change}"], cwd=app, check=True)
     assert not exported(app)
 
 
-def test_new_matching_file_drops_the_grant(tmp_path: Path, home: Path) -> None:
-    app = tmp_path / "repo"
+def test_new_matching_file_drops_the_grant(home: Path) -> None:
+    app = home.parent / "repo"
     record(app, home, TESTS)
     edit(home, TESTS)
     charter = home / NAME
