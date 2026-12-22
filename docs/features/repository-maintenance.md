@@ -68,7 +68,7 @@ agent-ops maintenance ack --repo project --finding FINDING_ID --revision REVISIO
 - CI checks the latest push run and attempt for each workflow at the resolved commit. It reports a missing run once the commit reaches the configured grace period. Source failures appear in `incomplete` and retain prior findings for checks that could not finish. Inspect the report even when the command exits 0.
 - Check state and findings are stored as `REPO_ID.json` under `${XDG_STATE_HOME:-$HOME/.local/state}/agent-ops/maintenance/` on the host that ran the check.
 - The optional user timer runs `maintenance run --all` daily at 06:15 local time, with up to ten minutes of random delay. The installer links its units. The operator enables scheduling separately. [Install the maintenance timer](../../README.md#install-for-one-host).
-- An all-repository run also checks release drift. It files one brief to `agent-practice` for each drifted or missing release host, and none for an unreachable host. Dispatch to another machine skips a release host that is not current. Both checks do nothing before a first release.
+- An all-repository run also checks release drift. It files one brief to `agent-practice` for each drifted or missing release host, and none for an unreachable host. Dispatch to another machine skips a release host that is not current. It warns about, but still offers, a machine that no `release_hosts` entry names. Both checks do nothing before a first release.
 
 ## Verification
 

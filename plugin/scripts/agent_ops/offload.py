@@ -216,7 +216,7 @@ def _place_auto(
             else probe_local()
             if host.local
             else probe_host(host).refused(
-                release_drift.dispatch_refusal((host.name, host.ssh_host))
+                release_drift.dispatch_refusal, (host.name, host.ssh_host)
             )
         )
         for host in candidates
@@ -245,7 +245,7 @@ def _place_named(
 ) -> Placement:
     if probe:
         result = probe_host(host).refused(
-            release_drift.dispatch_refusal((host.name, host.ssh_host))
+            release_drift.dispatch_refusal, (host.name, host.ssh_host)
         )
         if not result.reachable:
             return Placement(host, "", result.down_reason(host.name), True)

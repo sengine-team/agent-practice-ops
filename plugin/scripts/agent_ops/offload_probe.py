@@ -9,6 +9,8 @@ from agent_ops.commands import PEER_SSH, make_runner
 from agent_ops.jsontypes import loads_object
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+
     from agent_ops.commands import Runner
     from agent_ops.offload_host import OffloadHost
 
@@ -83,15 +85,22 @@ class ProbeResult:
     gpu_pct: float | None = None
     agent_ops_error: str = ""
 
-    def refused(self, why: str) -> ProbeResult:
-        """Return this result, marked unusable when ``why`` names a reason."""
+    def refused(
+        self, check: Callable[[Sequence[str]], str], names: Sequence[str]
+    ) -> ProbeResult:
+        """Return this result, marked unusable when ``check`` names a reason.
+
+        An unreachable host is not checked: it is already unusable.
+        """
+        why = check(names) if self.reachable else ""
         if not why:
             return self
         return replace(self, reachable=False, agent_ops_error=why)
 
     def down_reason(self, name: str) -> str:
         """Say why the named host cannot be used."""
-        return f"offload host {name!r}: {self.agent_ops_error or 'is unreachable'}"
+        why = self.agent_ops_error
+        return f"offload host {name!r}{f': {why}' if why else ' is unreachable'}"
 
 
 def probe_host(host: OffloadHost, ssh: Runner | None = None) -> ProbeResult:

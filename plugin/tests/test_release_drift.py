@@ -156,3 +156,60 @@ def test_without_a_release_no_host_is_probed(
     assert offload.placement("server", "review", "review").error == ""
     assert cli.main(["maintenance", "run", "--all"]) == 0
     assert _alerts() == []
+
+
+def test_drifted_host_is_refused_and_alerted(
+    state: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    evidence = _publish(tmp_path)
+    _install(state, "server", evidence, "pending", "verified")
+    changed = JsonObject(evidence, sequence=2, marker="a-server", activation="other")
+    _probes(monkeypatch, {"server": changed})
+
+    assert "server is drifted" in offload.placement("server", "ci", "ci").error
+    assert cli.main(["maintenance", "run", "--all"]) == 0
+    assert _alerts() == ["Release drift: server is drifted"]
+
+
+def test_a_slightly_fast_host_clock_stays_current(
+    state: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    evidence = _publish(tmp_path)
+    _install(state, "server", evidence, "pending", "verified")
+    ahead = JsonObject(evidence, sequence=2, marker="a-server", host="server")
+    monkeypatch.setattr(
+        release_inspect,
+        "observe",
+        lambda *_a: JsonObject(ahead, timestamp=time.time() + 2),
+    )
+
+    assert offload.placement("server", "ci", "ci").error == ""
+
+
+def test_dispatch_probe_is_short_and_skips_an_unreachable_host(
+    state: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _install(state, "server", _publish(tmp_path), "pending", "verified")
+    limits: list[float] = []
+    monkeypatch.setattr(
+        release_inspect,
+        "observe",
+        lambda *_a: limits.append(release_inspect.PROBE_SECONDS.get()),
+    )
+    _ = offload.placement("server", "ci", "ci")
+    down = offload.ProbeResult(False, 0.0, 0.0, 0, "ssh failed")
+    monkeypatch.setattr(offload, "probe_host", lambda *_a: down)
+
+    error = offload.placement("server", "ci", "ci").error
+
+    assert error == "offload host 'server' is unreachable"
+    assert limits == [8.0]
+
+
+def test_an_unlisted_host_is_offered_with_a_warning(
+    state: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _install(state, "server", _publish(tmp_path), "pending", "verified")
+
+    assert offload.placement("spare", "ci", "ci").error == ""
+    assert "spare is in no release_hosts entry" in capsys.readouterr().err

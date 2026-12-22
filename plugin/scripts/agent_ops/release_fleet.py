@@ -19,6 +19,12 @@ from agent_ops.release_fleet_cli import register as register
 from agent_ops.release_fleet_cli import release_store as _store
 from agent_ops.release_fleet_cli import stage as _stage
 
+# The drift gate reads releases through this module, fleet transport's public face.
+PROBE_SECONDS = release_inspect.PROBE_SECONDS
+current_release = transport.expected
+default_store = _store
+live_rows = release_inspect.live_rows
+
 if TYPE_CHECKING:
     from pathlib import Path
 

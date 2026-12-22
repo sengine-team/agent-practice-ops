@@ -6231,7 +6231,7 @@ paths = [
     "plugin/scripts/agent_ops/release_transport.py",
     "plugin/scripts/agent_ops/release_transport_identity.py",
 ]
-public = ["plugin/scripts/agent_ops/release_inspect.py", "plugin/scripts/agent_ops/release_fleet.py"]
+public = ["plugin/scripts/agent_ops/release_fleet.py"]
 tests = [
     "plugin/tests/test_release_fleet.py",
     "plugin/tests/test_release_inspect.py",

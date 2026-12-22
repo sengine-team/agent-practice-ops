@@ -87,6 +87,10 @@ def _probe_verdict(
         _set_live_verdict(row, terminal, expected, probe, now)
 
 
+# A probe is stamped by the host's clock, which may run a little ahead.
+_CLOCK_SKEW = 30
+
+
 def _set_live_verdict(
     row: JsonObject,
     terminal: JsonObject,
@@ -97,7 +101,7 @@ def _set_live_verdict(
     age = now - float(str(probe["timestamp"]))
     row.update(live_commit=probe.get("commit"), live_digest=probe.get("digest"))
     if not (
-        0 <= age <= 900
+        -_CLOCK_SKEW <= age <= 900
         and terminal["seq"] == probe.get("sequence")
         and terminal["attempt"] == probe.get("marker")
     ):

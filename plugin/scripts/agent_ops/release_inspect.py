@@ -7,6 +7,7 @@ import shlex
 import socket
 import time
 import uuid
+from contextvars import ContextVar
 from typing import TYPE_CHECKING
 
 from agent_ops import release_bundle as bundle
@@ -14,15 +15,10 @@ from agent_ops import release_receipts as receipts
 from agent_ops import release_transport as transport
 from agent_ops.commands import PEER_SSH, make_runner
 from agent_ops.jsontypes import JsonObject, loads_object
-from agent_ops.release_fleet_cli import release_store
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
-
-# Public for the drift gate, which needs the same store and expected release.
-current_release = transport.expected
-default_store = release_store
 
 # Do not import the installed package until its entire provider matches the
 # controller's manifest. Mismatches retain observed identity for diagnosis.
@@ -101,14 +97,18 @@ def _pin(store: Path, commit: str) -> tuple[str, str]:
     return "", ""
 
 
+# Seconds one host probe may take; dispatch shortens it.
+PROBE_SECONDS: ContextVar[float] = ContextVar("release_probe_seconds", default=30)
+
+
 def observe(host: str, commit: str, digest: str, tree: str) -> JsonObject | None:
     if host not in receipts.profiles():
         raise ValueError("unknown release host")
     args = ["-IB", "-c", _PROBE, host, commit, digest, tree]
     if host == socket.gethostname():
-        result = make_runner("python3", seconds=30)(args)
+        result = make_runner("python3", seconds=PROBE_SECONDS.get())(args)
     else:
-        result = make_runner(PEER_SSH, seconds=30)(
+        result = make_runner(PEER_SSH, seconds=PROBE_SECONDS.get())(
             [
                 "-o",
                 "BatchMode=yes",
@@ -205,7 +205,7 @@ def report(
         if action == "drift"
         else receipts.read(state, sync=True)
     )
-    commit = requested or current_release(events)
+    commit = requested or transport.expected(events)
     if commit:
         commit = bundle.sha(commit)
     digest = _pin(store, commit)[0]
