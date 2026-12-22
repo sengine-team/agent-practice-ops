@@ -336,3 +336,20 @@ def test_closing_logs_the_previous_statuses(box: tuple[Path, Path, str]) -> None
     ]
     [closed] = [e for e in events if e["kind"] == "dispatch-records-closed"]
     assert closed["previous"] == {"d-a": "active", "d-c": "conflict"}
+
+
+@pytest.mark.parametrize("ref", ["", "refs/heads/feature"])
+def test_base_outside_the_integration_branch_is_kept(
+    box: tuple[Path, Path, str], ref: str
+) -> None:
+    state, repo, base = box
+    side = git(repo, "commit-tree", "HEAD^{tree}", "-p", base, "-m", "side").strip()
+    if ref:
+        _ = git(repo, "update-ref", ref, side)
+    _ = _gone(repo, "d-side", side)
+    _ = _gone(repo, "d-main", base)
+
+    result = sweep(state, repo, now=NOW)
+
+    assert _status(state) == {"d-side": "active", "d-main": "reaped"}
+    assert result.records_kept == ("d-side: base not in integration branch",)

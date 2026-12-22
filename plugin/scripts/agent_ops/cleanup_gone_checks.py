@@ -86,6 +86,8 @@ def _known_bases(
 def _ref_refusals(
     git: Runner,
     repo: str,
+    base: str,
+    *,
     records: Sequence[dispatch_worktree.DispatchWorktree],
     refs: frozenset[str],
 ) -> dict[str, str]:
@@ -99,12 +101,6 @@ def _ref_refusals(
         for ident, ref in own.items()
         if (found := frozenset(r for r in refs if r == ref or ident in r))
     }
-    if not named:
-        return {}
-    try:
-        base = dispatch_worktree.integration_branch(repo, git)
-    except (OSError, ValueError):
-        return dict.fromkeys(named, "integration branch unknown")
     merged = _refs(git, repo, f"--merged=refs/heads/{base}")
     if merged is None:
         return dict.fromkeys(own, "git failed")
@@ -129,11 +125,21 @@ def _repo_refusals(
     refs = _refs(git, repo)
     if bases is None or trees is None or refs is None:
         return dict.fromkeys(idents, "git failed")
-    refusals = _ref_refusals(git, repo, records, refs)
+    try:
+        base = dispatch_worktree.integration_branch(repo, git)
+    except (OSError, ValueError):
+        return dict.fromkeys(idents, "integration branch unknown")
+    tip = f"refs/heads/{base}"
+    outside = _lines(git, repo, "rev-list", *sorted(bases), "--not", tip, "--")
+    if outside is None:
+        return dict.fromkeys(idents, "git failed")
+    refusals = _ref_refusals(git, repo, base, records=records, refs=refs)
     for rec in records:
         if f"branch refs/heads/{rec.branch}" in trees:
             refusals[rec.dispatch_id] = "branch checked out elsewhere"
-        # Without the base, a missing branch says nothing about where work went.
+        # A missing branch proves nothing unless its base is in the integration branch.
+        if rec.base_commit in outside:
+            _ = refusals.setdefault(rec.dispatch_id, "base not in integration branch")
         if rec.base_commit not in bases:
             refusals[rec.dispatch_id] = "history replaced"
     return refusals
