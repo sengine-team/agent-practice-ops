@@ -71,7 +71,6 @@ from agent_ops.hosts import (
     write_paths,
 )
 from agent_ops.notify import Notice, notify, undeclared_report
-from agent_ops.prebrief_audit import HOOK_LIMIT_SECONDS, STOP_DEADLINE, stop_reason
 from agent_ops.progress import progress_stamp
 from agent_ops.runs import (
     KEEP_SECONDS,
@@ -771,17 +770,29 @@ def _inbox_reply(call: HookInput, now: float) -> str:
     return inbox_hooks.reply(call.session_id, call.name, now)
 
 
+def _prebrief_denial(call: HookInput, environ: Mapping[str, str], begun: float) -> str:
+    """The pre-brief audit's block text; the call began at monotonic ``begun``."""
+    from agent_ops import prebrief_audit as prebrief
+
+    token = prebrief.STOP_DEADLINE.set(begun + prebrief.HOOK_LIMIT_SECONDS)
+    try:
+        return prebrief.stop_reason(call.cwd, environ)
+    finally:
+        prebrief.STOP_DEADLINE.reset(token)
+
+
 def _finish_stop(
     call: HookInput,
     payload: Mapping[str, object],
     environ: Mapping[str, str],
     now: float,
+    begun: float,
 ) -> str:
     from agent_ops import preempt_hook
 
     if preempt_hook.is_dispatch_preempted(environ):
         return ""
-    if denial := stop_reason(call.cwd, environ):
+    if denial := _prebrief_denial(call, environ, begun):
         AFTER_LOCKS.clear()
         return render_block(call.host, denial)
     if offered := _inbox_reply(call, now):
@@ -840,17 +851,16 @@ def handle(
         return ""
     session_id = resolve_session(call.session_id)
     AFTER_LOCKS.clear()  # nothing carries over from an earlier call
-    token = STOP_DEADLINE.set(time.monotonic() + HOOK_LIMIT_SECONDS)
+    begun = time.monotonic()
     with gitrun.budget():
         try:
             reply = _locked_step(call, session_id, environ, now, runner)
             if call.name == "UserPromptSubmit" and not reply:
                 return _inbox_reply(call, now)
             if call.name == "Stop" and not reply:
-                return _finish_stop(call, payload, environ, now)
+                return _finish_stop(call, payload, environ, now, begun)
             return reply
         finally:
-            STOP_DEADLINE.reset(token)
             _after_locks()
 
 
@@ -1011,6 +1021,18 @@ def _payload(text: str) -> dict[str, object]:
     return {str(key): value for key, value in items.items()}
 
 
+def _while_loading(exc: Exception) -> bool:
+    """Whether a module loaded on first use raised this, not the call itself."""
+    if isinstance(exc, (ImportError, SyntaxError)):
+        return True
+    trace = exc.__traceback__
+    while trace is not None:
+        if trace.tb_frame.f_code.co_name == "<module>":
+            return True
+        trace = trace.tb_next
+    return False
+
+
 def _report_crash(exc: Exception) -> None:
     try:
         log_event("hook-error", type=type(exc).__name__, message=str(exc))
@@ -1051,5 +1073,7 @@ def _run_hook(args: list[str], sample: ops_telemetry.Result) -> int:
         )
         # A hook must never fail its host; the crash is logged as hook-error.
         sample.failed = True
+        what = "cannot load the hook" if _while_loading(exc) else "the hook failed"
+        _ = sys.stderr.write(f"agent-ops: {what}: {exc!r}\n")
         _report_crash(exc)
     return 0

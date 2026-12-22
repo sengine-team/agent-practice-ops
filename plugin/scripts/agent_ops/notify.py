@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import subprocess
 from typing import TYPE_CHECKING, Final, Literal, NamedTuple
 
 from agent_ops import paths
@@ -41,6 +40,8 @@ def undeclared_report(session_id: str) -> str:
 
 
 def _run_command(command: list[str]) -> None:
+    import subprocess
+
     _ = subprocess.run(
         command,
         stdin=subprocess.DEVNULL,
@@ -53,6 +54,8 @@ def _run_command(command: list[str]) -> None:
 
 def send_line(line: str, runner: Runner | None = None) -> bool:
     """Show one owner notice with the default command. False when the notice could not be sent."""
+    import subprocess
+
     try:
         (runner or _run_command)([*DEFAULT_NOTIFY, line])
     except (OSError, subprocess.SubprocessError) as exc:

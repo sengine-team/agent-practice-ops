@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 import shlex
-import shutil
-import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TypeGuard
+from typing import TYPE_CHECKING, TypeGuard
+
+if TYPE_CHECKING:
+    from subprocess import CompletedProcess
 
 SPRAWL_COMMAND = "agent-practice-sprawl"
 SPRAWL_TOML = "agent-practice-sprawl.toml"
@@ -66,6 +67,8 @@ print(
 
 def sprawl_command() -> str | None:
     """Return the installed Agent Practice Sprawl command, if it is on PATH."""
+    import shutil
+
     return shutil.which(SPRAWL_COMMAND)
 
 
@@ -147,7 +150,9 @@ def _modules(rows: list[object]) -> tuple[SprawlModule, ...] | None:
 
 def _run_parser(
     interpreter: Path, root: Path, config_path: Path
-) -> subprocess.CompletedProcess[str] | str:
+) -> CompletedProcess[str] | str:
+    import subprocess
+
     try:
         return subprocess.run(
             [str(interpreter), "-I", "-c", _LOAD_PROGRAM, str(root), str(config_path)],
@@ -183,6 +188,8 @@ def load_config(root: Path, config_path: Path) -> SprawlConfig | str:
 
 def run_strict_check(root: Path, env: dict[str, str]) -> int:
     """Run the installed check without updating the repository baseline."""
+    import subprocess
+
     return subprocess.run(
         [SPRAWL_COMMAND, "check", "--strict", "--no-update"],
         cwd=root,

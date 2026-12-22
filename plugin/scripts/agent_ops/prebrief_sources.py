@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -113,6 +112,8 @@ def run_sprawl(
         return "skipped", (), False
     if trust_receipt:
         return "pass", (), False
+    import shutil
+
     command = shutil.which(SPRAWL_COMMAND)
     if command is None:
         finding = fail_finding(

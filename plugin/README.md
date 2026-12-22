@@ -68,7 +68,7 @@ the `agent-ops` command and three skills. Every rule starts in observe mode.
 | `systemd/agent-garden.service`, `.timer` | Optional morning-prep `systemd --user` timer (`05:15` daily) that runs `agent-ops garden --since 24h --notify --wake`. |
 | `systemd/agent-ops-cleanup.service`, `.timer` | Optional cleanup-only `systemd --user` timer (`04:40` daily) that runs `agent-ops clean --apply --keep-done`. Separate from the tick timer. |
 | `systemd/agent-oversee-startup.service` | Optional login `systemd --user` service that waits for Herdr and starts `oversee` at position #1 after a reboot. |
-| `hooks/common/hook.py` | The thin entry file every host runs, with the event name as its argument. |
+| `hooks/common/hook.py` | The thin entry file every host runs, with the event name as its argument. On Python 3.15 and later it loads each module on first use. |
 | `hooks/hooks.json` | Claude hooks. |
 | `hooks/codex/hooks.json` | Codex plugin hooks. `managed_block.toml` is the same set for `~/.codex/config.toml`. Use one or the other, never both. |
 | `hooks/grok/agent-ops-gate.json` | Grok hooks, installed by `hooks/grok/install_grok_hooks.sh`. |

@@ -65,9 +65,8 @@ def measure(kind: str, op: str, source: str = "agent-ops") -> Generator[Result]:
         return
     try:
         import resource
-        import secrets
 
-        invocation = _PARENT.get() or secrets.token_hex(8)
+        invocation = _PARENT.get() or os.urandom(8).hex()
         start = time.time_ns()
         mono = time.monotonic_ns()
         before = resource.getrusage(resource.RUSAGE_SELF)

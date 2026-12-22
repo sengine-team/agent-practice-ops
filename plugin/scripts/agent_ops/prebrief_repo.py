@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -42,6 +41,8 @@ class CommandRunner(Protocol):
 
 def default_run(argv: Sequence[str], *, cwd: Path, timeout: float) -> CommandResult:
     """Run ``argv`` with the real process environment."""
+    import subprocess
+
     try:
         done = subprocess.run(
             list(argv),
