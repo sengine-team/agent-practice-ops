@@ -6,6 +6,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 from typing import cast
@@ -120,6 +121,7 @@ def test_entry_file_exists() -> None:
     assert re.search(r"agent_ops\.hook", (ROOT / ENTRY).read_text())
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the hook needs sh and fcntl")
 @pytest.mark.parametrize("mode", ["", "enforce"])
 def test_agy_package_guards_a_leader_question(tmp_path: Path, mode: str) -> None:
     """Run the shipped agy command on the payload agy 1.6.2 sent in a scratch home."""
