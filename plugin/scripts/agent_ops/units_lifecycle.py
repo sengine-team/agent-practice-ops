@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
-from agent_ops import ledger
 from agent_ops.runs import atomic_write, file_lock, log_event
 from agent_ops.tiers import is_read_only_mode
 from agent_ops.units_codec import Approval, Units, skeleton_merged, units_json
@@ -167,6 +166,8 @@ def block_unit(repo: Path, run_id: str, req: BlockRequest) -> UnitStatus | None:
     if done is None:
         return None
     before, folder = done
+    from agent_ops import ledger
+
     ledger.append(
         folder,
         "consult-block" if req.consult else "blocked",
@@ -189,6 +190,8 @@ def unblock(
         return None
     before, folder = done
     if before == "blocked":
+        from agent_ops import ledger
+
         ledger.append(folder, "unblock", now, unit=unit_id, by=by)
         log_event("unit-unblocked", run=run_id, unit=unit_id, by=by)
     return before

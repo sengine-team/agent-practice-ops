@@ -6,7 +6,6 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import claims, integration
 from agent_ops.gates import common_dir, git_root
 from agent_ops.gitrun import run_git
 from agent_ops.hosts import (
@@ -84,6 +83,8 @@ def _prefetch_config_changes(call: HookInput, repo: Path) -> list[str] | None:
     tree = git_root(call_cwd(call))
     if not tree or not same_repo(Path(tree), repo):
         return None
+    from agent_ops import claims
+
     return claims.scope_changes(repo, tree, "HEAD")
 
 
@@ -96,6 +97,8 @@ def prefetch_claim(
     if run is None or run.units_repo is None:
         return Fetched()
     repo = Path(run.units_repo)
+    from agent_ops import claims, integration
+
     mine = claims.held_by(repo, run.id, session_id)
     if mine is None:
         return _prefetch_unclaimed(call, saved, run, repo, environ)
@@ -114,6 +117,8 @@ def _prefetch_held(
     wanted = (call.name in POST_EVENTS and call.is_shell) or (
         call.name == "PreToolUse" and pending
     )
+    from agent_ops import claims
+
     return Fetched(
         wanted=wanted,
         snapshot=tuple(saved.out_of_scope) if wanted and saved is not None else (),
@@ -180,6 +185,8 @@ def _prefetch_unclaimed(
     tree = git_root(call.cwd)
     if not tree or not same_repo(Path(tree), repo):
         return Fetched(config_changed=changed)
+    from agent_ops import claims, integration
+
     return Fetched(
         tree=tree,
         branch=claims.current_branch(tree),

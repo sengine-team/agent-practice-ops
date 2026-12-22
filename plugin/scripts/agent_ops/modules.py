@@ -11,13 +11,6 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal
 
-from agent_ops import sprawl_api
-from agent_ops.landing_scope import (
-    CURRENT_TOML as CURRENT_TOML,
-)
-from agent_ops.landing_scope import (
-    FORMER_TOML as FORMER_TOML,
-)
 from agent_ops.landing_scope import (
     SPRAWL_TOML as SPRAWL_TOML,
 )
@@ -86,6 +79,9 @@ class ModuleMap:
 
 
 def _config_path(root: Path) -> Path | None:
+    from agent_ops.landing_scope import CURRENT_TOML as CURRENT_TOML
+    from agent_ops.landing_scope import FORMER_TOML as FORMER_TOML
+
     for name in (SPRAWL_TOML, CURRENT_TOML, FORMER_TOML):
         path = root / name
         if path.is_file():
@@ -114,6 +110,8 @@ def load_modules(root: Path) -> ModuleMap:
     key = _cache_key(root, config_path)
     if key is not None and (cached := _CACHE.get(key)) is not None:
         return cached
+    from agent_ops import sprawl_api
+
     loaded = sprawl_api.load_config(root, config_path)
     if isinstance(loaded, str):
         return ModuleMap("unavailable", reason=f"{config_path.name}: {loaded}")

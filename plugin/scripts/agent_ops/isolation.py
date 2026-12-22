@@ -8,8 +8,10 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from agent_ops import isolation_shell, isolation_sprawl, release_auth, release_mode
-from agent_ops.projects_root import projects_root
+from agent_ops import (
+    isolation_shell,
+    release_auth,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -95,6 +97,8 @@ def _check_dispatched(environ: Mapping[str, str], call: PreToolCall) -> str:
     repo_root = release_auth.resolve_repo_root(environ, call.cwd)
     sidecar = environ.get("AGENT_OPS_SIDECAR", "").strip()
     allowed = (repo_root, Path(sidecar).resolve()) if sidecar else (repo_root,)
+    from agent_ops.projects_root import projects_root
+
     for raw in call.writes:
         target = (Path(call.cwd) / raw).resolve()
         if target.is_relative_to(projects_root(environ)) and not any(
@@ -128,6 +132,8 @@ def _check_route(environ: Mapping[str, str], call: PreToolCall) -> str:
                 f"{_ROLE_LABELS[is_general]} may not write to `{target}`; "
                 "route or dispatch a worker."
             )
+    from agent_ops.projects_root import projects_root
+
     root = projects_root(environ)
     if call.is_shell:
         return _route_shell_reason(is_general, call.command, root)
@@ -149,6 +155,8 @@ def pre_tool_reason(environ: Mapping[str, str], call: PreToolCall) -> str:
     is_dispatched = bool(environ.get("AGENT_OPS_DISPATCH_ID"))
     if not (is_dispatched or is_leader(environ)):
         return ""
+    from agent_ops import isolation_sprawl, release_mode
+
     if call.is_shell:
         reason = release_mode.shell_reason(
             environ, call.command, call.cwd, dispatched=is_dispatched

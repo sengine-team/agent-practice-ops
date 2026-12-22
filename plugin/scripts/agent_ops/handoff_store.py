@@ -7,14 +7,15 @@ from collections import Counter
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions, handoff_rollout
-from agent_ops.handoff_journal import read_queue
-from agent_ops.handoff_migration import Migration
-from agent_ops.handoff_records import Handoff, decode_handoff, unique_entry
+from agent_ops import (
+    divisions,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
+
+    from agent_ops.handoff_records import Handoff
 
 
 from agent_ops.handoff_archive_receipt import archived_receipt as archived_receipt
@@ -45,7 +46,12 @@ def update_handoff(
 ) -> Handoff | None:
     """Apply a queue-local change under the shared queue lock."""
     root = handoffs_dir()
+    from agent_ops.handoff_migration import Migration
+
     migration = Migration(root)
+    from agent_ops.handoff_journal import read_queue
+    from agent_ops.handoff_records import decode_handoff, unique_entry
+
     with divisions.file_lock(root / "queues"):
         found = unique_entry(migration.entries(), handoff_id)
         if found is None or (queue is not None and found[0] != queue):
@@ -68,7 +74,11 @@ def update_handoff(
 
 def find_handoff(handoff_id: str) -> Handoff | None:
     """Return the unique handoff, including completed records."""
+    from agent_ops.handoff_migration import Migration
+
     migration = Migration(handoffs_dir())
+    from agent_ops.handoff_records import unique_entry
+
     with divisions.file_lock(migration.journal):
         found = unique_entry(migration.entries(), handoff_id)
     return found[1] if found is not None else None
@@ -88,6 +98,8 @@ def require_open_order(handoff_id: str) -> None:
 
 def duplicate_ids() -> set[str]:
     """Find IDs claimed by multiple historical queue records."""
+    from agent_ops.handoff_migration import Migration
+
     migration = Migration(handoffs_dir())
     with divisions.file_lock(migration.journal):
         counts = Counter(item.id for _, item in migration.entries())
@@ -108,6 +120,8 @@ def acknowledge(item: Handoff, *, now: float) -> Handoff | None:
 def mark_done(handoff_id: str, *, now: float | None = None) -> Handoff | None:
     """Mark a handoff complete, retaining its first receipt time."""
     moment = time.time() if now is None else now
+
+    from agent_ops import handoff_rollout
 
     def finish(item: Handoff) -> Handoff:
         if not handoff_rollout.complete(item):

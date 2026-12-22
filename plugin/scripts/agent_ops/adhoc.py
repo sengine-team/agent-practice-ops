@@ -15,7 +15,6 @@ from agent_ops.adhoc_classify import (
     classify,
     redact,
 )
-from agent_ops.jsontypes import loads_object
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -123,6 +122,8 @@ def _read_counts(
     files: Sequence[Path], cutoff: float
 ) -> dict[str, collections.Counter[tuple[str, str]]]:
     counts: dict[str, collections.Counter[tuple[str, str]]] = {}
+    from agent_ops.jsontypes import loads_object
+
     for file in files:
         for line in file.read_text(encoding="utf-8").splitlines():
             obj = loads_object(line)

@@ -11,9 +11,10 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs, divisions
+from agent_ops import (
+    divisions,
+)
 from agent_ops.stop_pane import GONE, pane_status
-from agent_ops.stop_transcript import text_field, transcript_reason
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -56,6 +57,8 @@ def hold_path() -> Path:
 
 def _from_row(row: JsonObject) -> HeldStop:
     since = row.get("since")
+    from agent_ops.stop_transcript import text_field
+
     return HeldStop(
         dispatch_id=text_field(row, "dispatch_id"),
         division=text_field(row, "division"),
@@ -84,6 +87,8 @@ def swap(item: HeldStop, keep: HeldStop | None) -> None:
 
 def has_brief(item: HeldStop) -> bool:
     """True when the worker's division already has any brief for its dispatch."""
+    from agent_ops import briefs
+
     found = briefs.list_briefs(item.division, include_resolved=True)
     return any(b.run_id == item.dispatch_id for b in found)
 
@@ -104,6 +109,8 @@ def _still_held(
         return False
     if item.pane_id and live_work(item.pane_id):
         return True
+    from agent_ops.stop_transcript import transcript_reason
+
     return bool(transcript_reason(item.transcript, now))
 
 
@@ -120,6 +127,8 @@ def recheck(
         held = load(path)
     done: list[HeldStop] = []
     lines: list[str] = []
+    from agent_ops import briefs
+
     for item in held:
         if has_brief(item):
             done.append(item)
