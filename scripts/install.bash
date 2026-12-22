@@ -1152,6 +1152,8 @@ roll_back() {
 		outcome='could not roll back; the refused build is still installed'
 		return 0
 	fi
+	# The install history can name this run's own build as the one to keep.
+	if [[ $earlier == "$target" ]]; then outcome='the command is still on this build'; fi
 	link_pending=0
 	if ((${#moved[@]} == 0)); then restore_marker; fi
 	if [[ $previous == "$target" ]]; then outcome+='; agent hosts and services may still use it'; fi
