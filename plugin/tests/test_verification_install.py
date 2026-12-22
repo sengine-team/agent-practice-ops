@@ -47,6 +47,12 @@ check = [
 """
 
 
+@pytest.fixture(autouse=True)
+def _scratch_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The installed command is the one a test links, never this machine's."""
+    monkeypatch.setenv("AGENT_RUNS_BIN_DIR", str(tmp_path / "bin"))
+
+
 def _git(repo: Path, *args: str) -> str:
     res = subprocess.run(
         ["git", "-C", str(repo), *args],
@@ -711,20 +717,142 @@ def test_a_regression_is_still_reported_on_a_retry_with_a_timeout(
         assert any("regressed unit" in r for r in reasons), (slow_pre, reasons)
 
 
-def test_an_install_that_could_not_be_checked_keeps_the_earlier_baseline(
+_TWO_UNITS = """\
+# Sample plan
+
+## Units
+
+| id | title |
+| --- | --- |
+| 1 | Hello |
+| 2 | Feature |
+
+## Acceptance contract
+
+```toml
+[[unit]]
+id = "1"
+check = [{ kind = "path", path = "hello.txt" }]
+
+[[unit]]
+id = "2"
+check = [{ kind = "path", path = "feature.txt" }]
+```
+"""
+
+
+def _commit(repo: Path, files: dict[str, str | None], *, push: bool = True) -> str:
+    for name, text in files.items():
+        if text is None:
+            (repo / name).unlink()
+        else:
+            _ = (repo / name).write_text(text, encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "--allow-empty", "-m", "change")
+    if push:
+        _git(repo, "push", "origin", "master")
+    return _git(repo, "rev-parse", "HEAD")
+
+
+def _install(tmp_path: Path, repo: Path, sha: str, *, slow: Path | None = None) -> str:
+    """A good install delivering nothing: both gates pass and ``sha`` stays."""
+    limits = Limits(0.5, 30)
+    pre = pre_install_gate(repo, sha, (), mode="enforce", limits=limits)
+    assert pre.verdict == "pass", pre.reasons
+    if slow is not None:
+        slow.touch()
+    post = post_install_gate(
+        repo,
+        sha,
+        pre.receipts,
+        mode="enforce",
+        live_binary=_make_live_binary(tmp_path, sha),
+    )
+    if slow is not None:
+        slow.unlink()
+    assert post.verdict == "pass", post.reasons
+    return post.verdict
+
+
+def test_a_sha_run_on_an_uninstalled_branch_never_blocks_an_install(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, _, _ = _init_repo_with_origin(tmp_path)
+    base = _commit(repo, {PLAN_PATH: _TWO_UNITS})
+    _link_unit(repo, base)
+    _install(tmp_path, repo, base)
+    _git(repo, "checkout", "-q", "-b", "side")
+    side = _commit(repo, {"feature.txt": "x\n"}, push=False)
+    _link_unit(repo, side, "2")
+    receipt = verify_sha(VerifyRequest(repo, repo / PLAN_PATH, side))
+    assert [u["verdict"] for u in rows_of(receipt["units"])][1] == "shipped"
+    _git(repo, "checkout", "-q", "master")
+
+    for _attempt in range(3):
+        assert _install(tmp_path, repo, _commit(repo, {})) == "pass"
+
+
+def test_a_reinstalled_older_build_owes_only_what_it_shipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, _, sha = _init_repo_with_origin(tmp_path)
+    _link_unit(repo, sha)
+    _install(tmp_path, repo, sha)
+    newer = _commit(repo, {PLAN_PATH: _TWO_UNITS, "feature.txt": "x\n"})
+    _link_unit(repo, newer, "2")
+    _install(tmp_path, repo, newer)
+
+    _install(tmp_path, repo, sha)
+
+    assert _install(tmp_path, repo, _commit(repo, {"feature.txt": None})) == "pass"
+
+
+def test_an_installed_build_that_could_not_be_checked_still_owes_its_units(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     case = _regression_setup(tmp_path, monkeypatch)
-    _git(case.repo, "commit", "--allow-empty", "-m", "untimed")
-    _git(case.repo, "push", "origin", "master")
-    unchecked = _git(case.repo, "rev-parse", "HEAD")
-    case.flag.touch()
-    _ = verify_live(
-        VerifyRequest(case.repo, case.repo / PLAN_PATH, "", limits=Limits(0.5, 30)),
-        live_binary=_make_live_binary(tmp_path, unchecked),
+    monkeypatch.setattr(
+        verification_post_gate,
+        "VerifyRequest",
+        partial(VerifyRequest, limits=Limits(0.5, 30)),
     )
-    case.flag.unlink()
+    _git(case.repo, "revert", "--no-edit", case.bad)
+    _git(case.repo, "push", "origin", "master")
+    untimed = _git(case.repo, "rev-parse", "HEAD")
+    _install(tmp_path, case.repo, untimed, slow=case.flag)
+    _git(case.repo, "revert", "--no-edit", untimed)
+    _git(case.repo, "push", "origin", "master")
 
-    decision = pre_install_gate(case.repo, unchecked, (), mode="enforce")
+    decision = pre_install_gate(case.repo, "HEAD", (), mode="enforce")
 
     assert any("regressed unit" in r for r in decision.reasons), decision.reasons
+
+
+def test_a_post_install_mismatch_on_a_plan_not_delivered_only_warns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, _, _ = _init_repo_with_origin(tmp_path)
+    flag = tmp_path / "broken"
+    script = repo / "plugin" / "scripts" / "agent-ops"
+    script.parent.mkdir(parents=True)
+    _ = script.write_text(
+        f"#!/bin/sh\n[ -f '{flag}' ] && exit 1\necho usage\n", encoding="utf-8"
+    )
+    script.chmod(0o755)
+    sha = _with_contract(repo, _SLOW_CLI)
+    pre = pre_install_gate(repo, sha, (), mode="enforce")
+    flag.touch()
+
+    decision = post_install_gate(
+        repo,
+        sha,
+        pre.receipts,
+        mode="enforce",
+        live_binary=_make_live_binary(tmp_path, sha),
+    )
+
+    assert decision.verdict == "pass", decision.reasons
+    assert any("shared checks differed" in w for w in decision.warnings)

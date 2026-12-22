@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops.verification_contract import parse_contract
 from agent_ops.verification_link_git import resolve_commit
-from agent_ops.verification_live import latest_live_verdicts
+from agent_ops.verification_live import installed_verdicts
 from agent_ops.verification_markdown import contract_section
 from agent_ops.verification_merge_gate import (
     MergeGateDecision,
@@ -161,7 +161,7 @@ def _check_plan_pre(
     request: VerifyRequest, plan: str, text: str, delivered: bool
 ) -> _PlanCheck:
     try:
-        live_prev = latest_live_verdicts(request.repo, plan)
+        live_prev = installed_verdicts(request.repo, plan)
     except (OSError, ValueError) as exc:
         return _PlanCheck(reasons=(f"could not check {plan}: {exc}",))
     try:

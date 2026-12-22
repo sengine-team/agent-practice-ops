@@ -718,3 +718,29 @@ def test_command_only_install_keeps_the_killed_host_unproven(host: Host) -> None
     assert f"install of {killed} did not finish" in again.stderr
     assert host.install("--host", "agy", "--delivers", _PLAN).returncode == 0
     assert "did not finish" not in host.install("--delivers", _PLAN).stderr
+
+
+def test_marker_entry_for_a_missing_host_is_dropped_once(host: Host) -> None:
+    _ = host.publish({_PLAN: _contract(_LIVE)})
+    assert host.install("--delivers", _PLAN).returncode == 0
+    _ = _unfinished(host).write_text(f"{'0' * 40} nosuchhost\n", encoding="utf-8")
+    # A refused install restores the marker, so only the drop can remove the entry.
+    _ = host.publish({_PLAN: _contract(_BAD_LIVE)})
+
+    first = host.install("--delivers", "none")
+
+    assert "nosuchhost is not installed, so its entry is dropped" in first.stderr
+    assert "nosuchhost" not in host.install("--delivers", "none").stderr
+
+
+def test_marker_line_without_an_item_means_the_command(host: Host) -> None:
+    _ = host.publish({_PLAN: _contract(_LIVE)})
+    assert host.install("--delivers", _PLAN).returncode == 0
+    _ = _unfinished(host).write_text("0" * 40 + "\n", encoding="utf-8")
+
+    hosts_only = host.install("--host", "agy", "--skip-cli", "--delivers", _PLAN)
+
+    assert "command may be unproven" in hosts_only.stderr
+    assert _unfinished(host).exists()
+    assert host.install("--delivers", _PLAN).returncode == 0
+    assert not _unfinished(host).exists()

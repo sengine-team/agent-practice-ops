@@ -1228,11 +1228,18 @@ exec {install_lock}<"$providers"
 flock "$install_lock"
 if [[ -L $command_link ]]; then previous=$(readlink -- "$command_link"); fi
 if [[ -f $marker ]]; then
-	unfinished=$(<"$marker")
-	while read -r id item; do
+	while read -r id item || [[ -n $id ]]; do
+		item=${item:-command} # An older marker named only the revision.
+		if [[ $item != command ]] && ! command -v "$item" >/dev/null; then
+			printf 'agent-practice-ops: %s is not installed, so its entry is dropped from the unfinished install of %s.\n' "$item" "$id" >&2
+			continue
+		fi
 		if [[ $item == command ]]; then unfinished_command=$id; fi
 		printf 'agent-practice-ops: the install of %s did not finish; %s may be unproven.\n' "$id" "$item" >&2
-	done <<<"$unfinished"
+		unfinished+="$id $item"$'\n'
+	done <"$marker"
+	unfinished=${unfinished%$'\n'}
+	save_marker "$unfinished"
 fi
 if ((cli && ! remove)) && [[ -e $command_link || -L $command_link ]]; then
 	if [[ $previous != */plugin/scripts/agent-ops ]] || ! managed_snapshot "${previous%/plugin/scripts/agent-ops}"; then

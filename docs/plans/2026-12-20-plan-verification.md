@@ -331,8 +331,11 @@ Before an install writes anything, the install path runs `plan verify --sha
 <candidate>` for every plan in the repo that has a contract. It refuses when:
 
 - the candidate is not reachable from `origin`'s default branch after a fetch;
-- any unit that was `shipped` on the installed commit now fails. The unit stays
-  `regressed`, and is refused on every try, until it ships again;
+- a unit regressed. That means the build installed right now shipped it, by that
+  commit's own `--live` receipts, and the candidate does not. `--sha` runs,
+  merge-gate runs and refused tries never count. If the installed build's own
+  live check could not be completed, its receipt keeps what the build before it
+  had shipped. A regressed unit is refused on every try until it ships again;
 - the receipts file is damaged, or a time limit stopped a check of a plan the
   install is meant to deliver. The reason says it could not check. A time limit
   on any other plan prints a warning and does not refuse;
@@ -353,15 +356,18 @@ output.
 
 After install, the install path runs `plan verify --live` for the same plans. It
 compares each unit's verdict over the checks both modes ran with the pre-install
-receipt, and requires every `live` check to pass. A mismatch, a failed `live`
-check, or a live commit that differs from the candidate returns `refuse`. So
-does a gate that gives no result while the rule is set to enforce. A `live`
-check that times out after install always refuses: a hanging installed command
-is a broken install. Any other check that a time limit stopped refuses only for
-a delivered plan. For other plans it prints a warning, unless the live receipt
-shows the unit regressed. The pre-install result carries the installed commit's
-live verdicts, and the post-install run compares with those. A refused try's
-receipt never becomes that baseline.
+receipt, and requires every `live` check to pass. A failed `live` check, a
+mismatch on a delivered plan, or a live commit that differs from the candidate
+returns `refuse`. So does a gate that gives no result while the rule is set to
+enforce. A `live` check that times out after install always refuses: a hanging
+installed command is a broken install. Any other check that a time limit stopped
+refuses only for a delivered plan. For other plans it prints a warning, unless
+the live receipt shows the unit regressed. A mismatch on a plan that is not
+delivered is also only a warning. The pre-install result carries the installed
+commit's live verdicts, and the post-install run compares with those and nothing
+older. Reinstalling an older build that lacks a unit the installed one shipped
+is a regression too. Set the `pre-install` and `post-install` rules to `observe`
+for that install.
 
 `scripts/install.bash` runs this gate right after it links the command, before
 it touches any agent host, timer or service. A refusal therefore only has to put
@@ -376,8 +382,8 @@ command back, unless that is the build of an unfinished install, and files a
 blocker that names the hosts that may have moved. A marker file covers an
 install that is killed, and records whether it may have changed the command and
 which agent hosts. An item stays unproven until a later install or uninstall
-covers it: each later install reports it and never rolls back to the unproven
-build, until then.
+covers it, or its host's program is no longer on the machine: each later install
+reports it and never rolls back to the unproven build, until then.
 
 ## The tool sets `implemented`; people do not
 

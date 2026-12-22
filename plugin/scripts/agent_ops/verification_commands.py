@@ -10,19 +10,34 @@ from typing import TYPE_CHECKING
 from agent_ops.verification_link_git import repository_ids
 from agent_ops.verification_live import verify_live
 from agent_ops.verification_mark import mark_plan
-from agent_ops.verification_receipt import receipts_for, rows_of
+from agent_ops.verification_receipt import FAILING, receipts_for, rows_of
 from agent_ops.verification_scratch import Limits
 from agent_ops.verification_status import refusals
 from agent_ops.verification_verify import (
     NoContractError,
     VerifyRequest,
-    exit_code,
-    render,
     verify_sha,
 )
 
 if TYPE_CHECKING:
     import argparse
+
+
+def exit_code(receipt: dict[str, object]) -> int:
+    rows = rows_of(receipt.get("units"))
+    return int(any(row.get("verdict") in FAILING for row in rows))
+
+
+def render(receipt: dict[str, object]) -> str:
+    lines = [f"receipt {receipt.get('id')}  commit {receipt.get('commit')}"]
+    for row in rows_of(receipt.get("units")):
+        said = str(row.get("verdict"))
+        skipped = any(c.get("outcome") == "not-run" for c in rows_of(row.get("checks")))
+        shown = "shipped (sha)" if said == "shipped" and skipped else said
+        lines.append(
+            f"{row.get('id')!s:<8} {shown:<14} {row.get('note') or ''}".rstrip()
+        )
+    return "\n".join(lines) + "\n"
 
 
 def resolve_path(raw: object, cwd: Path) -> Path:

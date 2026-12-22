@@ -8,7 +8,8 @@ import shutil
 from pathlib import Path
 
 from agent_ops.verification_link_git import repository_ids
-from agent_ops.verification_receipt import last_verdicts, receipts_for
+from agent_ops.verification_receipt import receipts_for
+from agent_ops.verification_run import owed_before
 from agent_ops.verification_verify import VerifyRequest, verify_commit
 
 _HEX_SHA = re.compile(r"^[0-9a-f]{40}$")
@@ -54,18 +55,11 @@ def verify_live(
     return verify_commit(request, sha, "live", live_binary=binary, now=now)
 
 
-def latest_live_verdicts(root: Path, plan: str) -> dict[str, str]:
-    """Verdicts on the installed commit; a rolled-back install left later ones."""
+def installed_verdicts(root: Path, plan: str) -> dict[str, str]:
+    """What the build installed right now showed live; nothing else is owed."""
     try:
         installed = resolve_live_binary()[1]
     except ValueError:
-        installed = ""  # Nothing is installed yet.
-    live = [
-        row
-        for row in receipts_for(str(root), plan, repository_ids)
-        if row.get("mode") == "live"
-    ]
-    # Stop at the installed commit's last receipt: later ones are refused tries.
-    # Earlier ones still answer for a unit the installed commit could not check.
-    ran = [i for i, row in enumerate(live) if row.get("commit") == installed]
-    return last_verdicts(live[: ran[-1] + 1] if ran else live)
+        return {}  # Nothing is installed yet.
+    history = receipts_for(str(root), plan, repository_ids)
+    return owed_before(history, "live", installed)

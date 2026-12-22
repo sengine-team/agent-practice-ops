@@ -973,3 +973,35 @@ def test_each_recipient_is_told_of_an_unpushed_repo_once(
         [*git, "update-ref", "refs/remotes/origin/master", "HEAD^"], check=True
     )
     assert run() == {"oversee": ["alpha-repo"], "alpha": ["alpha-repo"]}
+
+
+@pytest.mark.parametrize("pushed", ["x", "y"])
+def test_clones_with_the_same_row_are_all_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pushed: str
+) -> None:
+    for name in ("STATE", "CONFIG", "DATA"):
+        monkeypatch.setenv(f"XDG_{name}_HOME", str(tmp_path / name))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    repos = tuple(tmp_path / side / "clone" for side in ("x", "y"))
+    for repo in repos:
+        repo.parent.mkdir()
+        _old_unpushed_repo(repo)
+    told: list[str] = []
+
+    def notify_oversee(summary: str, *_args: object, **_kwargs: object) -> bool:
+        told.append(summary)
+        return True
+
+    monkeypatch.setattr(garden_host, "notify_oversee", notify_oversee)
+    opts = garden.GardenOptions(repos=repos, archive_scan=True, notify=True)
+    _ = garden.run_garden(opts, exec_fn=lambda *_a: CommandResult(0))
+    assert "unpushed (clone)" in told[-1]
+    git = ["git", "-C", str(tmp_path / pushed / "clone")]
+    _ = subprocess.run(
+        [*git, "update-ref", "refs/remotes/origin/master", "HEAD"], check=True
+    )
+    told.clear()
+
+    _ = garden.run_garden(opts, exec_fn=lambda *_a: CommandResult(0))
+
+    assert not any("unpushed (clone)" in summary for summary in told)

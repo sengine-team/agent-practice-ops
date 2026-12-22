@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 from typing import TYPE_CHECKING
 
 from agent_ops import divisions, divisions_match, garden_loop_health, paths, runs, wake
@@ -25,26 +26,29 @@ class Notices:
 
     def __init__(self, unpushed: Mapping[str, str | None]) -> None:
         self._path: Path = paths.state_dir() / "garden" / "unpushed-told"
-        # A clean repository has no row; its None key matches no line.
-        self._keys: dict[str | None, str] = {row: key for key, row in unpushed.items()}
-        text = self._path.read_text(encoding="utf-8") if self._path.exists() else ""
-        clean = {key for key, row in unpushed.items() if row is None}
-        # One "recipient<tab>repository" per line; a clean repository starts over.
+        # Clones may share a row. A clean repository has none and starts over.
+        self._rows: set[tuple[str | None, str]] = {
+            (row, key) for key, row in unpushed.items()
+        }
+        clean = {key for row, key in self._rows if row is None}
+        text = ""
+        with suppress(FileNotFoundError):
+            text = self._path.read_text(encoding="utf-8")
+        # One "recipient<tab>repository" per line.
         self._told: set[str] = {
             line for line in text.splitlines() if line.partition("\t")[2] not in clean
         }
-        self._save()
+        self.record("", [])
 
     def untold(self, who: str, lines: Sequence[str]) -> list[str]:
         """The lines, without the unpushed rows ``who`` has already had."""
-        return [x for x in lines if f"{who}\t{self._keys.get(x)}" not in self._told]
+        new = {row for row, key in self._rows if f"{who}\t{key}" not in self._told}
+        had = dict(self._rows).keys() - new
+        return [x for x in lines if x not in had]
 
     def record(self, who: str, lines: Sequence[str]) -> None:
         """Remember that ``who`` has had these lines."""
-        self._told |= {f"{who}\t{self._keys[x]}" for x in lines if x in self._keys}
-        self._save()
-
-    def _save(self) -> None:
+        self._told |= {f"{who}\t{key}" for row, key in self._rows if row in lines}
         text = "".join(f"{line}\n" for line in sorted(self._told))
         divisions.atomic_write(self._path, text)
 

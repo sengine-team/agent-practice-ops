@@ -29,14 +29,6 @@ _UNDECIDED = frozenset({"not-run", "unchecked"})
 SHIPPED_BEFORE = frozenset({"shipped", "regressed"})
 
 
-def shipped_units(verdicts: object) -> set[str]:
-    """The unit ids that a stored ``{unit: verdict}`` object shows as shipped."""
-    rows = rows_of([verdicts])
-    return (
-        {u for u, said in rows[0].items() if said in SHIPPED_BEFORE} if rows else set()
-    )
-
-
 def verdict(
     results: tuple[CheckResult, ...], *, linked: bool, previously_shipped: bool
 ) -> Verdict:
@@ -146,6 +138,8 @@ def last_verdicts(receipts: list[dict[str, object]]) -> dict[str, str]:
     for receipt in receipts:
         for row in rows_of(receipt.get("units")):
             ident, said = row.get("id"), row.get("verdict")
+            if said == "unchecked":
+                said = row.get("owed")  # What the build before it had shipped.
             if (
                 isinstance(ident, str)
                 and isinstance(said, str)

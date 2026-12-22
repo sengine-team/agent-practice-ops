@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Literal
 
 from agent_ops.verification_link_git import resolve_commit
 from agent_ops.verification_live import resolve_live_binary, verify_live
-from agent_ops.verification_receipt import rows_of, shipped_units
+from agent_ops.verification_receipt import SHIPPED_BEFORE, rows_of
 from agent_ops.verification_verify import VerifyRequest
 
 if TYPE_CHECKING:
@@ -73,24 +73,17 @@ def _live_targets(unit: dict[str, object]) -> list[str]:
     ]
 
 
+def verdicts_of(value: object) -> dict[str, str]:
+    """A stored ``{unit: verdict}`` object."""
+    return {u: str(said) for row in rows_of([value]) for u, said in row.items()}
+
+
 def _stopped_checks(unit: dict[str, object]) -> dict[tuple[str, str], str]:
     return {
         (str(c.get("kind", "")), str(c.get("target", ""))): str(c.get("output"))
         for c in rows_of(unit.get("checks"))
         if c.get("incomplete") and c.get("kind") != "live"
     }
-
-
-def _set_aside(
-    name: str, pre: dict[str, object], post: dict[str, object]
-) -> tuple[list[str], set[tuple[str, str]]]:
-    """Warn about the checks a time limit stopped, and say which they were."""
-    stopped = _stopped_checks(pre) | _stopped_checks(post)
-    warnings = [
-        f"could not check {name}: {output} ({target})"
-        for (_, target), output in stopped.items()
-    ]
-    return warnings, set(stopped)
 
 
 def _regressed(name: str, post: dict[str, object], shipped: bool) -> list[str]:
@@ -106,29 +99,31 @@ def _compare_unit(
     post_u: dict[str, object],
     delivered: bool,
 ) -> tuple[list[str], list[str]]:
-    reasons: list[str] = []
-    warnings: list[str] = []
-    aside: set[tuple[str, str]] = set()
-    if not delivered:
-        warnings, aside = _set_aside(name, pre_u or {}, post_u)
-    reasons.extend(
+    reasons = [
         f"could not check {name}: {check.get('output')} ({check.get('target')})"
         if check.get("incomplete")
         else f"live check failed for {name}: {check.get('target')}"
         for check in rows_of(post_u.get("checks"))
-        if check.get("kind") == "live"
-        and check.get("outcome") != "pass"
-        and ("live", str(check.get("target", ""))) not in aside
-    )
+        if check.get("kind") == "live" and check.get("outcome") != "pass"
+    ]
     if pre_u is None:
         reasons.append(f"unit {name} missing from pre-install receipt")
-        return reasons, warnings
+        return reasons, []
     if _live_targets(pre_u) != _live_targets(post_u):
         reasons.append(f"live check targets differ for {name}")
-    pre_shared = [o for o in _shared_outcomes(pre_u) if o[:2] not in aside]
+    # Outside the delivered plans only a regression or a live check refuses.
+    warnings = [
+        f"could not check {name}: {output} ({target})"
+        for (_, target), output in (
+            _stopped_checks(pre_u) | _stopped_checks(post_u)
+        ).items()
+        if not delivered
+    ]
+    pre_shared = _shared_outcomes(pre_u)
     shared_keys = {(k, t) for k, t, _ in pre_shared}
     if pre_shared != _shared_outcomes(post_u, shared_keys):
-        reasons.append(f"post-install mismatch for {name}: shared checks differed")
+        mismatch = f"post-install mismatch for {name}: shared checks differed"
+        (reasons if delivered else warnings).append(mismatch)
     return reasons, warnings
 
 
@@ -145,9 +140,11 @@ def _compare_plan(
         if uid not in post_units
     ]
     warnings: list[str] = []
-    shipped = shipped_units(pre.get("live_verdicts"))
+    before = verdicts_of(pre.get("live_verdicts"))
     for uid, post_u in post_units.items():
-        reasons.extend(_regressed(f"{plan}#{uid}", post_u, uid in shipped))
+        reasons.extend(
+            _regressed(f"{plan}#{uid}", post_u, before.get(uid) in SHIPPED_BEFORE)
+        )
         found, said = _compare_unit(
             f"{plan}#{uid}", pre_units.get(uid), post_u, delivered
         )
@@ -185,7 +182,9 @@ def post_install_gate(
     for pre in pre_receipts:
         plan = str(pre.get("plan", ""))
         try:
-            post = verify_live(VerifyRequest(root, root / plan, ""), live_binary=binary)
+            shipped_before = verdicts_of(pre.get("live_verdicts"))
+            request = VerifyRequest(root, root / plan, "", carried=shipped_before)
+            post = verify_live(request, live_binary=binary)
         except (OSError, ValueError) as exc:
             reasons.append(f"cannot verify live {plan}: {exc}")
             continue

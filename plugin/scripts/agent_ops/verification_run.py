@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from agent_ops.verification_pytest import run_pytest
+from agent_ops.verification_receipt import last_verdicts
 from agent_ops.verification_scratch import (
     CheckResult,
     Clock,
@@ -65,6 +66,17 @@ def _single(
         return _live(check, live_binary, scratch, clock)
     target = " ".join(check.argv) if check.kind == "live" else check.reviewer
     return CheckResult(check.kind, target, "not-run")
+
+
+def owed_before(
+    history: list[dict[str, object]], mode: str, commit: str
+) -> dict[str, str]:
+    """A live run answers to its own commit's live receipts, a sha run to all."""
+    if mode == "live":
+        history = [
+            r for r in history if r.get("mode") == mode and r.get("commit") == commit
+        ]
+    return last_verdicts(history)
 
 
 def run_checks(
