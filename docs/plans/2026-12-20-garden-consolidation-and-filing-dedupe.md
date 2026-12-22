@@ -82,10 +82,10 @@ Before any text enters a key it is normalized the way the thrash breaker normali
 
 Two kinds of record get no key:
 
-- **Sprawl intake.** Intake itself files one handoff per debt rule and division, with one line per repository, so there is nothing left to group. Older per-repository records truncate their module lists. Intake folds an older record with no linked run into the new ones.
+- **Sprawl intake.** Intake itself files one handoff per debt rule and division, with one line per repository, so there is nothing left to group. Older per-repository records truncate their module lists. Intake folds an older record with no linked run into the new ones. Once a record is delivered or has a run, new repositories go into the next record.
 - **Gate briefs.** The merge reads the newest gate brief and needs the full commit hash it names. Keys drop hashes, so folding two gate briefs could close the one that names the tip.
 
-The rules are an ordered table in `consolidate_keys.py`; the first match wins. A test asserts every rule on fixtures of real titles from the counts above.
+The rules are an ordered table in `consolidate_keys.py`; the first match wins. A test asserts each rule on invented records that keep the producers' title shapes.
 
 ## What is never merged or closed automatically
 
