@@ -48,7 +48,7 @@ def test_saved_typing_survives_a_round_trip_and_counts_sends(tmp_path: Path) -> 
     again = message_screen.typing_before(
         ("h-1",), TEXT, pane, prior=_typing(), now=99.0
     )
-    assert again == replace(_typing(), sends=2)
+    assert again == replace(_typing(), sends=2, total=2)
     message_screen.save_typing(path, None)
     assert message_screen.load_typing(path) is None
 

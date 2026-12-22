@@ -704,6 +704,29 @@ def test_hosts_only_install_keeps_the_killed_command_unproven(host: Host) -> Non
     assert host.installed() != second
 
 
+def test_failed_host_after_a_hosts_only_install_does_not_claim_a_rollback(
+    host: Host,
+) -> None:
+    _ = _good_then_bad(host)
+    host.shim(
+        "python3",
+        'if [[ $* == *post-gate.json* ]]; then kill -KILL $PPID; exit 0; fi\nexec "$real" "$@"',
+    )
+    assert host.install("--delivers", "none").returncode == -9
+    (host.root / "b/python3").unlink()
+    third = host.publish({_PLAN: _contract(_LIVE)})
+    hosts_only = host.install("--host", "agy", "--skip-cli", "--delivers", _PLAN)
+    assert hosts_only.returncode == 0, hosts_only.stderr
+    host.shim("agy", 'if [[ $* == "plugin install"* ]]; then exit 3; fi')
+
+    done = host.install("--host", "agy", "--delivers", _PLAN)
+
+    assert done.returncode != 0
+    assert host.installed() == third
+    assert "rolled back" not in done.stderr
+    assert "the command is still on this build" in done.stderr
+
+
 def test_command_only_install_keeps_the_killed_host_unproven(host: Host) -> None:
     _ = host.publish({_PLAN: _contract(_LIVE)})
     assert host.install("--delivers", _PLAN).returncode == 0

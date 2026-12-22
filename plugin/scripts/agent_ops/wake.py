@@ -29,6 +29,7 @@ stuck_handoff_findings = _ws.stuck_handoff_findings
 is_garden_escalation = _ws.is_garden_escalation
 arm_pointer, notice_label = _wi.arm_pointer, _wi.notice_label
 unread_batch, queue_pointer_hooks = _wi.unread_batch, _wi.queue_pointer_hooks
+queue_priority = _wi.queue_priority
 filter_new_notices = _wi.filter_new_notices
 notified_batches, record_notified = _wn.notified_batches, _wn.record_notified
 receipt_id, keyed_receipt_id = _wp.receipt_id, _wp.keyed_receipt_id
@@ -186,17 +187,12 @@ def unread_notices(recipient: str) -> int:
     return sum(1 for item in items if item.delivered is None)
 
 
-def queue_priority(recipient: str) -> int:
-    """Return the highest unread inbox priority rank for ``recipient``."""
-    items = handoffs.list_handoffs(recipient, inbox=True)
-    return priority_rank(items[0].priority if items else None)
-
-
-def pass_order(recipient: str) -> tuple[float, int]:
-    """Untried desks first, then the longest since tried, so none starves."""
+def pass_order(recipient: str) -> tuple[bool, float, int]:
+    """Urgent desks first; then untried, then longest since tried, so none starves."""
     state = pointer_mark(recipient).with_suffix(".typing")
     tried = state.stat().st_mtime if state.exists() else 0.0
-    return tried, queue_priority(recipient)
+    rank = queue_priority(recipient)
+    return rank != priority_rank("urgent"), tried, rank
 
 
 def _queue_message(

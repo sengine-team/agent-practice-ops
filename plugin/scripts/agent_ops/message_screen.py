@@ -23,6 +23,8 @@ if TYPE_CHECKING:
 WAIT_SECONDS = 5.0
 POLL_SECONDS = 0.25
 SEND_LIMIT = 3
+# Never reset while some of the same mail waits, unlike SEND_LIMIT's count.
+SEND_CEILING = 10
 
 _AGY_AUTO_MODE_PLACEHOLDER = "auto mode: edits & safe commands auto-approved"
 _AGY_SHIFT_TAB_PLACEHOLDER = "(shift+tab to cycle)"
@@ -109,6 +111,7 @@ class Typing:
     completion_seq: str
     history: int
     who: str
+    total: int
 
 
 def _history_count(screen: str, text: str) -> int:
@@ -138,17 +141,23 @@ def typing_before(
 ) -> Typing:
     """Record ``pane`` (its agent and recent output) before one more send."""
     agent, recent = pane
+    # The alert clock and the ceiling run on only while some of the same mail waits.
+    if prior and not set(ids) & set(prior.ids.split()):
+        prior = None
+    sends, first, total = (
+        (prior.sends, prior.first, prior.total) if prior else (0, now, 0)
+    )
     return Typing(
         " ".join(ids),
         text,
-        prior.sends + 1 if prior else 1,
-        # The alert clock runs on only while some of the same mail waits.
-        prior.first if prior and set(ids) & set(prior.ids.split()) else now,
+        sends + 1,
+        first,
         _field(agent, "agent_status"),
         _field(agent, "state_change_seq"),
         _field(agent, "completion_seq"),
         _history_count(recent, text),
         _who(agent),
+        total + 1,
     )
 
 
@@ -211,6 +220,7 @@ def load_typing(path: Path) -> Typing | None:
             str(row.get("completion_seq", "")),
             int(str(row.get("history", 0))),
             str(row.get("who", "")),
+            int(str(row.get("total", row.get("sends", 0)))),
         )
     except (OSError, ValueError):
         return None
