@@ -1,0 +1,10 @@
+[Unit]
+Description=Check whether the selected Agent Ops build needs a sample
+
+[Timer]
+OnCalendar=*-*-* *:*:00,30
+AccuracySec=1s
+Persistent=no
+
+[Install]
+WantedBy=timers.target

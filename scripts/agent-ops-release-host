@@ -1,0 +1,9 @@
+#!/usr/bin/python3 -I
+"""Use only the separately installed, trusted receiver runtime."""
+
+import sys
+
+sys.path.insert(0, "/usr/local/libexec/agent-ops-release-runtime")
+from agent_ops.release_host import main
+
+raise SystemExit(main())

@@ -1,0 +1,7 @@
+{
+ "verified": "2026-11-23 probe: reason reached the model / UI",
+ "reply": {
+  "continue": false,
+  "stopReason": "<reason>"
+ }
+}

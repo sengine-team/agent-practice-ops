@@ -1,0 +1,191 @@
+{
+  "version": "standard-text-usd-2026-12-20.1",
+  "currency": "USD",
+  "effective_date": "2026-12-20",
+  "retrieved_date": "2026-12-20",
+  "scope": "Capture-date standard global list rates for text, in USD micros per million tokens. Unsupported versions, tiers, charges and models are unknown.",
+  "sources": {
+    "openai": "https://developers.openai.com/api/docs/pricing",
+    "anthropic": "https://platform.claude.com/docs/en/about-claude/pricing",
+    "xai": "https://docs.grok.com/developers/pricing",
+    "google": "https://ai.google.dev/gemini-api/docs/pricing"
+  },
+  "models": {
+    "gpt-6.3-astra": {
+      "provider": "openai",
+      "standard": {
+        "fresh": 8000000,
+        "cache_read": 400000,
+        "cache_write_30m": 10000000,
+        "cache_write_12h": 20000000,
+        "output": 40000000
+      },
+      "threshold": {
+        "tokens": 272000,
+        "equality": "standard",
+        "long": {
+          "fresh": 16000000,
+          "cache_read": 800000,
+          "cache_write_30m": 20000000,
+          "cache_write_12h": 40000000,
+          "output": 60000000
+        }
+      }
+    },
+    "gpt-6.2-sol": {
+      "provider": "openai",
+      "standard": {
+        "fresh": 2000000,
+        "cache_read": 100000,
+        "cache_write_30m": 2500000,
+        "cache_write_12h": 5000000,
+        "output": 10000000
+      },
+      "threshold": {
+        "tokens": 272000,
+        "equality": "standard",
+        "long": {
+          "fresh": 4000000,
+          "cache_read": 200000,
+          "cache_write_30m": 5000000,
+          "cache_write_12h": 10000000,
+          "output": 15000000
+        }
+      }
+    },
+    "gpt-6.1-terra": {
+      "provider": "openai",
+      "standard": {
+        "fresh": 1000000,
+        "cache_read": 50000,
+        "cache_write_30m": 1250000,
+        "cache_write_12h": 2500000,
+        "output": 5000000
+      },
+      "threshold": {
+        "tokens": 272000,
+        "equality": "standard",
+        "long": {
+          "fresh": 2000000,
+          "cache_read": 100000,
+          "cache_write_30m": 2500000,
+          "cache_write_12h": 5000000,
+          "output": 7500000
+        }
+      }
+    },
+    "gpt-6-luna": {
+      "provider": "openai",
+      "standard": {
+        "fresh": 100000,
+        "cache_read": 10000,
+        "cache_write_30m": 125000,
+        "cache_write_12h": 250000,
+        "output": 500000
+      },
+      "threshold": {
+        "tokens": 272000,
+        "equality": "standard",
+        "long": {
+          "fresh": 200000,
+          "cache_read": 20000,
+          "cache_write_30m": 250000,
+          "cache_write_12h": 500000,
+          "output": 750000
+        }
+      }
+    },
+    "claude-haiku-5-5": {
+      "provider": "anthropic",
+      "standard": {
+        "fresh": 100000,
+        "cache_read": 10000,
+        "cache_write_5m": 125000,
+        "cache_write_1h": 200000,
+        "output": 500000
+      },
+      "threshold": {
+        "tokens": 100000,
+        "equality": "standard",
+        "long": {
+          "fresh": 500000,
+          "cache_read": 50000,
+          "cache_write_5m": 625000,
+          "cache_write_1h": 1000000,
+          "output": 2500000
+        }
+      }
+    },
+    "grok-4.7": {
+      "provider": "xai",
+      "standard": {
+        "fresh": 2000000,
+        "cache_read": 500000,
+        "output": 6000000
+      },
+      "threshold": {
+        "tokens": 200000,
+        "equality": "long",
+        "long": {
+          "fresh": 4000000,
+          "cache_read": 1000000,
+          "output": 12000000
+        }
+      }
+    },
+    "claude-opus-5-5": {
+      "provider": "anthropic",
+      "standard": {
+        "fresh": 4000000,
+        "cache_read": 200000,
+        "cache_write_5m": 5000000,
+        "cache_write_1h": 8000000,
+        "output": 20000000
+      }
+    },
+    "claude-sonnet-5-5": {
+      "provider": "anthropic",
+      "standard": {
+        "fresh": 2000000,
+        "cache_read": 100000,
+        "cache_write_5m": 2500000,
+        "cache_write_1h": 4000000,
+        "output": 10000000
+      }
+    },
+    "claude-fable-5-2": {
+      "provider": "anthropic",
+      "standard": {
+        "fresh": 8000000,
+        "cache_read": 200000,
+        "cache_write_5m": 10000000,
+        "cache_write_1h": 16000000,
+        "output": 40000000
+      }
+    },
+    "gemini-4-neon": {
+      "provider": "google",
+      "standard": {
+        "fresh": 3000000,
+        "cache_read": 150000,
+        "output": 15000000
+      }
+    },
+    "gemini-helium": {
+      "provider": "google",
+      "standard": {
+        "fresh": 1500000,
+        "cache_read": 75000,
+        "output": 7500000
+      }
+    },
+    "gemini-4-carbon": {
+      "provider": "google",
+      "standard": {
+        "fresh": 4000000,
+        "cache_read": 200000,
+        "output": 20000000
+      }
+    }
+  }
+}

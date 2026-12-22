@@ -1,0 +1,9 @@
+[Unit]
+Description=Agent Practice Ops read-only morning-prep garden digest and pane cleanup
+
+[Service]
+Type=oneshot
+TimeoutStartSec=300
+MemoryMax=32G
+ExecStart=/bin/sh -c '%h/.local/bin/agent-ops clean --include-done; exec %h/.local/bin/agent-ops garden --since 24h --prune --archive-scan --notify --wake'
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:%h/.local/share/mise/shims

@@ -1,0 +1,119 @@
+{
+ "time": 1797134976.0627449,
+ "plan_sha": "1299fe818a86e516c4421f6b656419d2090c977c73faa67fa238b47a64e7e45c",
+ "prompt": "initial units init",
+ "units": {
+  "run": "r-20261212-2309-17f3",
+  "plan": "docs/plans/2026-12-13-workshop-sweep.md",
+  "plan_sha": "1299fe818a86e516c4421f6b656419d2090c977c73faa67fa238b47a64e7e45c",
+  "integrator_paths": [],
+  "units": [
+   {
+    "id": "wo-build-strict",
+    "title": "Harden justfile, strict config checks, ESLint, tsconfig, and prune merged branches",
+    "modules": [
+     "unassigned"
+    ],
+    "depends_on": [],
+    "skeleton": true,
+    "check": [
+     "sh",
+     "-c",
+     "wait-for-cpu && just ci"
+    ],
+    "status": "todo",
+    "config_writes": [
+     "justfile",
+     "package.json",
+     "tsconfig.json",
+     "eslint.config.js",
+     "mise.toml",
+     ".markdownlint-cli2.yaml",
+     ".markdownlint-cli2.jsonc",
+     "agent-practice-docs.toml"
+    ]
+   },
+   {
+    "id": "wo-sprawl-sync",
+    "title": "Sync Sprawl baseline from src to map and generate boundary rules",
+    "modules": [
+     "unassigned"
+    ],
+    "depends_on": [
+     "wo-build-strict"
+    ],
+    "skeleton": false,
+    "check": [
+     "sh",
+     "-c",
+     "wait-for-cpu && just ci"
+    ],
+    "status": "todo",
+    "config_writes": [
+     ".agent-practice-sprawl/baseline.json",
+     ".agent-practice-sprawl/rules/dependency-cruiser.cjs",
+     "agent-practice-sprawl.toml"
+    ]
+   },
+   {
+    "id": "wo-docs-context",
+    "title": "Populate docs/context, fix CLAUDE.md health, clean retired plan links, infer docs/features",
+    "modules": [
+     "unassigned"
+    ],
+    "depends_on": [
+     "wo-sprawl-sync"
+    ],
+    "skeleton": false,
+    "check": [
+     "sh",
+     "-c",
+     "wait-for-cpu && just ci"
+    ],
+    "status": "todo",
+    "config_writes": [
+     "agent-practice-docs.toml"
+    ]
+   },
+   {
+    "id": "wo-layer3-features",
+    "title": "Add Layer 3 verify-app skill, verify_features.py, docs/features, and just verify-features",
+    "modules": [
+     "unassigned"
+    ],
+    "depends_on": [
+     "wo-docs-context"
+    ],
+    "skeleton": false,
+    "check": [
+     "sh",
+     "-c",
+     "wait-for-cpu && just ci"
+    ],
+    "status": "todo",
+    "config_writes": [
+     "justfile",
+     "agent-practice-docs.toml"
+    ]
+   }
+  ],
+  "run_policy": {
+   "allow_proposed_up_to_rev": 2,
+   "allow_proposed_research": true,
+   "max_workers": 1,
+   "max_t3_consults": 2,
+   "backlog_paths": [],
+   "backlog_cmd": [],
+   "hard_stops": [
+    "src/**",
+    "test/**",
+    "force-push",
+    "production-release",
+    "sprawl-mode-enforce"
+   ]
+  }
+ },
+ "units_sha": "6437cc3bbac209a23a330bcab3c4fa91e7b8d143998267d844d69b2a524d453d",
+ "skeleton_ack": null,
+ "plan_source": "---\nKind: plan\nStatus: approved\nLast verified: 2026-12-13\n---\n\n# Workshop sweep\n\nBring one repository up to current Workshop standards in four sequential units.\n\n## Run policy\n\n- allow_proposed_up_to_rev: 2\n- allow_proposed_research: yes\n- max_workers: 1\n- max_t3_consults: 2\n- backlog_paths: none\n- backlog_cmd: none\n- hard_stops: src/**, test/**, force-push, production-release, sprawl-mode-enforce\n\n## Units\n\n| id | title | modules | depends_on | skeleton | check | config_writes |\n|---|---|---|---|---|---|---|\n| wo-build-strict | Harden justfile, strict config checks, ESLint, tsconfig, and prune merged branches | unassigned | - | yes | `sh -c \"wait-for-cpu && just ci\"` | justfile, package.json, tsconfig.json, eslint.config.js, mise.toml, .markdownlint-cli2.yaml, .markdownlint-cli2.jsonc, agent-practice-docs.toml |\n| wo-sprawl-sync | Sync Sprawl baseline from src to map and generate boundary rules | unassigned | wo-build-strict | no | `sh -c \"wait-for-cpu && just ci\"` | .agent-practice-sprawl/baseline.json, .agent-practice-sprawl/rules/dependency-cruiser.cjs, agent-practice-sprawl.toml |\n| wo-docs-context | Populate docs/context, fix CLAUDE.md health, clean retired plan links, infer docs/features | unassigned | wo-sprawl-sync | no | `sh -c \"wait-for-cpu && just ci\"` | agent-practice-docs.toml |\n| wo-layer3-features | Add Layer 3 verify-app skill, verify_features.py, docs/features, and just verify-features | unassigned | wo-docs-context | no | `sh -c \"wait-for-cpu && just ci\"` | justfile, agent-practice-docs.toml |\n"
+}

@@ -1,0 +1,28 @@
+{
+ "host": "grok",
+ "event": "Stop",
+ "env_inherited": true,
+ "env": {
+  "CLAUDE_CODE_ENTRYPOINT": null,
+  "CLAUDE_CODE_SESSION_ATTENDED": null,
+  "CLAUDE_CODE_CHILD_SESSION": null,
+  "CODEX_THREAD_ID": null,
+  "CODEX_SANDBOX": null
+ },
+ "payload": {
+  "hookEventName": "stop",
+  "sessionId": "00000000-0000-7000-8000-000000000020",
+  "cwd": "/srv/scratch/agent-ops-probe/f6/repo",
+  "workspaceRoot": "/srv/scratch/agent-ops-probe/f6/repo",
+  "timestamp": "2026-11-24T00:46:44.228070519+00:00",
+  "transcriptPath": "/home/user/.grok/sessions/%2Fsrv%2Fscratch%2Fagent-ops-probe%2Ff6%2Frepo/00000000-0000-7000-8000-000000000020/updates.jsonl",
+  "permissionMode": "bypassPermissions",
+  "reason": "shutdown",
+  "stopHookActive": false,
+  "hook_event_name": "Stop",
+  "session_id": "00000000-0000-7000-8000-000000000020",
+  "transcript_path": "/home/user/.grok/sessions/%2Fsrv%2Fscratch%2Fagent-ops-probe%2Ff6%2Frepo/00000000-0000-7000-8000-000000000020/updates.jsonl",
+  "permission_mode": "bypassPermissions",
+  "stop_hook_active": false
+ }
+}

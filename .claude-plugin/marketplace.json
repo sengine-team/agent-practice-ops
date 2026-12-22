@@ -1,0 +1,6 @@
+{
+  "name": "agent-practice-ops-local",
+  "description": "Agent Ops hooks and skills for automatic work.",
+  "owner": {"name": "sengine-team"},
+  "plugins": [{"name": "agent-ops", "source": "./plugin"}]
+}

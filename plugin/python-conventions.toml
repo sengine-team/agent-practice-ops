@@ -1,0 +1,5 @@
+[gate]
+lint = "uv run --project .. --locked ruff check scripts hooks tests"
+format = "uv run --project .. --locked ruff format --check scripts hooks tests"
+typecheck = "uv run --project .. --locked basedpyright scripts hooks"
+test = "uv run --project .. --locked pytest tests -q"

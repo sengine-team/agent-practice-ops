@@ -1,0 +1,16 @@
+[Unit]
+Description=Start singleton oversee Herdr workspace at position 1 after login
+After=graphical-session.target
+StartLimitIntervalSec=5min
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+TimeoutStartSec=90
+Restart=on-failure
+RestartSec=10s
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:%h/.local/share/mise/shims
+ExecStart=/bin/sh -c 'for i in $(seq 1 30); do if herdr workspace list 2>/dev/null | jq -e ".result.workspaces | arrays" >/dev/null; then exec %h/.local/bin/agent-ops oversee; fi; sleep 2; done; echo "Herdr workspace list did not become ready" >&2; exit 1'
+
+[Install]
+WantedBy=graphical-session.target

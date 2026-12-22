@@ -1,0 +1,154 @@
+"""Select Codex worker models and translate native host model flags."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, cast
+
+from agent_ops import divisions
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
+
+
+CODEX_MODELS_ENV = "AGENT_OPS_CODEX_MODELS"
+DEFAULT_CODEX_MODELS = "gpt-6.2-sol"
+_CODEX_FLOOR_PCT = 3.0
+
+
+class WorkerPolicyError(ValueError):
+    """A temporary worker policy cannot authorize a launch."""
+
+
+def codex_workers_only() -> bool:
+    """Read the worker cutoff and check quota before allowing a pinned launch."""
+    if not worker_codex_pin_active():
+        return False
+    left = _check_codex_worker_quota()
+    return left is None or left >= _CODEX_FLOOR_PCT
+
+
+def codex_pin_applies(kind: str | None) -> bool:
+    return kind in (None, "", "codex") and codex_workers_only()
+
+
+def worker_codex_pin_active() -> bool:
+    """Return whether the temporary Codex worker pin is still active."""
+    source = divisions.state_path() / "worker-codex-until"
+    try:
+        until = datetime.fromisoformat(source.read_text(encoding="utf-8").strip())
+        if until.utcoffset() is None:
+            raise ValueError("expected a timestamp with a time zone")
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError) as exc:
+        raise WorkerPolicyError(
+            f"Cannot read worker Codex cutoff {source}: {exc}"
+        ) from exc
+    return datetime.now(UTC) < until
+
+
+def explicit_kind_override_note(kind: str | None) -> str:
+    """Describe an explicit host choice that supersedes the temporary worker pin."""
+    if not kind or kind == "codex":
+        return ""
+    try:
+        if worker_codex_pin_active():
+            return f"Explicit --kind {kind} overrides the temporary worker-codex-until pin."
+    except WorkerPolicyError:
+        return f"Using explicit --kind {kind} despite an unreadable worker-codex-until pin."
+    return ""
+
+
+def _field(row: object, name: str) -> object:
+    return cast("dict[str, object]", row).get(name) if isinstance(row, dict) else None
+
+
+def _check_codex_worker_quota() -> float | None:
+    try:
+        status = subprocess.run(
+            ["agent-quota", "default", "--json", "--no-refresh"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        data: object = json.loads(status.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise WorkerPolicyError(f"Cannot check Codex worker quota: {exc}") from exc
+    scores = _field(data, "scores")
+    rows = cast("list[object]", scores) if isinstance(scores, list) else []
+    score = next((r for r in rows if _field(r, "agent") == "codex"), None)
+    left = _field(score, "left_pct")
+    if type(left) is not int and type(left) is not float:
+        raise WorkerPolicyError("Codex worker held because quota is unavailable")
+    if left <= 0:
+        raise WorkerPolicyError("Codex worker held because its quota is exhausted")
+    return float(left)
+
+
+def _next_codex_model(environ: Mapping[str, str]) -> str | None:
+    configured = environ.get(CODEX_MODELS_ENV, DEFAULT_CODEX_MODELS)
+    trimmed = map(str.strip, configured.split(","))
+    models = tuple(dict.fromkeys(filter(bool, trimmed)))
+    if len(models) < 2:
+        return next(iter(models), None)
+    cursor = divisions.state_path() / "codex-worker-model-index"
+    with divisions.file_lock(cursor):
+        previous = cursor.read_text(encoding="utf-8").strip() if cursor.exists() else ""
+        index = (int(previous) if previous.isdecimal() else 0) % len(models)
+        divisions.atomic_write(cursor, str((index + 1) % len(models)))
+    return models[index]
+
+
+def _extract_model(
+    kind: str, args: Sequence[str]
+) -> tuple[str | None, tuple[str, ...]]:
+    flags = ("-m", "--model") if kind in ("codex", "grok") else ("--model",)
+    model: str | None = None
+    remaining: list[str] = []
+    values = iter(args)
+    for arg in values:
+        flag, sep, value = arg.partition("=")
+        if flag in flags:
+            model = (value if sep else next(values, "")) or None
+        else:
+            remaining.append(arg)
+    return model, tuple(remaining)
+
+
+def cli_model(kind: str, args: Sequence[str]) -> str | None:
+    """Read the model requested by the native launch flags, if set."""
+    return _extract_model(kind, args)[0]
+
+
+def _replace_codex_effort(args: tuple[str, ...], effort: str) -> tuple[str, ...]:
+    key = "model_reasoning_effort="
+    return tuple(
+        key + effort if effort and arg.startswith(key) else arg for arg in args
+    )
+
+
+def launch_args(
+    kind: str,
+    extra: tuple[str, ...],
+    model: str | None,
+    environ: Mapping[str, str] | None = None,
+    *,
+    default_effort: Callable[[str], str] | None = None,
+) -> tuple[str, ...]:
+    """Apply the requested model or rotate through the configured Codex worker models."""
+    if model is None and kind != "codex":
+        return extra
+    current, remaining = _extract_model(kind, extra)
+    if model is None:
+        env = os.environ if environ is None else environ
+        model = None if CODEX_MODELS_ENV in env else current
+        model = model or _next_codex_model(env)
+        if model and default_effort:
+            remaining = _replace_codex_effort(remaining, default_effort(model))
+    flag = "-m" if kind == "codex" else "--model"
+    return (*remaining, flag, model) if model else remaining

@@ -1,0 +1,61 @@
+@startuml seq-overlaps-shared-stores
+!include sequence-style.iuml
+' Source: plugin/scripts/agent_ops/dirty_report.py:138-146
+' Source: plugin/scripts/agent_ops/message_deliver.py:44-67
+' Source: plugin/scripts/agent_ops/decision_briefs.py:97-134
+' Source: plugin/scripts/agent_ops/decision_routes.py:49-110
+' Source: plugin/scripts/agent_ops/cli_parallel.py:752-779
+' Source: plugin/scripts/agent_ops/handoffs_deliver.py:31-141
+' Source: plugin/scripts/agent_ops/rotate.py:134-144
+' Source: plugin/scripts/agent_ops/desk_sleep.py:58-75
+' Source: plugin/scripts/agent_ops/message_stale.py:32-145
+' Source: plugin/scripts/agent_ops/garden.py:140-158
+' Source: plugin/scripts/agent_ops/wake.py:65-71
+' Source: plugin/scripts/agent_ops/pipeline.py:157-169
+
+title Shared-Store Overlap Map: Duplicate Writes, Triggers, and Competing Consumers
+
+participant "Producers /\nTimers" as Prod
+database "briefs/\n<divname>.json" as BStore
+database "handoffs/\n<divname>.json" as HStore
+queue "handoffs/inbox/\n& pointers/" as Inbox
+database "decisions.json /\nmessages/*.json" as Aux
+participant "Consumers\n(Leads / oversee)" as Cons
+
+== OVLP-01: Dirty Checkout / Worktree (dirty_report.py:144-145) ==
+Prod -[#E65100]> HStore : 1) _queue_handoff() -> handoffs/<divname>.json
+Prod -[#E65100]> BStore : 2) _sync_brief() -> blocker in briefs/<divname>.json
+HStore -> Inbox : handoff deliver -> pointer -> Cons
+note over BStore, HStore #FFF3E0
+  Two independent open records for one dirty checkout;
+  `handoff done` != `brief resolve` (split closure).
+end note
+
+== OVLP-02: Message Oversee Followup (message_deliver.py:47,63) ==
+Prod -[#E65100]> Inbox : 1) _queue_wake("oversee") -> inbox/oversee.json
+Prod -[#E65100]> BStore : 2) briefs.add_brief("oversee", info) -> briefs/oversee.json
+
+== OVLP-03: Decision Brief Triple Channel (cli_divisions + decisions tick) ==
+Prod -[#E65100]> BStore : 1) CLI `brief add ~--severity decision`
+Prod -[#E65100]> Inbox : 2) desk_hook.wake() -> wake_notice() -> Division Lead (#1)
+BStore -[#E65100]> Aux : 3) decisions tick projects brief into decisions.json
+Aux -[#E65100]> Inbox : 4) _notify() -> inbox/oversee.json (review)
+Aux -[#E65100]> HStore : 5) review-gate -> h-<bid>-review-gate -> Inbox -> Lead (#2!)
+note over BStore, Aux #FFF3E0
+  Competing closers: `brief resolve` vs `decisions close` vs `handoff done`.
+end note
+
+== OVLP-04 & OVLP-10: Build Dispatch Landing (tick-dispatches vs pipeline) ==
+Prod -[#E65100]> BStore : conflict/defer -> blocker brief (dispatch_worktree_merge/target)
+Prod -[#E65100]> Inbox : AND cmd_tick_dispatches -> notify_outcomes() (double-wake risk!)
+Prod -[#E65100]> Cons : `pipeline` omits hold_reason -> races with `tick-dispatches` merge!
+
+== OVLP-05 & OVLP-09: Queue Handoff Mirror & Split Inbox Namespaces ==
+HStore -[#E65100]> Inbox : handoff deliver mirrors h-... into inbox/<divname>.json\n(requires separate `handoff ack` AND `handoff done`)
+Prod -[#E65100]> Inbox : division=None writes inbox/agent:<name>.json\nvs division=<divname> writes inbox/<divname>.json (split queue!)
+
+== OVLP-06, OVLP-07, OVLP-08: Overlapping Periodic Timers ==
+Prod -[#E65100]> Aux : **[OVLP-07]** tick-schedule + clean + garden ALL call\ncheck_stale(escalate=True) -> double-step in one 2m tick!
+Prod -[#E65100]> BStore : **[OVLP-08]** garden-escalate + garden-refresh + daily garden\nALL run garden_prune() & escalate_stale_messages()!
+Prod -[#E65100]> Cons : **[OVLP-06]** tick (2m) + oversee-rotate (6h) + desk-sleep (5m)\ncompete on desk sleep (legacy 2h sleep vs 20m desks sleep)!
+@enduml

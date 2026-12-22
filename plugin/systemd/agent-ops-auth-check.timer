@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the Agent Practice Ops sign-in check daily at 09:10
+
+[Timer]
+OnCalendar=*-*-* 09:10:00
+RandomizedDelaySec=2m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

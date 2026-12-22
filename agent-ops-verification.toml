@@ -1,0 +1,35 @@
+# Tiered verification policy for Agent Practice Ops.
+version = 1
+enabled = true
+
+[docs]
+allow = ["docs/**/*.md"]
+exclude = [
+    "plugin/skills/**",
+    "docs/examples/**",
+]
+
+[localized]
+max_paths = 5
+max_lines = 100
+eligible_modules = [
+    "agent_ops.artifact_lineage",
+    "agent_ops.build_progress",
+    "agent_ops.garden_archive",
+    "agent_ops.herdr_quota_text",
+    "agent_ops.routing_trial",
+    "agent_ops.summary",
+    "agent_ops.telemetry",
+]
+
+[localized.test_associations]
+
+[recipes]
+docs = ["just", "docs-scoped"]
+localized_checks = ["just", "lint", "typecheck", "agent-practice-sprawl"]
+localized_test_prefix = ["just", "test"]
+full = ["just", "ci"]
+
+[batch]
+max_merges = 4
+full_profile = "ci"

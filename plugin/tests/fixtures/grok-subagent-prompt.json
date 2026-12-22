@@ -1,0 +1,26 @@
+{
+ "host": "grok",
+ "event": "UserPromptSubmit",
+ "env_inherited": true,
+ "env": {
+  "CLAUDE_CODE_ENTRYPOINT": null,
+  "CLAUDE_CODE_SESSION_ATTENDED": null,
+  "CLAUDE_CODE_CHILD_SESSION": null,
+  "CODEX_THREAD_ID": null,
+  "CODEX_SANDBOX": null
+ },
+ "payload": {
+  "hookEventName": "user_prompt_submit",
+  "sessionId": "00000000-0000-7000-8000-000000000022",
+  "cwd": "/srv/scratch/agent-ops-probe/repo",
+  "workspaceRoot": "/srv/scratch/agent-ops-probe/repo",
+  "timestamp": "2026-11-23T14:19:53.102606337+00:00",
+  "promptId": "00000000-0000-7000-8000-000000000024",
+  "permissionMode": "bypassPermissions",
+  "prompt": "Run this shell command exactly once and then stop: echo from-sub\n\nReturn only the command's stdout. Do not read or write any files. Do not spawn further agents.",
+  "subagentType": "general-purpose",
+  "hook_event_name": "UserPromptSubmit",
+  "session_id": "00000000-0000-7000-8000-000000000022",
+  "permission_mode": "bypassPermissions"
+ }
+}

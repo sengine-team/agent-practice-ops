@@ -1,0 +1,8 @@
+.venv/
+.env.just
+__pycache__/
+.agent-practice-docs/
+writing-sessions/
+mutants/
+
+/native/ops-usage-filter/target/

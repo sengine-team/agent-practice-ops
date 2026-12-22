@@ -1,0 +1,52 @@
+@startuml stop-rules
+title decide(): one hook event against the stop rules
+
+start
+if (Run has ended?) then (yes)
+  :end;
+  stop
+endif
+if (Past the deadline\nand the deadline rule enforced?) then (yes)
+else (no)
+  if (Session or run paused?) then (yes)
+    if (Turn end or result?) then (yes)
+      :allow, keep the pause reason;
+      stop
+    elseif (Read only, or a write\nto the run report?) then (yes)
+      :allow;
+      stop
+    else (no)
+      :pause;
+      stop
+    endif
+  endif
+endif
+if (Owner prompt?) then (yes)
+  :allow;
+  stop
+endif
+if (Past the deadline\nand the deadline rule enforced?) then (yes)
+  :deadline rule only;
+else (no)
+  :collect fired rules:
+  repeat-call, ping-pong;
+  if (Run declared?) then (no)
+    :undeclared-idle, undeclared-agents;
+  else (yes)
+    :no-progress, gate-repeat, gate-rate,
+    no-tool-turns, agents-per-item, max-agents;
+    if (Past the deadline?) then (yes)
+      :deadline;
+    endif
+  endif
+  :reread;
+endif
+if (Any fired rule enforced?) then (no)
+  :allow, naming observe-only rules;
+else (yes)
+  :strongest action of the enforced rules,
+  end before pause before wrap-up.
+  The deadline rule wraps up for 15 min, then ends;
+endif
+stop
+@enduml

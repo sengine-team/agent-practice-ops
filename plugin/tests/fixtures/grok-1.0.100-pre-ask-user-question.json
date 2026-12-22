@@ -1,0 +1,25 @@
+{
+  "hook_event_name": "PreToolUse",
+  "session_id": "00000000-0000-7000-8000-000000000018",
+  "tool_name": "ask_user_question",
+  "tool_input": {
+    "questions": [
+      {
+        "question": "Proceed with plan A or B?",
+        "options": [
+          {
+            "label": "A",
+            "description": "plan A"
+          },
+          {
+            "label": "B",
+            "description": "plan B"
+          }
+        ]
+      }
+    ]
+  },
+  "tool_use_id": "call-00000000-0000-4000-8000-000000000019-0",
+  "permission_mode": "bypassPermissions",
+  "cwd": "/tmp/grok-proof/work"
+}

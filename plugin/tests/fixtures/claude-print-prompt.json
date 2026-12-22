@@ -1,0 +1,21 @@
+{
+ "host": "claude",
+ "event": "UserPromptSubmit",
+ "env_inherited": true,
+ "env": {
+  "CLAUDE_CODE_ENTRYPOINT": "sdk-cli",
+  "CLAUDE_CODE_SESSION_ATTENDED": "0",
+  "CLAUDE_CODE_CHILD_SESSION": "1",
+  "CODEX_THREAD_ID": null,
+  "CODEX_SANDBOX": null
+ },
+ "payload": {
+  "session_id": "00000000-0000-4000-8000-000000000006",
+  "transcript_path": "/home/user/.claude/projects/-srv-scratch-agent-ops-probe-repo/00000000-0000-4000-8000-000000000006.jsonl",
+  "cwd": "/srv/scratch/agent-ops-probe/repo",
+  "prompt_id": "00000000-0000-4000-8000-000000000007",
+  "permission_mode": "default",
+  "hook_event_name": "UserPromptSubmit",
+  "prompt": "Reply ok."
+ }
+}

@@ -1,0 +1,16 @@
+{
+ "host": "claude",
+ "event": "UserPromptSubmit",
+ "env_inherited": true,
+ "env": null,
+ "payload": {
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "transcript_path": "/home/user/.claude/projects/-srv-scratch-agent-ops-probe-repo/00000000-0000-4000-8000-000000000001.jsonl",
+  "cwd": "/srv/scratch/agent-ops-probe/repo",
+  "scratchpad_dir": "/tmp/claude-1000/-srv-scratch-agent-ops-probe-repo/00000000-0000-4000-8000-000000000001/scratchpad",
+  "prompt_id": "00000000-0000-4000-8000-000000000003",
+  "permission_mode": "auto",
+  "hook_event_name": "UserPromptSubmit",
+  "prompt": "Probe for hook capture. Do these steps in order, briefly: 1) Run the bash command: echo hello; false   2) Read a.txt with the Read tool.  3) Use the Write tool to create b.txt containing hi. If blocked, quote the block reason verbatim and do not retry. 4) Spawn one general-purpose subagent with the Agent tool that runs the bash command 'echo from-sub' and returns. Then stop."
+ }
+}

@@ -1,0 +1,21 @@
+[tasks.oversee]
+agents = ["agy", "claude", "codex"]
+min_left_pct = 2
+
+[strength.fast]
+agy = "gemini-4-hydrogen-medium"
+claude = "claude-sonnet-5-5"
+codex = "gpt-6.1-terra"
+
+[strength.balanced]
+agy = "gemini-4-neon-low"
+claude = "claude-opus-5-5"
+codex = "gpt-6.2-sol"
+
+[effort.medium]
+claude = "medium"
+codex = "medium"
+
+[effort.low]
+claude = "low"
+codex = "low"

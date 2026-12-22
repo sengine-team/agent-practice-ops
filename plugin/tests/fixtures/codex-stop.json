@@ -1,0 +1,23 @@
+{
+ "host": "codex",
+ "event": "Stop",
+ "env_inherited": true,
+ "env": {
+  "CLAUDE_CODE_ENTRYPOINT": null,
+  "CLAUDE_CODE_SESSION_ATTENDED": null,
+  "CLAUDE_CODE_CHILD_SESSION": null,
+  "CODEX_THREAD_ID": null,
+  "CODEX_SANDBOX": null
+ },
+ "payload": {
+  "session_id": "00000000-0000-7000-8000-00000000000f",
+  "turn_id": "00000000-0000-7000-8000-000000000012",
+  "transcript_path": "/home/user/.codex/sessions/2026/11/23/rollout-2026-11-23T09-16-56-00000000-0000-7000-8000-00000000000f.jsonl",
+  "cwd": "/srv/scratch/agent-ops-probe/repo",
+  "hook_event_name": "Stop",
+  "model": "gpt-6.2-sol",
+  "permission_mode": "default",
+  "stop_hook_active": false,
+  "last_assistant_message": "`echo hello; false` printed `hello` and exited 1. `cat a.txt` printed `line1` and exited 0. The subagent returned `from-sub`."
+ }
+}

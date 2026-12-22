@@ -1,0 +1,10 @@
+{
+ "verified": "2026-11-23 probe: reason reached the model / UI",
+ "reply": {
+  "hookSpecificOutput": {
+   "hookEventName": "PreToolUse",
+   "permissionDecision": "deny",
+   "permissionDecisionReason": "<reason>"
+  }
+ }
+}

@@ -1,0 +1,36 @@
+{
+ "host": "grok",
+ "event": "PreToolUse",
+ "env_inherited": true,
+ "env": {
+  "CLAUDE_CODE_ENTRYPOINT": null,
+  "CLAUDE_CODE_SESSION_ATTENDED": null,
+  "CLAUDE_CODE_CHILD_SESSION": null,
+  "CODEX_THREAD_ID": null,
+  "CODEX_SANDBOX": null
+ },
+ "payload": {
+  "hookEventName": "pre_tool_use",
+  "sessionId": "00000000-0000-7000-8000-00000000001a",
+  "cwd": "/srv/scratch/agent-ops-probe/repo",
+  "workspaceRoot": "/srv/scratch/agent-ops-probe/repo",
+  "timestamp": "2026-11-23T14:19:43.209018230+00:00",
+  "transcriptPath": "/home/user/.grok/sessions/%2Fsrv%2Fscratch%2Fagent-ops-probe%2Frepo/00000000-0000-7000-8000-00000000001a/updates.jsonl",
+  "permissionMode": "bypassPermissions",
+  "toolName": "read_file",
+  "toolUseId": "call-00000000-0000-4000-8000-00000000001b-1",
+  "toolInput": {
+   "target_file": "/srv/scratch/agent-ops-probe/repo/a.txt"
+  },
+  "toolInputTruncated": false,
+  "hook_event_name": "PreToolUse",
+  "session_id": "00000000-0000-7000-8000-00000000001a",
+  "transcript_path": "/home/user/.grok/sessions/%2Fsrv%2Fscratch%2Fagent-ops-probe%2Frepo/00000000-0000-7000-8000-00000000001a/updates.jsonl",
+  "permission_mode": "bypassPermissions",
+  "tool_name": "read_file",
+  "tool_input": {
+   "target_file": "/srv/scratch/agent-ops-probe/repo/a.txt"
+  },
+  "tool_use_id": "call-00000000-0000-4000-8000-00000000001b-1"
+ }
+}

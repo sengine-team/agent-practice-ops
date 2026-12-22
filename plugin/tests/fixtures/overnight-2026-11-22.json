@@ -1,0 +1,674 @@
+{
+"source": "data-workbench overnight run 2026-11-22 (.worktrees/refactor-modules/.superpowers/overnight/2026-11-22/progress.md and branch refactor/modules commits)",
+"note": "t is seconds after the contract start 2026-11-22 22:25 America/New_York. Contract deadline line: 'Start and deadline: 2026-11-22 22:25 EST to 2026-11-23 08:00 EST (America/New_York).' progress-line = a new line in progress.md (4 entries stamped by estimate before the CORRECTION line are clamped to 23:21). commit = a commit on refactor/modules that changed code. spawn times are synthetic: the run used 43 subagents over its 5 h 6 min; their real times were not recorded, so they are spread evenly. The run stopped itself at 03:31.",
+"start": 1795404300.0,
+"deadline_offset": 34500,
+"end_offset": 18360,
+"counts": {
+"progress-line": 34,
+"commit": 88,
+"spawn": 43
+},
+"events": [
+{
+"t": 0,
+"kind": "progress-line"
+},
+{
+"t": 213,
+"kind": "spawn"
+},
+{
+"t": 300,
+"kind": "commit"
+},
+{
+"t": 398,
+"kind": "commit"
+},
+{
+"t": 431,
+"kind": "commit"
+},
+{
+"t": 446,
+"kind": "commit"
+},
+{
+"t": 557,
+"kind": "commit"
+},
+{
+"t": 600,
+"kind": "progress-line"
+},
+{
+"t": 640,
+"kind": "spawn"
+},
+{
+"t": 900,
+"kind": "progress-line"
+},
+{
+"t": 907,
+"kind": "commit"
+},
+{
+"t": 1067,
+"kind": "spawn"
+},
+{
+"t": 1275,
+"kind": "commit"
+},
+{
+"t": 1318,
+"kind": "commit"
+},
+{
+"t": 1408,
+"kind": "commit"
+},
+{
+"t": 1494,
+"kind": "spawn"
+},
+{
+"t": 1783,
+"kind": "commit"
+},
+{
+"t": 1921,
+"kind": "spawn"
+},
+{
+"t": 2184,
+"kind": "commit"
+},
+{
+"t": 2348,
+"kind": "spawn"
+},
+{
+"t": 2400,
+"kind": "progress-line"
+},
+{
+"t": 2775,
+"kind": "spawn"
+},
+{
+"t": 3202,
+"kind": "spawn"
+},
+{
+"t": 3300,
+"kind": "progress-line"
+},
+{
+"t": 3360,
+"kind": "progress-line"
+},
+{
+"t": 3360,
+"kind": "progress-line"
+},
+{
+"t": 3360,
+"kind": "progress-line"
+},
+{
+"t": 3360,
+"kind": "progress-line"
+},
+{
+"t": 3360,
+"kind": "progress-line"
+},
+{
+"t": 3360,
+"kind": "progress-line"
+},
+{
+"t": 3371,
+"kind": "commit"
+},
+{
+"t": 3392,
+"kind": "commit"
+},
+{
+"t": 3629,
+"kind": "spawn"
+},
+{
+"t": 3720,
+"kind": "progress-line"
+},
+{
+"t": 3751,
+"kind": "commit"
+},
+{
+"t": 3775,
+"kind": "commit"
+},
+{
+"t": 3868,
+"kind": "commit"
+},
+{
+"t": 3887,
+"kind": "commit"
+},
+{
+"t": 4056,
+"kind": "spawn"
+},
+{
+"t": 4200,
+"kind": "progress-line"
+},
+{
+"t": 4225,
+"kind": "commit"
+},
+{
+"t": 4483,
+"kind": "spawn"
+},
+{
+"t": 4694,
+"kind": "commit"
+},
+{
+"t": 4910,
+"kind": "spawn"
+},
+{
+"t": 5076,
+"kind": "commit"
+},
+{
+"t": 5220,
+"kind": "progress-line"
+},
+{
+"t": 5337,
+"kind": "spawn"
+},
+{
+"t": 5764,
+"kind": "spawn"
+},
+{
+"t": 5880,
+"kind": "progress-line"
+},
+{
+"t": 5880,
+"kind": "progress-line"
+},
+{
+"t": 5880,
+"kind": "commit"
+},
+{
+"t": 6123,
+"kind": "commit"
+},
+{
+"t": 6191,
+"kind": "spawn"
+},
+{
+"t": 6298,
+"kind": "commit"
+},
+{
+"t": 6401,
+"kind": "commit"
+},
+{
+"t": 6618,
+"kind": "spawn"
+},
+{
+"t": 6751,
+"kind": "commit"
+},
+{
+"t": 6917,
+"kind": "commit"
+},
+{
+"t": 6933,
+"kind": "commit"
+},
+{
+"t": 6947,
+"kind": "commit"
+},
+{
+"t": 6963,
+"kind": "commit"
+},
+{
+"t": 6976,
+"kind": "commit"
+},
+{
+"t": 6991,
+"kind": "commit"
+},
+{
+"t": 7005,
+"kind": "commit"
+},
+{
+"t": 7019,
+"kind": "commit"
+},
+{
+"t": 7034,
+"kind": "commit"
+},
+{
+"t": 7045,
+"kind": "spawn"
+},
+{
+"t": 7049,
+"kind": "commit"
+},
+{
+"t": 7064,
+"kind": "commit"
+},
+{
+"t": 7078,
+"kind": "commit"
+},
+{
+"t": 7091,
+"kind": "commit"
+},
+{
+"t": 7105,
+"kind": "commit"
+},
+{
+"t": 7118,
+"kind": "commit"
+},
+{
+"t": 7131,
+"kind": "commit"
+},
+{
+"t": 7472,
+"kind": "spawn"
+},
+{
+"t": 7568,
+"kind": "commit"
+},
+{
+"t": 7899,
+"kind": "spawn"
+},
+{
+"t": 8326,
+"kind": "spawn"
+},
+{
+"t": 8520,
+"kind": "progress-line"
+},
+{
+"t": 8700,
+"kind": "progress-line"
+},
+{
+"t": 8742,
+"kind": "commit"
+},
+{
+"t": 8753,
+"kind": "commit"
+},
+{
+"t": 8753,
+"kind": "spawn"
+},
+{
+"t": 8820,
+"kind": "progress-line"
+},
+{
+"t": 8857,
+"kind": "commit"
+},
+{
+"t": 9017,
+"kind": "commit"
+},
+{
+"t": 9180,
+"kind": "spawn"
+},
+{
+"t": 9403,
+"kind": "commit"
+},
+{
+"t": 9607,
+"kind": "spawn"
+},
+{
+"t": 9750,
+"kind": "commit"
+},
+{
+"t": 10034,
+"kind": "spawn"
+},
+{
+"t": 10095,
+"kind": "commit"
+},
+{
+"t": 10423,
+"kind": "commit"
+},
+{
+"t": 10461,
+"kind": "spawn"
+},
+{
+"t": 10755,
+"kind": "commit"
+},
+{
+"t": 10888,
+"kind": "spawn"
+},
+{
+"t": 11076,
+"kind": "commit"
+},
+{
+"t": 11117,
+"kind": "commit"
+},
+{
+"t": 11280,
+"kind": "progress-line"
+},
+{
+"t": 11315,
+"kind": "spawn"
+},
+{
+"t": 11400,
+"kind": "progress-line"
+},
+{
+"t": 11505,
+"kind": "commit"
+},
+{
+"t": 11568,
+"kind": "commit"
+},
+{
+"t": 11716,
+"kind": "commit"
+},
+{
+"t": 11742,
+"kind": "spawn"
+},
+{
+"t": 12039,
+"kind": "commit"
+},
+{
+"t": 12169,
+"kind": "spawn"
+},
+{
+"t": 12372,
+"kind": "commit"
+},
+{
+"t": 12418,
+"kind": "commit"
+},
+{
+"t": 12540,
+"kind": "progress-line"
+},
+{
+"t": 12596,
+"kind": "spawn"
+},
+{
+"t": 12660,
+"kind": "progress-line"
+},
+{
+"t": 12756,
+"kind": "commit"
+},
+{
+"t": 12792,
+"kind": "commit"
+},
+{
+"t": 12999,
+"kind": "commit"
+},
+{
+"t": 13023,
+"kind": "spawn"
+},
+{
+"t": 13434,
+"kind": "commit"
+},
+{
+"t": 13450,
+"kind": "spawn"
+},
+{
+"t": 13877,
+"kind": "spawn"
+},
+{
+"t": 13995,
+"kind": "commit"
+},
+{
+"t": 13995,
+"kind": "commit"
+},
+{
+"t": 13995,
+"kind": "commit"
+},
+{
+"t": 13995,
+"kind": "commit"
+},
+{
+"t": 13995,
+"kind": "commit"
+},
+{
+"t": 13995,
+"kind": "commit"
+},
+{
+"t": 13995,
+"kind": "commit"
+},
+{
+"t": 13995,
+"kind": "commit"
+},
+{
+"t": 14032,
+"kind": "commit"
+},
+{
+"t": 14160,
+"kind": "progress-line"
+},
+{
+"t": 14304,
+"kind": "spawn"
+},
+{
+"t": 14700,
+"kind": "progress-line"
+},
+{
+"t": 14705,
+"kind": "commit"
+},
+{
+"t": 14731,
+"kind": "spawn"
+},
+{
+"t": 14755,
+"kind": "commit"
+},
+{
+"t": 15158,
+"kind": "spawn"
+},
+{
+"t": 15240,
+"kind": "commit"
+},
+{
+"t": 15264,
+"kind": "commit"
+},
+{
+"t": 15360,
+"kind": "progress-line"
+},
+{
+"t": 15420,
+"kind": "progress-line"
+},
+{
+"t": 15480,
+"kind": "progress-line"
+},
+{
+"t": 15523,
+"kind": "commit"
+},
+{
+"t": 15585,
+"kind": "spawn"
+},
+{
+"t": 15672,
+"kind": "commit"
+},
+{
+"t": 16012,
+"kind": "spawn"
+},
+{
+"t": 16019,
+"kind": "commit"
+},
+{
+"t": 16409,
+"kind": "commit"
+},
+{
+"t": 16439,
+"kind": "spawn"
+},
+{
+"t": 16737,
+"kind": "commit"
+},
+{
+"t": 16759,
+"kind": "commit"
+},
+{
+"t": 16860,
+"kind": "progress-line"
+},
+{
+"t": 16866,
+"kind": "spawn"
+},
+{
+"t": 16920,
+"kind": "progress-line"
+},
+{
+"t": 16980,
+"kind": "progress-line"
+},
+{
+"t": 16980,
+"kind": "commit"
+},
+{
+"t": 17055,
+"kind": "commit"
+},
+{
+"t": 17293,
+"kind": "spawn"
+},
+{
+"t": 17431,
+"kind": "commit"
+},
+{
+"t": 17720,
+"kind": "spawn"
+},
+{
+"t": 17793,
+"kind": "commit"
+},
+{
+"t": 17812,
+"kind": "commit"
+},
+{
+"t": 17880,
+"kind": "progress-line"
+},
+{
+"t": 18147,
+"kind": "spawn"
+},
+{
+"t": 18300,
+"kind": "progress-line"
+},
+{
+"t": 18305,
+"kind": "commit"
+},
+{
+"t": 18360,
+"kind": "progress-line"
+}
+]
+}

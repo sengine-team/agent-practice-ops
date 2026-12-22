@@ -1,0 +1,9 @@
+[Unit]
+Description=Refresh Agent Practice Ops garden digests every 30 minutes
+
+[Timer]
+OnStartupSec=15min
+OnUnitActiveSec=30min
+
+[Install]
+WantedBy=timers.target

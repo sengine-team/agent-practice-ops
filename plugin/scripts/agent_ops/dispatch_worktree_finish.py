@@ -1,0 +1,138 @@
+"""Preserve failed dispatches and clean up successful integration worktrees."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from agent_ops import briefs, token_usage, verification_gates
+from agent_ops import dispatch_worktree_store as _store
+from agent_ops.dispatch_worktree_plan import plan_claims
+from agent_ops.dispatch_worktree_readiness import is_tracked_clean
+from agent_ops.dispatch_worktree_run import is_completed_run
+from agent_ops.dispatch_worktree_target import push_landed_target
+
+if TYPE_CHECKING:
+    from agent_ops.commands import Runner
+    from agent_ops.dispatch_worktree_store import DispatchWorktree, IntegrateResult
+    from agent_ops.git_merge_diagnostics import MergeFailure
+
+
+def push_target(
+    rec: DispatchWorktree,
+    target: str | tuple[str, str],
+    git_run: Runner,
+    state_dir: Path | None,
+) -> IntegrateResult:
+    ok, detail, brief_id = push_landed_target(rec, target, git_run, state_dir=state_dir)
+    return (
+        rec.result("merged") if ok else rec.result("merged", detail, brief_id=brief_id)
+    )
+
+
+def _worktree_removed(rec: DispatchWorktree, ref: str, git_run: Runner) -> bool:
+    if git_run(["-C", rec.repo, "worktree", "remove", rec.worktree]).returncode == 0:
+        return True
+    if Path(rec.worktree).exists():
+        return False
+    listed = git_run(["-C", rec.repo, "worktree", "list", "--porcelain", "-z"])
+    return listed.returncode == 0 and f"branch {ref}" not in listed.stdout.split("\0")
+
+
+def _landing_merge(rec: DispatchWorktree, oid: str, head: str, git_run: Runner) -> str:
+    """The merge on ``head`` that brought in the dispatch's own work, if any."""
+    listed = git_run(
+        [
+            "-C",
+            rec.repo,
+            "rev-list",
+            "--first-parent",
+            "--merges",
+            "--parents",
+            f"{oid}..{head}",
+        ]
+    )
+    for line in listed.stdout.splitlines():
+        merge, first, *others = line.split()
+        if oid not in others:
+            continue
+        own = git_run(
+            ["-C", rec.repo, "rev-list", "--no-merges", "-n", "1", f"{first}..{oid}"]
+        )
+        return merge if own.stdout.strip() else ""
+    return ""
+
+
+def finalize_clean_merge(
+    rec: DispatchWorktree,
+    oid: str,
+    git_run: Runner,
+    state_dir: Path | None,
+    *,
+    landed: str = "",
+) -> IntegrateResult:
+    if is_completed_run(rec):
+        _store.finish_records(rec.dispatch_id, "merged", state_dir)
+        return rec.result("merged")
+    landed = _landing_merge(rec, oid, landed or "HEAD", git_run)
+    if landed and (claims := plan_claims(rec)):
+        _ = verification_gates.record_landed_links(
+            Path(rec.repo), landed, claims, rec.dispatch_id, "integrator"
+        )
+    _store.finish_records(rec.dispatch_id, "merged", state_dir, landed=landed)
+    ref = f"refs/heads/{rec.branch}"
+    if _worktree_removed(rec, ref, git_run):
+        _ = git_run(["-C", rec.repo, "update-ref", "-d", ref, oid])
+    for brief in briefs.list_briefs(rec.division, state_dir=state_dir):
+        if brief.run_id == rec.dispatch_id and _store.is_integration_blocker(brief):
+            _ = briefs.resolve_brief(brief.id, state_dir=state_dir)
+    _ = token_usage.attribute_dispatch(
+        rec.dispatch_id, division=rec.division, repo=rec.repo, state_dir=state_dir
+    )
+    return rec.result("merged")
+
+
+def _abort_merge(rec: DispatchWorktree, git_run: Runner, *, hook_failed: bool) -> str:
+    if hook_failed:
+        # Abort refuses to discard unstaged edits on paths the merge touched.
+        _ = git_run(["-C", rec.repo, "restore", "--worktree", "--", ":/"])
+    aborted = git_run(["-C", rec.repo, "merge", "--abort"])
+    pending = git_run(["-C", rec.repo, "rev-parse", "--verify", "-q", "MERGE_HEAD"])
+    if pending.returncode == 1 and is_tracked_clean(Path(rec.repo), git_run):
+        return "Main checkout left clean."
+    return f"Main checkout cleanup could not be verified. {aborted.stderr.strip()}"
+
+
+def escalate_failure(
+    rec: DispatchWorktree,
+    git_run: Runner,
+    failure: MergeFailure,
+    state_dir: Path | None,
+) -> IntegrateResult:
+    outcome = "conflict" if failure.kind == "conflict" else "failed"
+    cfiles = failure.paths if outcome == "conflict" else ()
+    label = {
+        "conflict": "Merge conflict",
+        "hook": "Merge commit hook failure",
+        "merge": "Merge failed",
+    }[failure.kind]
+    detail = ", ".join(cfiles) if cfiles else failure.detail
+    cleanup = _abort_merge(rec, git_run, hook_failed=failure.kind == "hook")
+    summary = f"{label} integrating branch `{rec.branch}` from worktree `{rec.worktree}` into `{rec.repo}`: {detail}. {cleanup} Worker worktree and branch kept."
+    inp = briefs.BriefInput(
+        rec.division,
+        f"{label} in dispatch {rec.dispatch_id}",
+        summary,
+        "blocker",
+        Path(rec.repo).name,
+        rec.dispatch_id,
+    )
+    brief = briefs.add_brief(inp, state_dir=state_dir)
+    _store.upsert_record(
+        replace(rec, status=outcome, conflict_files=cfiles, brief_id=brief.id),
+        state_dir,
+    )
+    return replace(
+        rec.result(outcome, detail, brief_id=brief.id), conflict_files=cfiles
+    )

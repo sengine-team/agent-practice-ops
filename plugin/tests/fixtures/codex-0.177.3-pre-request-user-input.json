@@ -1,0 +1,30 @@
+{
+  "session_id": "00000000-0000-7000-8000-00000000000b",
+  "turn_id": "00000000-0000-7000-8000-00000000000c",
+  "transcript_path": "/tmp/codex-proof-E0URsL/sessions/2026/12/20/rollout-2026-12-20T19-30-11-00000000-0000-7000-8000-00000000000b.jsonl",
+  "cwd": "/mnt/data/offload/dispatch-d-20261221-0026-7ad2",
+  "hook_event_name": "PreToolUse",
+  "model": "gpt-6.3-astra",
+  "permission_mode": "default",
+  "tool_name": "request_user_input",
+  "tool_input": {
+    "questions": [
+      {
+        "id": "agent-ops-decision:d-proof-1",
+        "header": "Drink",
+        "question": "Tea or coffee?",
+        "options": [
+          {
+            "label": "Tea (Recommended)",
+            "description": "Choose tea."
+          },
+          {
+            "label": "Coffee",
+            "description": "Choose coffee."
+          }
+        ]
+      }
+    ]
+  },
+  "tool_use_id": "exec-00000000-0000-4000-8000-00000000000d"
+}

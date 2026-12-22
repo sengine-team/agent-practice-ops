@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Agent Practice Ops T0 dispatcher every 30 seconds
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=30s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

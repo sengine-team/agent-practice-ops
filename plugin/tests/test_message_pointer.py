@@ -1,0 +1,1061 @@
+"""Regression tests: queued wakes type one short pointer into an idle, empty desk."""
+
+from __future__ import annotations
+
+import json
+import os
+import stat
+from typing import TYPE_CHECKING
+
+import pytest
+from agent_ops import (
+    briefs,
+    clean_wait,
+    cli,
+    cli_parallel,
+    decision_records,
+    desk_hook,
+    desk_wake,
+    dispatch_worktree,
+    divisions,
+    handoffs,
+    inbox_cutover,
+    message,
+    message_composer,
+    message_delivery,
+    message_focus_idle,
+    message_pointer,
+    offload_return,
+    offload_return_collect,
+    paths,
+    wake,
+)
+from agent_ops.commands import CommandResult
+from agent_ops.jsontypes import JsonObject
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+type Cap = pytest.CaptureFixture[str]
+type MP = pytest.MonkeyPatch
+EMPTY, DRAFT = "\u276f \n", "\u276f half-typed owner note\n"
+SURVEY = (
+    "● How is Claude doing this session? (optional)\n"
+    "  1: Bad    2: Fine   3: Good   0: Dismiss\n"
+    "\n"
+    "──────────────────────────────────────────\n"
+    "\u276f \n"
+    "──────────────────────────────────────────\n"
+    "  ⏵⏵ bypass permissions on (shift+tab to cycle)\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("screen", "draft"),
+    [
+        ("\u276f Auto mode: edits & safe commands auto-approved\n", False),
+        ("\u276f (shift+tab to cycle)\n", False),
+        (
+            "\u276f Auto mode: edits & safe commands auto-approved\n"
+            "(shift+tab to cycle)\n",
+            False,
+        ),
+        ("\u276f \n⏵⏵ bypass permissions on (shift+tab to cycle)\n", False),
+        (
+            "│ \u276f \n"
+            "│ ⏵⏵ auto mode: edits & safe commands auto-approved "
+            "(shift+tab to cycle) · ← 2 agents │\n",
+            False,
+        ),
+        (
+            "\u276f check the restored desk\n"
+            "⏵⏵ bypass permissions on (shift+tab to cycle)\n",
+            True,
+        ),
+        (
+            "\u276f explain why Auto mode: edits & safe commands auto-approved\n"
+            "appears in the restored desk\n",
+            True,
+        ),
+    ],
+)
+def test_agy_composer_placeholders_are_empty_but_real_drafts_hold(
+    screen: str, draft: bool
+) -> None:
+    assert message_pointer.draft_in_composer(screen) is draft
+
+
+FAKE_HERDR = """#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+root, args = Path(os.environ["FAKE_HERDR"]), sys.argv[1:]
+with (root / "calls.jsonl").open("a", encoding="utf-8") as log:
+    log.write(json.dumps(args) + "\\n")
+desk = json.loads((root / "desk.json").read_text(encoding="utf-8"))
+screen = desk.pop("screen")
+ws = {"workspace_id": "wTT", "label": "oversee"}
+out = {("agent", "list"): {"agents": [desk]}, ("agent", "get"): {"agent": desk}, ("workspace", "get"): {"workspace": ws}, ("workspace", "list"): {"workspaces": [ws]}}
+if tuple(args[:2]) in out: print(json.dumps({"result": out[tuple(args[:2])]}))
+elif args[:2] == ["agent", "read"]: sys.stdout.write(screen)
+elif args[:2] != ["agent", "prompt"]: raise SystemExit(1)
+"""
+
+
+class Desk:
+    """A fake Herdr exposing one leader desk and recording every call."""
+
+    def __init__(self, tmp_path: Path, mp: MP) -> None:
+        self.root = tmp_path / "herdr"
+        bindir = self.root / "bin"
+        bindir.mkdir(parents=True)
+        tool = bindir / "herdr"
+        _ = tool.write_text(FAKE_HERDR, encoding="utf-8")
+        tool.chmod(tool.stat().st_mode | stat.S_IXUSR)
+        mp.setenv("FAKE_HERDR", str(self.root))
+        mp.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
+        self.set()
+
+    def set(
+        self,
+        status: str = "idle",
+        *,
+        focused: bool = False,
+        screen: str = EMPTY,
+        name: str = "ovr-sys",
+        ready: bool = True,
+        **extra: object,
+    ) -> None:
+        d: dict[str, object] = {
+            "name": name,
+            "pane_id": "wTT:p1",
+            "workspace_id": "wTT",
+            "tab_id": "t1",
+            "agent_status": status,
+            "focused": focused,
+            "screen": screen,
+            "interactive_ready": ready and status in {"idle", "done"},
+            **extra,
+        }
+        _ = (self.root / "desk.json").write_text(json.dumps(d), encoding="utf-8")
+
+    def prompts(self) -> list[list[str]]:
+        log = self.root / "calls.jsonl"
+        lines = log.read_text().splitlines() if log.exists() else []
+        return [c for ln in lines if (c := json.loads(ln))[:2] == ["agent", "prompt"]]
+
+
+@pytest.fixture
+def desk(tmp_path: Path, monkeypatch: MP) -> Desk:
+    cfg = tmp_path / "config" / "agent-ops"
+    cfg.mkdir(parents=True)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(cfg.parent))
+    _ = (cfg / "config.toml").write_text('[divisions.sysadmin]\nshort = "sys"\n')
+    return Desk(tmp_path, monkeypatch)
+
+
+def _deliver(capsys: Cap, division: str = "sys", *, now: float | None = None) -> str:
+    scope = ["--division", division] if division else []
+    assert cli.main(["handoff", "deliver", "--skip-messages", *scope], now=now) == 0
+    return capsys.readouterr().out
+
+
+def _queue(title: str) -> None:
+    _ = handoffs.add_handoff(handoffs.HandoffInput("sys", title, "Check the mount"))
+
+
+def test_handoff_deliver_types_one_pointer_into_idle_empty_desk(
+    desk: Desk, capsys: Cap
+) -> None:
+    _queue("Check the mount")
+    assert "Pane notified: 1 pointer(s)." in _deliver(capsys)
+    [prompt] = desk.prompts()
+    assert prompt[:3] == ["agent", "prompt", "ovr-sys"]
+    assert "agent-ops handoff list --division sysadmin --inbox" in prompt[3]
+    assert "\n" not in prompt[3]
+    assert "Inbox newly queued: 0 notice(s)." in _deliver(capsys)
+    assert len(desk.prompts()) == 1
+
+
+@pytest.mark.parametrize(
+    ("status", "focused", "screen", "name"),
+    [
+        ("working", False, EMPTY, "ovr-sys"),
+        ("idle", True, EMPTY, "ovr-sys"),
+        ("idle", False, DRAFT, "ovr-sys"),
+        ("idle", False, "no composer on screen\n", "ovr-sys"),
+        ("idle", False, SURVEY, "ovr-sys"),
+        ("blocked", False, EMPTY, "ovr-sys"),
+        ("working", False, EMPTY, "ao-cv-justfile-ff7f"),
+    ],
+)
+def test_busy_or_drafting_agent_holds_the_pointer_until_it_is_idle(
+    desk: Desk, capsys: Cap, status: str, focused: bool, screen: str, name: str
+) -> None:
+    desk.set(status, focused=focused, screen=screen, name=name)
+    if name == "ovr-sys":
+        _queue("Check the mount")
+    else:
+        assert wake.wake_agent(name, "Check the justfile").outcome == "queued"
+    assert f"inbox pointer held for {name}" in _deliver(capsys, "")
+    assert desk.prompts() == []
+    desk.set(name=name)
+    assert f"typed inbox pointer into {name}" in _deliver(capsys, "")
+    assert len(desk.prompts()) == 1
+
+
+def test_session_rating_survey_holds_without_sending_keys() -> None:
+    calls: list[list[str]] = []
+
+    def herdr(args: list[str]) -> CommandResult:
+        calls.append(args)
+        return CommandResult(0, SURVEY)
+
+    agent = {"name": "ovr-sys", "agent_status": "idle"}
+    hold = message_pointer.idle_hold("ovr-sys", agent, herdr)
+    assert hold == "ovr-sys has the session-rating prompt open; held until it closes"
+    assert calls == [["agent", "read", "ovr-sys", "--source", "visible"]]
+
+
+def test_acknowledged_inbox_drops_the_pointer_without_typing(
+    desk: Desk, capsys: Cap
+) -> None:
+    desk.set("working")
+    _queue("Check the mount")
+    _ = _deliver(capsys)
+    for item in handoffs.list_handoffs("sysadmin", inbox=True):
+        assert handoffs.acknowledge(item, now=5.0) is not None
+    desk.set()
+    assert "inbox pointer" not in _deliver(capsys)
+    assert desk.prompts() == []
+
+
+def test_ack_of_a_delivered_route_handoff_clears_its_notice(
+    desk: Desk, capsys: Cap, monkeypatch: MP
+) -> None:
+    desk.set("working")
+    inp = handoffs.HandoffInput("sys", "Inspect Herdr dialog", "Check the mount")
+    route = handoffs.add_handoff(inp, receipt="h-b-20261213-2236-6208-route")
+    monkeypatch.setenv("AGENT_OPS_DIVISION", "sysadmin")
+    assert cli.main(["handoff", "ack", route.id]) == 1
+    assert "has not been delivered" in capsys.readouterr().err
+    assert not paths.events_file().is_file()
+    _ = _deliver(capsys)
+    for _ in range(2):
+        assert cli.main(["handoff", "ack", route.id]) == 0
+        receipt = json.loads(capsys.readouterr().out)
+        assert (receipt["id"], receipt["done"]) == (route.id, None)
+    desk.set()
+    assert "inbox pointer" not in _deliver(capsys)
+    assert desk.prompts() == []
+
+
+_DIVISION_DESKS = (
+    ("image-services", "image-gen", "ovr-image-gen"),
+    ("omarchy", "omarchy", "ovr-omarchy"),
+    ("scans", "scans", "ovr-scans"),
+    ("demo-child", "demo-kid", "ovr-demo-kid"),
+    ("data-engine", "data-eng", "ovr-data-eng"),
+)
+
+
+@pytest.mark.parametrize(("division", "short", "desk_name"), _DIVISION_DESKS)
+def test_division_rearm_skips_announced_unread_across_timer_passes(
+    desk: Desk, capsys: Cap, division: str, short: str, desk_name: str
+) -> None:
+    _append_config(f'\n[divisions.{division}]\nshort = "{short}"\n')
+    queue = f"agent:{division}"
+    notice = handoffs.Handoff(queue, "T", "M", inbox=True, id="h-1", created=100)
+    handoffs.write_handoffs(handoffs.division_file(queue, inbox=True), [notice])
+    moment = notice.created + wake.STUCK_HANDOFF_SECONDS
+    desk.set("done", name=desk_name)
+    assert f"typed inbox pointer into {desk_name}" in _deliver(
+        capsys, division, now=moment
+    )
+    watermark = wake.notified_mark(division)
+    os.utime(watermark, (moment, moment))
+    for interval in (1, 2):
+        later = moment + interval * wake.STUCK_HANDOFF_SECONDS
+        assert "Pane notified: 0 pointer(s)." in _deliver(capsys, division, now=later)
+        assert not wake.pointer_mark(division).exists()
+        if interval == 1:
+            _ = watermark.rename(watermark.with_name(f"{queue}.notified"))
+    assert len(desk.prompts()) == 1
+    assert (unread := handoffs.find_handoff(notice.id)) is not None
+    assert unread.delivered is None
+
+
+def test_stale_pointer_drops_and_manual_wake_can_realert(
+    desk: Desk, capsys: Cap
+) -> None:
+    queue = "sysadmin"
+    args = [
+        "message",
+        "ovr-sys",
+        "--kind",
+        "wake",
+        "--subject",
+        "Check the sys inbox",
+        "--body",
+        "Inspect the mount.",
+    ]
+    assert cli.main(args) == 0
+    _ = capsys.readouterr()
+    (notice,) = handoffs.list_handoffs(queue, inbox=True)
+    mark = wake.pointer_mark(queue)
+    _ = mark.write_text("ovr-sys", encoding="utf-8")
+    assert "Pane notified: 0 pointer(s)." in _deliver(capsys)
+    assert not mark.exists()
+
+    desk.set(screen=DRAFT)
+    assert cli.main(args) == 0
+    _ = capsys.readouterr()
+    assert len(desk.prompts()) == 1
+    assert mark.exists()
+    desk.set()
+    assert "Pane notified: 1 pointer(s)." in _deliver(capsys)
+    assert notice.id in desk.prompts()[-1][3]
+    assert handoffs.list_handoffs(queue, inbox=True) == [notice]
+
+
+@pytest.mark.parametrize("target", ["wTT:p1", "sys:ovr", "ovr-sys", "ovr:sys"])
+def test_wake_and_owed_pointer_resolve_the_same_desk(
+    desk: Desk, capsys: Cap, target: str
+) -> None:
+    args = ["message", target, "--kind", "wake", "--urgent", "--json", "--subject"]
+    desk.set(screen=DRAFT)
+    assert cli.main([*args, "check the sys inbox", "--body", "first"]) == 0
+    held = json.loads(capsys.readouterr().out)
+    assert (held["route"], held["status"]) == ("inbox", "queued")
+    assert ("pointer held" in held["detail"], desk.prompts()) == (True, [])
+    (notice,) = handoffs.list_handoffs("sysadmin", inbox=True)
+    assert (notice.id, notice.priority) == (held["wake_id"], "urgent")
+    assert handoffs.list_handoffs("agent:ovr-sys", inbox=True) == []
+    assert wake.pointer_mark("sysadmin").exists()
+    assert wake.queue_for("sys", "agent:sys") == "sysadmin"
+    _ = (old := wake.pointer_mark("agent:sys")).write_text("sys")
+    desk.set()
+    assert "typed inbox pointer into ovr-sys" in _deliver(capsys, "sys")
+    assert ("sysadmin --inbox" in desk.prompts()[0][3], old.exists()) == (True, False)
+
+
+def _append_config(text: str) -> None:
+    with divisions.config_path().open("a", encoding="utf-8") as config:
+        _ = config.write(text)
+
+
+def _oversee_notice(title: str, *, after: str = "") -> handoffs.Handoff:
+    item = handoffs.HandoffInput(
+        "oversee", title, "Inbox body", inbox=True, after_handoff=after
+    )
+    return handoffs.add_handoff(item)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(None, 1), ("true", 1), ("false", 0), ('"false"', 1)],
+)
+def test_oversee_pointer_defaults_on_and_honors_false(
+    desk: Desk, capsys: Cap, value: str | None, expected: int
+) -> None:
+    if value is not None:
+        _append_config(f"\n[oversee]\ninbox_pointer = {value}\n")
+    desk.set(name="oversee")
+    _ = _oversee_notice("Existing inbox item")
+    out = _deliver(capsys, "oversee")
+    assert "Inbox queued: 1 eligible unread notice(s)." in out
+    assert f"Pane notified: {expected} pointer(s)." in out
+    assert len(desk.prompts()) == expected
+
+
+@pytest.mark.parametrize(
+    ("status", "focused", "screen", "ready"),
+    [
+        ("working", False, EMPTY, True),
+        ("idle", True, EMPTY, True),
+        ("idle", False, DRAFT, True),
+        ("idle", False, EMPTY, False),
+    ],
+)
+def test_oversee_pointer_waits_for_the_shared_gate(
+    desk: Desk, capsys: Cap, status: str, focused: bool, screen: str, ready: bool
+) -> None:
+    _append_config("\n[oversee]\ninbox_pointer = true\n")
+    desk.set(status, name="oversee", focused=focused, screen=screen, ready=ready)
+    first = _oversee_notice("First")
+    _ = (_oversee_notice("Second"), _oversee_notice("Waiting", after="missing"))
+    assert "Inbox queued: 0 eligible unread notice(s)." in _deliver(capsys, "sys")
+    assert "Pane notified: 0 pointer(s)." in _deliver(capsys, "oversee")
+    assert desk.prompts() == []
+    desk.set("done", name="oversee")
+    assert "Pane notified: 1 pointer(s)." in _deliver(capsys, "oversee")
+    [prompt] = desk.prompts()
+    assert "2 unread inbox notice(s) for `oversee`" in prompt[3]
+    assert "Inbox body" not in prompt[3]
+    assert handoffs.acknowledge(first, now=5) is not None
+    assert "Pane notified: 0 pointer(s)." in _deliver(capsys, "oversee")
+    assert desk.prompts() == [prompt]
+    _ = _oversee_notice("New work")
+    assert "Pane notified: 1 pointer(s)." in _deliver(capsys, "")
+    assert len(desk.prompts()) == 2
+
+
+def test_oversee_pointer_keeps_watermark_for_briefly_unready_item(
+    desk: Desk, capsys: Cap, monkeypatch: MP
+) -> None:
+    from agent_ops import handoffs_orders
+
+    _append_config("\n[oversee]\ninbox_pointer = true\n")
+    desk.set(name="oversee")
+    first = _oversee_notice("Announced first")
+    assert "Pane notified: 1 pointer(s)." in _deliver(capsys, "oversee")
+    held: set[str] = {first.id}
+    ready = handoffs_orders.delivery_ready
+    monkeypatch.setattr(
+        handoffs_orders,
+        "delivery_ready",
+        lambda item, moment, obsolete: (
+            item.id not in held and ready(item, moment, obsolete)
+        ),
+    )
+    _ = _oversee_notice("Second while first is held")
+    assert "Pane notified: 1 pointer(s)." in _deliver(capsys, "oversee")
+    held.clear()
+    assert "Pane notified: 0 pointer(s)." in _deliver(capsys, "oversee")
+    assert len(desk.prompts()) == 2
+
+
+@pytest.mark.parametrize("mode", ["hold", "inbox", "invalid", "journal"])
+def test_oversee_pointer_respects_cutover_fences(
+    desk: Desk, capsys: Cap, mode: str
+) -> None:
+    _append_config("\n[oversee]\ninbox_pointer = true\n")
+    desk.set(name="oversee")
+    item = _oversee_notice("Existing inbox item")
+    if mode == "journal":
+        path = handoffs.handoffs_dir() / inbox_cutover.JOURNAL
+        divisions.write_json_list(path, [{**item.to_dict(), "id": "migration-test"}])
+    else:
+        _append_config(f'\n[inbox_cutover]\ndivision = "oversee"\nmode = "{mode}"\n')
+    assert "Pane notified: 0 pointer(s)." in _deliver(capsys, "oversee")
+    assert desk.prompts() == []
+
+
+def _integration(
+    did: str,
+    outcome: dispatch_worktree.IntegrateOutcome,
+    brief: str = "",
+    detail: str = "",
+) -> dispatch_worktree.IntegrateResult:
+    return dispatch_worktree.IntegrateResult(
+        did, outcome, f"dispatch/{did}", "/r", (), brief, detail, "sysadmin"
+    )
+
+
+def test_brief_add_and_tick_dispatches_wake_idle_lead(
+    desk: Desk, monkeypatch: MP
+) -> None:
+    base = ["brief", "add", "--division", "sys", "--title", "ok", "--summary", "done"]
+    assert cli.main([*base, "--severity", "info"]) == 0
+    assert desk.prompts() == []
+    assert cli.main([*base, "--severity", "info", "--run", "d-1"]) == 0
+    assert "--division sysadmin --inbox" in desk.prompts()[0][3]
+    for k, v in (("AGENT_OPS_CHAT_SUBJECT", "sys"), ("AGENT_OPS_DIVISION", "sysadmin")):
+        monkeypatch.setenv(k, v)
+        assert cli.main([*base, "--severity", "decision", "--run", "d-self"]) == 0
+        monkeypatch.delenv(k)
+    desk.set("working")
+    assert cli.main([*base, "--severity", "blocker", "--run", "d-2"]) == 0
+    assert len(desk.prompts()) == 1
+    desk.set()
+    assert cli.main(["tick-dispatches"]) == 0
+    assert len(desk.prompts()) == 2
+    woken: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        desk_wake, "wake_division", lambda t, r, **_k: woken.append((t, r)) or "awake"
+    )
+    held_mh = _integration("d-h", "pending", "mh-1", "hold")
+    pipe_hold = _integration(
+        "d-p", "pending", "mh-p", "merge hold mh-p on d-p (pipeline:r:review)"
+    )
+    for item in (
+        _integration("d-m", "merged"),
+        held_mh,
+        held_mh,
+        pipe_hold,
+        _integration("d-hb", "pending", "b-1", "open brief"),
+        _integration("d-c", "conflict", "b-2", "x.py"),
+        _integration("d-d", "deferred", "b-3", "dirty"),
+    ):
+        monkeypatch.setattr(cli_parallel, "integrate_completed", lambda i=item: [i])
+        assert cli.main(["tick-dispatches"]) == 0
+    # Only the lead-owned hold wakes: a merge needs no action.
+    assert len(desk.prompts()) == 3
+    assert len([w for w in woken if w[0] == "sysadmin"]) == 1
+
+
+def test_pending_dispatch_dedupes_across_archive_and_notifies_state_transitions(
+    desk: Desk, monkeypatch: MP
+) -> None:
+    inbox_path = handoffs.division_file("sysadmin", inbox=True)
+    held_rcpt = _integration(
+        "d-tr", "pending", "receipt-missing", "receipt-missing: missing receipt"
+    )
+    monkeypatch.setattr(cli_parallel, "integrate_completed", lambda: [held_rcpt])
+    assert cli.main(["tick-dispatches"]) == 0
+    assert len(desk.prompts()) == 1
+    assert len(handoffs.list_handoffs("sysadmin", inbox=True)) == 1
+    # Simulate lead closing and garden archiving the inbox notice.
+    divisions.write_json_list(inbox_path, [])
+    assert handoffs.list_handoffs("sysadmin", inbox=True) == []
+    assert cli.main(["tick-dispatches"]) == 0
+    assert len(desk.prompts()) == 1
+    assert handoffs.list_handoffs("sysadmin", inbox=True) == []
+    # A new hold emits once. The merge that ends it emits nothing.
+    for next_res in (
+        _integration("d-tr", "pending", "mh-1", "hold"),
+        _integration("d-tr", "merged"),
+    ):
+        monkeypatch.setattr(cli_parallel, "integrate_completed", lambda r=next_res: [r])
+        assert cli.main(["tick-dispatches"]) == 0
+        divisions.write_json_list(inbox_path, [])
+        assert cli.main(["tick-dispatches"]) == 0
+        assert len(desk.prompts()) == 2
+
+
+def _sys_notice(title: str, now: float) -> handoffs.Handoff:
+    return handoffs.add_handoff(
+        handoffs.HandoffInput("sysadmin", title, "body", inbox=True), now=now
+    )
+
+
+def test_consolidated_wake_pointer_lists_inline_notices_cap_and_older_count(
+    desk: Desk, capsys: Cap
+) -> None:
+    desk.set("working")
+    created = [_sys_notice(f"Notice {i:02d}", 100.0 + i) for i in range(1, 13)]
+    _ = wake.pointer_mark("sysadmin").write_text("ovr-sys", encoding="utf-8")
+    desk.set()
+    assert "typed inbox pointer into ovr-sys" in _deliver(capsys)
+    [first_prompt] = desk.prompts()
+    text = first_prompt[3]
+    assert "\n" not in text
+    assert "12 unread inbox notice(s) for `sysadmin`" in text
+    assert f"{created[-1].id}: Notice 12" in text
+    assert "+2 more" in text
+    assert "Notice 01" not in text
+    # Two new notices arrive while the first 12 stay unacked.
+    fresh_a = _sys_notice("Fresh A", 200.0)
+    fresh_b = _sys_notice("Fresh B", 201.0)
+    _ = wake.pointer_mark("sysadmin").write_text("ovr-sys", encoding="utf-8")
+    assert "typed inbox pointer into ovr-sys" in _deliver(capsys)
+    second_text = desk.prompts()[1][3]
+    assert (
+        "2 new unread inbox notice(s) for `sysadmin` (+12 older unread;" in second_text
+    )
+    assert f"{fresh_b.id}: Fresh B" in second_text
+    assert f"{fresh_a.id}: Fresh A" in second_text
+    assert "Notice 12" not in second_text
+    command = second_text.partition("Run `")[2].partition("`")[0].split()
+    assert command[0] == "agent-ops"
+    assert cli.main([*command[1:], "--json"]) == 0
+    shown = json.loads(capsys.readouterr().out)["handoffs"]
+    assert {row["id"] for row in shown} == {
+        item.id for item in (*created, fresh_a, fresh_b)
+    }
+
+
+def test_handoff_list_new_filter_and_batch_ack(
+    desk: Desk, capsys: Cap, monkeypatch: MP
+) -> None:
+    old1 = _sys_notice("Old 1", 10.0)
+    old2 = _sys_notice("Old 2", 11.0)
+    _ = wake.pointer_mark("sysadmin").write_text("ovr-sys", encoding="utf-8")
+    _ = _deliver(capsys)
+    new1 = _sys_notice("New 1", 20.0)
+    new2 = _sys_notice("New 2", 21.0)
+    _ = wake.pointer_mark("sysadmin").write_text("ovr-sys", encoding="utf-8")
+    _ = _deliver(capsys)
+    new3 = _sys_notice("New 3", 22.0)
+    for flag in ("--new", "--since-last-wake"):
+        assert cli.main(["handoff", "list", "--division", "sys", flag, "--json"]) == 0
+        got = [h["id"] for h in json.loads(capsys.readouterr().out)["handoffs"]]
+        assert got == [new3.id, new2.id, new1.id]
+    assert cli.main(["handoff", "list", "--division", "sys", "--inbox", "--new"]) == 0
+    assert "2 older unread" in capsys.readouterr().out
+    # Non-owner and invalid argument combinations are rejected.
+    monkeypatch.setenv("AGENT_OPS_DIVISION", "other")
+    assert cli.main(["handoff", "ack", "--division", "sys", "--new"]) == 1
+    _ = capsys.readouterr()
+    monkeypatch.setenv("AGENT_OPS_DIVISION", "sysadmin")
+    assert cli.main(["handoff", "ack"]) == 2
+    assert cli.main(["handoff", "ack", old1.id, "--new"]) == 2
+    assert cli.main(["handoff", "ack", "--division", "sys", "--new", "--all"]) == 2
+    monkeypatch.delenv("AGENT_OPS_DIVISION", raising=False)
+    monkeypatch.delenv("AGENT_RUNS_DIVISION", raising=False)
+    assert cli.main(["handoff", "ack", "--new"]) == 2
+    monkeypatch.setenv("AGENT_OPS_DIVISION", "sysadmin")
+    _ = capsys.readouterr()
+    # Batch-ack --new clears only the new batch; multi-ID ack handles partial failure.
+    assert cli.main(["handoff", "ack", "--division", "sys", "--new"]) == 0
+    batch = json.loads(capsys.readouterr().out)
+    assert batch["count"] == 3
+    assert {r["id"] for r in batch["acknowledged"]} == {new1.id, new2.id, new3.id}
+    assert cli.main(["handoff", "list", "--division", "sys", "--new", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["handoffs"] == []
+    assert cli.main(["handoff", "ack", old1.id, "h-missing"]) == 1
+    partial = json.loads(capsys.readouterr().out)
+    assert (partial["count"], partial["acknowledged"][0]["id"]) == (1, old1.id)
+    assert cli.main(["handoff", "ack", old2.id]) == 0
+    _ = capsys.readouterr()
+    assert handoffs.list_handoffs("sysadmin", inbox=True) == []
+    # Legacy batch-0 .notified entries are excluded from --new while newer items show.
+    legacy = _sys_notice("Legacy", 28.0)
+    divisions.write_json_list(wake.notified_mark("sysadmin"), [{"id": legacy.id}])
+    fresh = _sys_notice("After legacy", 29.0)
+    assert cli.main(["handoff", "list", "--division", "sys", "--new", "--json"]) == 0
+    assert [h["id"] for h in json.loads(capsys.readouterr().out)["handoffs"]] == [
+        fresh.id
+    ]
+    # Batch-ack --all clears all unread notices in one call.
+    assert cli.main(["handoff", "ack", "--division", "sys", "--all"]) == 0
+    assert json.loads(capsys.readouterr().out)["count"] == 2
+    assert handoffs.list_handoffs("sysadmin", inbox=True) == []
+    # Generic wake wrapper titles extract concise single-line labels.
+    bullet_item = handoffs.Handoff(
+        id="h-1",
+        division="sysadmin",
+        title="Message for ovr-sys",
+        message="New handoff queued:\n- h-9: **Mount disk** — full details",
+        created=1.0,
+        inbox=True,
+    )
+    assert wake.notice_label(bullet_item) == "h-9: Mount disk"
+
+
+def test_direct_add_brief_oversee_and_offload_relay_wake_desks(
+    desk: Desk, tmp_path: Path, monkeypatch: MP
+) -> None:
+    assert cli.main(["brief", "list", "--division", "sys"]) == 0
+    _ = briefs.add_brief(briefs.BriefInput("sysadmin", "Plain", "No wake", "info"))
+    assert desk.prompts() == []
+    item = briefs.BriefInput("sysadmin", "Stale", "Escalated", "blocker")
+    _ = briefs.add_brief(item, reuse_open=True)
+    _ = briefs.add_brief(item, reuse_open=True)
+    assert len(desk.prompts()) == 1
+    assert "--division sysadmin --inbox" in desk.prompts()[0][3]
+
+    _append_config("\n[oversee]\ninbox_pointer = true\n")
+    desk.set(name="oversee")
+    ovr = briefs.add_brief(briefs.BriefInput("oversee", "Corrupt", "Moved", "blocker"))
+    assert any(
+        ovr.id in h.message for h in handoffs.list_handoffs("oversee", inbox=True)
+    )
+    assert len(desk.prompts()) == 2
+    assert desk.prompts()[1][2] == "oversee"
+
+    desk.set(name="ovr-sys")
+    rec = offload_return.RemoteDispatch(
+        "d-offload",
+        "sysadmin",
+        str(tmp_path / "r"),
+        "investigate",
+        "laptop",
+        "lx",
+        "/w",
+        created_at=1.0,
+    )
+    offload_return.remember(rec)
+    rows = [
+        {
+            "id": "b-20261215-1300-abcd",
+            "division": "sysadmin",
+            "title": "Investigation done",
+            "summary": "Found root cause",
+            "severity": "info",
+            "created": 2.0,
+            "repo": "r",
+            "run_id": "d-offload",
+            "resolved": None,
+        }
+    ]
+    monkeypatch.setattr(cli_parallel, "integrate_completed", list)
+    monkeypatch.setattr(
+        offload_return_collect,
+        "make_runner",
+        lambda *_a, **_k: lambda _argv: CommandResult(0, json.dumps(rows)),
+    )
+    assert cli.main(["tick-dispatches"]) == 0
+    assert len(desk.prompts()) == 3
+    assert cli.main(["tick-dispatches"]) == 0
+    assert len(desk.prompts()) == 3
+
+    clean_wait.report_expired(
+        divisions.state_path(),
+        {"p1": "closed"},
+        {"p1": ("24h", "sysadmin")},
+        dry_run=False,
+    )
+    assert len(desk.prompts()) == 3
+    req = message.DeliveryRequest("w1", "Subj", "Body")
+    _ = message_composer.target_gone(
+        req, JsonObject(division="sysadmin"), "d-gone", None
+    )
+    assert len(desk.prompts()) == 4
+
+
+def test_focused_empty_composer_delivers_after_60s_stability(
+    desk: Desk, capsys: Cap, monkeypatch: MP
+) -> None:
+    clock = [1000.0]
+    monkeypatch.setattr(message_focus_idle.time, "time", lambda: clock[0])
+    desk.set(focused=True, state_change_seq=5, revision=1)
+    _queue("Check the mount")
+    assert "is focused; held until the composer is idle" in _deliver(capsys)
+    assert desk.prompts() == []
+    clock[0] = 1059.0
+    assert "is focused; held until the composer is idle" in _deliver(capsys)
+    assert desk.prompts() == []
+    clock[0] = 1060.0
+    assert "typed inbox pointer into ovr-sys" in _deliver(capsys)
+    assert len(desk.prompts()) == 1
+    assert not wake.pointer_mark("sysadmin").with_suffix(".focus-idle").exists()
+
+
+def test_focused_draft_or_activity_resets_idle_window(
+    desk: Desk, capsys: Cap, monkeypatch: MP
+) -> None:
+    clock = [2000.0]
+    monkeypatch.setattr(message_focus_idle.time, "time", lambda: clock[0])
+    desk.set(focused=True, state_change_seq=10)
+    _queue("Check the mount")
+    assert "inbox pointer held for ovr-sys" in _deliver(capsys)
+    clock[0] = 2050.0
+    desk.set(focused=True, screen=DRAFT, state_change_seq=10)
+    assert "has a draft in the composer" in _deliver(capsys)
+    clock[0] = 2065.0
+    desk.set(focused=True, screen=EMPTY, state_change_seq=10)
+    assert "is focused; held until the composer is idle" in _deliver(capsys)
+    clock[0] = 2124.0
+    assert "is focused; held until the composer is idle" in _deliver(capsys)
+    clock[0] = 2130.0
+    desk.set(focused=True, screen="output\n\u276f \n", state_change_seq=11)
+    assert "is focused; held until the composer is idle" in _deliver(capsys)
+    clock[0] = 2190.0
+    assert "typed inbox pointer into ovr-sys" in _deliver(capsys)
+    assert len(desk.prompts()) == 1
+
+
+@pytest.mark.parametrize(
+    ("extra", "screen", "delivered"),
+    [
+        ({"last_input_unix_ms": 940_000}, EMPTY, True),
+        ({"last_input_unix_ms": 941_000}, EMPTY, False),
+        ({"last_input_unix_ms": 0}, EMPTY, False),
+        ({"last_input_unix_ms": 940_000}, DRAFT, False),
+        ({"last_input_unix": 940}, EMPTY, True),
+        ({"input_idle_seconds": 60.0}, EMPTY, True),
+        ({"input_idle_seconds": 59.0}, EMPTY, False),
+        ({"input_idle_seconds": -5.0}, EMPTY, False),
+    ],
+)
+def test_focused_herdr_input_timestamp_gates_immediate_delivery(
+    desk: Desk,
+    capsys: Cap,
+    monkeypatch: MP,
+    extra: dict[str, object],
+    screen: str,
+    delivered: bool,
+) -> None:
+    monkeypatch.setattr(message_focus_idle.time, "time", lambda: 1000.0)
+    desk.set(focused=True, screen=screen, **extra)
+    _queue("Check the mount")
+    out = _deliver(capsys)
+    if delivered:
+        assert "typed inbox pointer into ovr-sys" in out
+        assert len(desk.prompts()) == 1
+    else:
+        assert "inbox pointer held for ovr-sys" in out
+        assert desk.prompts() == []
+
+
+def test_oversee_focused_idle_delivers_after_60s(
+    desk: Desk, capsys: Cap, monkeypatch: MP
+) -> None:
+    _append_config("\n[oversee]\ninbox_pointer = true\n")
+    clock = [3000.0]
+    monkeypatch.setattr(message_focus_idle.time, "time", lambda: clock[0])
+    desk.set("idle", name="oversee", focused=True, screen=EMPTY, ready=True)
+    _ = _oversee_notice("Queued notice")
+    assert "Pane notified: 0 pointer(s)." in _deliver(capsys, "oversee")
+    clock[0] = 3060.0
+    assert "Pane notified: 1 pointer(s)." in _deliver(capsys, "oversee")
+    assert len(desk.prompts()) == 1
+
+
+def test_conflict_blocker_wakes_idle_lead_once(
+    desk: Desk, monkeypatch: MP, capsys: Cap
+) -> None:
+    assert cli.main(["brief", "list", "--division", "sys"]) == 0
+    _ = capsys.readouterr()
+    b = briefs.add_brief(
+        briefs.BriefInput("sysadmin", "Conflict", "app.py", "blocker", run_id="d-1")
+    )
+    assert len(desk.prompts()) == 1
+    mk = dispatch_worktree.IntegrateResult
+    res = mk("d-1", "conflict", "d/1", "/r", ("a.py",), b.id, "a.py", "sysadmin")
+    monkeypatch.setattr(cli_parallel, "integrate_completed", lambda: [res])
+    assert cli.main(["tick-dispatches"]) == 0
+    assert len(desk.prompts()) == 1
+
+
+def test_decisions_tick_wakes_silent_brief_unblocks_review_note_and_pushes_oversee(
+    desk: Desk, capsys: Cap
+) -> None:
+    desk_hook.clear()
+    desk.set(name="oversee")
+    bi = briefs.BriefInput
+    first = briefs.add_brief(
+        bi("sysadmin", "First", "Choice 1\nescalate: oversee"), now=10
+    )
+    second = briefs.add_brief(
+        bi("sysadmin", "Second", "Choice 2\nescalate: oversee"), now=11
+    )
+    assert handoffs.list_handoffs("sysadmin", inbox=True) == []
+    assert cli.main(["decisions", "tick"], now=100) == 0
+    assert [h for h in handoffs.list_handoffs("sysadmin") if not h.inbox] == []
+    assert len(handoffs.list_handoffs("sysadmin", inbox=True)) == 2
+    assert wake.pointer_mark("sysadmin").exists()
+    assert [p[2] for p in desk.prompts()] == ["oversee"]
+    prov = JsonObject(
+        basis="owner-choice", **dict.fromkeys(decision_records.PROVENANCE_FIELDS, "ok")
+    )
+    assert decision_records.qualify(first.id, prov)
+    assert cli.main(["decisions", "tick"], now=101) == 0
+    notes = {r["id"]: r.get("notified") for r in decision_records.list_decisions()}
+    assert notes[first.id] == f"decision:{first.id}:active"
+    assert notes[second.id] == f"decision:{second.id}:review"
+    assert len(desk.prompts()) == 2
+    assert cli.main(["brief", "resolve", first.id]) == 1
+    assert "owned by decisions" in capsys.readouterr().err
+    third = briefs.add_brief(
+        bi("sysadmin", "Third", "Choice 3\nescalate: oversee"), now=102
+    )
+    assert cli.main(["decisions", "tick"], now=103) == 0
+    notes = {r["id"]: r.get("notified") for r in decision_records.list_decisions()}
+    assert notes[third.id] == f"decision:{third.id}:review"
+    assert len(desk.prompts()) == 2
+    assert cli.main(["decisions", "tick"], now=104) == 0
+    assert len(desk.prompts()) == 2
+    assert len(handoffs.list_handoffs("sysadmin", inbox=True)) == 3
+    assert cli.main(["brief", "resolve", third.id]) == 0
+
+
+def test_rotate_nudge_route_reuse_and_snapshot_inbox(
+    desk: Desk, tmp_path: Path, capsys: Cap
+) -> None:
+    from agent_ops import prompt_snapshot, rotate, rotate_policy, route_spawn
+
+    sys_div = divisions.load_divisions()["sysadmin"]
+    ldr = rotate_policy.Leader(
+        "sysadmin",
+        sys_div,
+        "sys:ovr",
+        "wTT",
+        "idle",
+        "1",
+        "claude",
+        "ovr-sys",
+        "wTT:p1",
+    )
+    assert rotate.ask_for_note(ldr, "Note", "rotation-nudge").outcome == "queued"
+    assert wake.pointer_mark("sysadmin").exists()
+    ovr = rotate_policy.Leader(
+        None, None, "oversee", "wOV", "idle", "1", "claude", "oversee", "wOV:p1"
+    )
+    assert rotate.ask_for_note(ovr, "Note", "rotation-nudge").outcome == "queued"
+    assert "typed inbox pointer into ovr-sys" in _deliver(capsys)
+    desk.set(name="oversee")
+    assert "Pane notified: 1 pointer(s)." in _deliver(capsys, "oversee")
+
+    repo = tmp_path / "sys-repo"
+    repo.mkdir()
+    _append_config(f'\nrepos = ["{repo}"]\n')
+    ws = [{"workspace_id": "wTT", "label": "sys:ovr"}]
+    ag = [{"name": "ovr-sys", "workspace_id": "wTT", "pane_id": "wTT:p1"}]
+    reply = json.dumps({"result": {"workspaces": ws, "agents": ag}})
+    spec = route_spawn.RouteSpec("r-20261215-1800-aaaa", "Reuse", "G", repo, "claude")
+    res = route_spawn.spawn_route(lambda _a: CommandResult(0, reply, ""), spec)
+    assert (res.reused, res.prompt_error, wake.pointer_mark("sysadmin").exists()) == (
+        True,
+        "",
+        True,
+    )
+    snap = prompt_snapshot.render_oversee_prompt
+    assert "Message for ovr-sys" in snap("ovr-sys", "Base", division_name="sysadmin")
+    assert "Message for oversee" in snap("oversee", "Base", division_name="")
+    from agent_ops import division_status_cli
+    from agent_ops.division_status_cache import DisplayCache
+
+    root = divisions.state_path()
+    collected = division_status_cli.collect_handoffs(root, DisplayCache(root))
+    assert any("[inbox]" in line for line in collected.get("sysadmin", ()))
+    q = handoffs.add_handoff(handoffs.HandoffInput("sysadmin", "Q", "Body"), now=4.0)
+    queue, body = "agent:ovr-sys", f"- {q.id}: Q"
+    mirror = handoffs.Handoff(queue, "Mirror", body, id="h-m", created=4.5, inbox=True)
+    handoffs.write_handoffs(handoffs.division_file(queue, inbox=True), [mirror])
+    snap_sys = snap("ovr-sys", "Base", division_name="sysadmin")
+    assert (q.id in snap_sys, "Mirror" not in snap_sys) == (True, True)
+    for item in handoffs.list_handoffs("oversee", inbox=True):
+        assert handoffs.acknowledge(item, now=5.0) is not None
+    assert "Message for oversee" not in snap("oversee", "Base", division_name="")
+
+
+def test_tick_service_runs_handoff_deliver_without_skip_messages() -> None:
+    from pathlib import Path
+
+    unit = Path(__file__).parents[1] / "systemd" / "agent-ops-tick.service"
+    text = unit.read_text(encoding="utf-8")
+    assert "agent-ops tick-runner" in text
+    assert "--skip-messages" not in text
+
+
+def test_bootstrap_sender_preserves_terminal_receipt_states(tmp_path: Path) -> None:
+    from agent_ops import message_receipt_parse, message_receipts
+
+    opts = wake.WakeOptions(
+        key="bootstrap:d-20261215-1800-t", now=100.0, state_dir=tmp_path
+    )
+    assert message_receipt_parse.send_worker("w-t", "S", "B", opts).outcome == "queued"
+    (rcpt,) = message_receipts.list_receipts(root=tmp_path)
+    upd = message_receipts.ReceiptUpdate
+    rcpt = message_receipts.update_receipt(
+        rcpt, upd(state="delivered", detail="typed"), root=tmp_path
+    )
+    again = message_receipt_parse.send_worker("w-t", "S", "B", opts)
+    assert (again.outcome, again.status, again.detail) == (
+        "queued",
+        "delivered",
+        rcpt.id,
+    )
+    loaded = message_receipts.load_receipt(rcpt.id, root=tmp_path)
+    assert loaded is not None
+    assert loaded.detail == "typed"
+    exp_opts = wake.WakeOptions(
+        key="bootstrap:d-20261215-1800-e", now=100.0, state_dir=tmp_path
+    )
+    exp_res = message_receipt_parse.send_worker("w-t", "S", "B", exp_opts)
+    exp_rec = message_receipts.load_receipt(exp_res.detail, root=tmp_path)
+    assert exp_rec is not None
+    _ = message_receipts.update_receipt(
+        exp_rec, upd(state="expired", detail="timed out"), root=tmp_path
+    )
+    after = message_receipt_parse.send_worker("w-t", "S", "B", exp_opts)
+    assert (after.outcome, after.status, after.detail) == (
+        "failed",
+        "expired",
+        "timed out",
+    )
+    bad = wake.WakeOptions(herdr=lambda _a: "not-a-result", state_dir=tmp_path)
+    with pytest.raises(TypeError, match="CommandResult"):
+        message_receipt_parse.send_worker("w-t", "S", "B", bad)
+
+
+def test_handoff_priority_orders_cli_and_wake_pointer(desk: Desk, capsys: Cap) -> None:
+    priorities = [
+        ("Low", ["--priority", "low"]),
+        ("Normal", []),
+        ("High", ["--priority", "high"]),
+        ("Urgent", ["--urgent"]),
+    ]
+    for title, flags in priorities:
+        assert cli.main(["handoff", "add", "sys", title, "Body", *flags]) == 0
+        out = capsys.readouterr().out
+        assert (f"[{title.upper()}]" in out) == bool(flags)
+    with pytest.raises(SystemExit) as exc:
+        _ = cli.main(
+            ["handoff", "add", "sys", "Bad", "Body", "--urgent", "--priority", "low"]
+        )
+    assert exc.value.code == 2
+
+    args = ["handoff", "list", "--division", "sys"]
+    assert cli.main([*args, "--json"]) == 0
+    ordered = json.loads(capsys.readouterr().out)["handoffs"]
+    assert [(row["title"], row["priority"]) for row in ordered] == [
+        (title, title.lower()) for title, _ in reversed(priorities)
+    ]
+    assert cli.main(args) == 0
+    lines = capsys.readouterr().out.splitlines()
+    for line, (title, flags) in zip(lines[:4], reversed(priorities), strict=True):
+        state = f"{title.upper()} | " if flags else ""
+        assert f"[sysadmin | {state}queued] {title}" in line
+    assert cli.main([*args, "--urgent", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["handoffs"] == ordered[:1]
+
+    delivery = _deliver(capsys)
+    assert [delivery.index(title) for title, _ in reversed(priorities)] == sorted(
+        delivery.index(title) for title, _ in priorities
+    )
+    assert "[URGENT] -> sysadmin: Urgent" in delivery
+    [[_, _, _, prompt]] = desk.prompts()
+    assert "Agent Ops: [URGENT] 4 unread inbox notice(s) for `sysadmin`" in prompt
+    assert (
+        prompt.index("[URGENT] Urgent")
+        < prompt.index("[HIGH] High")
+        < prompt.index("Normal")
+    )
+    assert "[URGENT] [URGENT]" not in prompt
+    assert cli.main(["handoff", "done", ordered[0]["id"]]) == 0
+    assert [
+        item.priority for item in handoffs.list_handoffs("sysadmin", inbox=True)
+    ] == ["high", None, "low"]
+
+
+def test_flush_pointers_delivers_urgent_queue_before_normal_queue() -> None:
+    _ = handoffs.add_handoff(
+        handoffs.HandoffInput(
+            "alpha", "Normal work", "m", inbox=True, priority="normal"
+        ),
+        now=1.0,
+    )
+    _ = handoffs.add_handoff(
+        handoffs.HandoffInput("zeta", "Urgent fix", "m", inbox=True, priority="urgent"),
+        now=2.0,
+    )
+    _ = wake.pointer_mark("alpha").write_text("ovr-alpha", encoding="utf-8")
+    _ = wake.pointer_mark("zeta").write_text("ovr-zeta", encoding="utf-8")
+    prompted: list[tuple[str, str]] = []
+    agents = [
+        {
+            "name": "ovr-alpha",
+            "pane_id": "w1:p1",
+            "agent_status": "idle",
+            "interactive_ready": True,
+            "focused": False,
+        },
+        {
+            "name": "ovr-zeta",
+            "pane_id": "w1:p2",
+            "agent_status": "idle",
+            "interactive_ready": True,
+            "focused": False,
+        },
+    ]
+
+    def fake_herdr(argv: list[str]) -> CommandResult:
+        if argv[:2] == ["agent", "list"]:
+            return CommandResult(0, json.dumps({"result": {"agents": agents}}))
+        if argv[:2] == ["agent", "get"]:
+            hit = next(a for a in agents if a["name"] == argv[2])
+            return CommandResult(0, json.dumps({"result": {"agent": hit}}))
+        if argv[:2] == ["agent", "read"]:
+            return CommandResult(0, EMPTY)
+        if argv[:2] == ["agent", "prompt"]:
+            prompted.append((argv[2], argv[3]))
+            return CommandResult(0, "{}")
+        return CommandResult(1, "")
+
+    results = message_delivery.flush_pointers(herdr=fake_herdr)
+    assert [r.queue for r in results] == ["zeta", "alpha"]
+    assert [name for name, _ in prompted] == ["ovr-zeta", "ovr-alpha"]
+    assert "[URGENT]" in prompted[0][1]
+    assert "[URGENT]" not in prompted[1][1]

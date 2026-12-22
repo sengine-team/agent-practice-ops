@@ -1,0 +1,64 @@
+"""The standing owner chat of each desk, opened as the desk's first tab."""
+
+from __future__ import annotations
+
+import time
+from dataclasses import replace
+from typing import TYPE_CHECKING
+
+from agent_ops import chat, divisions
+from agent_ops.commands import make_runner
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+    from pathlib import Path
+
+    from agent_ops.commands import Runner
+    from agent_ops.dispatch_worker import DispatchOptions, PermFn
+
+
+def owner_subject(division: str) -> str:
+    """The standing owner chat subject for ``division`` (empty means oversee)."""
+    return f"{division or 'oversee'}-owner-chat"
+
+
+def home_workspace(division: str, known: Mapping[str, divisions.Division]) -> str:
+    """The desk workspace a chat bound to ``division`` opens in."""
+    return divisions.workspace_label(known.get(division) if division else None)
+
+
+def chat_workspace(explicit: str, division: str) -> str:
+    """``explicit``, else the bound division's desk, else oversee."""
+    return explicit or home_workspace(division, divisions.load_divisions())
+
+
+def ensure_owner_chat(
+    division: str,
+    workspace: str,
+    opts: DispatchOptions,
+    herdr: Runner,
+    *,
+    state_dir: Path | None = None,
+) -> chat.Opened:
+    """Adopt the division's live owner chat in ``workspace`` or open it there."""
+    slug = owner_subject(division)
+    old = next((s for s in chat.load_subjects(state_dir) if s.subject == slug), None)
+    name = division or "oversee"
+    base = old or chat.Subject(slug, f"{name} owner chat", created=time.time())
+    row = replace(base, division=name)
+    return chat.open_chat(row, opts, herdr, state_dir=state_dir, workspace=workspace)
+
+
+def owner_chat_hook(perm_fn: PermFn) -> Callable[[str], str]:
+    """Open or adopt the owner chat of the desk labelled ``workspace``."""
+
+    def ensure(workspace: str) -> str:
+        known = divisions.load_divisions()
+        labels = {divisions.workspace_label(d): n for n, d in known.items()}
+        role = perm_fn("investigate", 1, None)
+        opts = chat.DispatchOptions("", "", "investigate", permissions=role)
+        division = labels.get(workspace, "")
+        got = ensure_owner_chat(division, workspace, opts, make_runner("herdr"))
+        return got.error
+
+    return ensure

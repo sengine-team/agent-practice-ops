@@ -1,0 +1,26 @@
+{
+ "host": "claude",
+ "event": "PreToolUse",
+ "env_inherited": true,
+ "env": null,
+ "payload": {
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "transcript_path": "/home/user/.claude/projects/-srv-scratch-agent-ops-probe-repo/00000000-0000-4000-8000-000000000001.jsonl",
+  "cwd": "/srv/scratch/agent-ops-probe/repo",
+  "scratchpad_dir": "/tmp/claude-1000/-srv-scratch-agent-ops-probe-repo/00000000-0000-4000-8000-000000000001/scratchpad",
+  "prompt_id": "00000000-0000-4000-8000-000000000005",
+  "permission_mode": "auto",
+  "effort": {
+   "level": "medium"
+  },
+  "hook_event_name": "PreToolUse",
+  "tool_name": "ScheduleWakeup",
+  "tool_input": {
+   "delaySeconds": 60,
+   "reason": "User asked for the minimum 60 second delay between iterations.",
+   "prompt": "/loop run the bash command 'echo tick'. Pace yourself with the minimum 60 second delay. On the second iteration, stop the loop.",
+   "noop": false
+  },
+  "tool_use_id": "toolu_019yBnjxxcMkcTEzcL72EnQP"
+ }
+}

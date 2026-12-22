@@ -1,0 +1,12 @@
+[Unit]
+ConditionPathExistsGlob=%S/agent-ops/build-heartbeat*.json
+Description=Sample active Agent Ops builds
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/agent-ops build-progress sample
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:%h/.local/share/mise/shims
+TimeoutStartSec=4s
+TimeoutStopSec=1s
+KillMode=control-group
+SendSIGKILL=yes

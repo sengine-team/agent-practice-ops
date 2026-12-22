@@ -1,0 +1,8 @@
+[Unit]
+Description=Agent Practice Ops read-only daily agent sign-in check
+
+[Service]
+Type=oneshot
+TimeoutStartSec=300
+ExecStart=/bin/sh -c 'exec %h/.local/bin/agent-ops auth status --warn'
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:%h/.local/share/mise/shims

@@ -1,0 +1,487 @@
+"""Tests for --live verification, pre-install and post-install gates."""
+
+from __future__ import annotations
+
+import stat
+import subprocess
+from pathlib import Path
+
+import pytest
+from agent_ops import config
+from agent_ops.verification_contract import parse_contract
+from agent_ops.verification_gates import post_install_gate, pre_install_gate
+from agent_ops.verification_links import LinkDraft, add_links
+from agent_ops.verification_live import verify_live
+from agent_ops.verification_receipt import rows_of
+from agent_ops.verification_scratch import Limits
+from agent_ops.verification_verify import VerifyRequest, verify_sha
+
+PLAN_PATH = "docs/plans/sample.md"
+
+PLAN_WITH_LIVE = """\
+# Sample plan
+
+## Units
+
+| id | title |
+| --- | --- |
+| 1 | Path and live |
+
+## Acceptance contract
+
+```toml
+[[unit]]
+id = "1"
+title = "Path and live"
+check = [
+  { kind = "path", path = "hello.txt" },
+  { kind = "live", argv = ["agent-ops", "--help"], expect = "usage: agent-ops" },
+]
+```
+"""
+
+
+def _git(repo: Path, *args: str) -> str:
+    res = subprocess.run(
+        ["git", "-C", str(repo), *args],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return res.stdout.strip()
+
+
+def _init_repo_with_origin(tmp_path: Path) -> tuple[Path, Path, str]:
+    origin = tmp_path / "origin.git"
+    subprocess.run(
+        ["git", "init", "--bare", "--initial-branch=master", str(origin)],
+        check=True,
+        capture_output=True,
+    )
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "--initial-branch=master")
+    _git(repo, "config", "user.email", "test@example.com")
+    _git(repo, "config", "user.name", "Test")
+    _git(repo, "remote", "add", "origin", str(origin))
+    (repo / "hello.txt").write_text("hi\n", encoding="utf-8")
+    plan = repo / PLAN_PATH
+    plan.parent.mkdir(parents=True)
+    plan.write_text(PLAN_WITH_LIVE, encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "initial")
+    sha = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "push", "-u", "origin", "master")
+    return repo, origin, sha
+
+
+def _make_live_binary(
+    tmp_path: Path, sha: str, output: str = "usage: agent-ops"
+) -> Path:
+    script = tmp_path / "providers" / sha / "plugin" / "scripts" / "agent-ops"
+    script.parent.mkdir(parents=True, exist_ok=True)
+    script.write_text(
+        f"#!/usr/bin/env bash\nprintf '%s\\n' '{output}'\n", encoding="utf-8"
+    )
+    script.chmod(script.stat().st_mode | stat.S_IXUSR)
+    link = tmp_path / "bin" / "agent-ops"
+    link.parent.mkdir(parents=True, exist_ok=True)
+    if link.exists() or link.is_symlink():
+        link.unlink()
+    link.symlink_to(script)
+    return link
+
+
+def _link_unit(repo: Path, sha: str, unit: str = "1") -> None:
+    _ = add_links(LinkDraft(repo, (sha,), PLAN_PATH, unit, "d-test", "test"))
+
+
+def test_pre_install_refuses_candidate_not_on_origin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, _, _ = _init_repo_with_origin(tmp_path)
+    (repo / "extra.txt").write_text("local only\n", encoding="utf-8")
+    _git(repo, "add", "extra.txt")
+    _git(repo, "commit", "-m", "unpushed")
+    local_sha = _git(repo, "rev-parse", "HEAD")
+    _link_unit(repo, local_sha)
+
+    decision = pre_install_gate(repo, local_sha, (), mode="enforce")
+    assert decision.verdict == "refuse"
+    assert any("not reachable from origin" in r for r in decision.reasons)
+
+    obs = pre_install_gate(repo, local_sha, (), mode="observe")
+    assert obs.verdict == "would-refuse"
+
+
+def test_pre_install_refuses_failed_fetch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, _, sha = _init_repo_with_origin(tmp_path)
+    _link_unit(repo, sha)
+    _git(repo, "remote", "set-url", "origin", str(tmp_path / "missing-origin.git"))
+
+    decision = pre_install_gate(repo, sha, (), mode="enforce")
+    assert decision.verdict == "refuse"
+    assert any("fetch origin failed" in r for r in decision.reasons)
+
+
+def test_pre_install_refuses_missing_delivers_and_regression(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, _, sha1 = _init_repo_with_origin(tmp_path)
+    _link_unit(repo, sha1)
+
+    missing_flag = pre_install_gate(repo, sha1, None, mode="enforce")
+    assert missing_flag.verdict == "refuse"
+    assert any("--delivers" in r for r in missing_flag.reasons)
+
+    live_bin = _make_live_binary(tmp_path, sha1)
+    live_receipt = verify_live(
+        VerifyRequest(repo, repo / PLAN_PATH, ""), live_binary=live_bin
+    )
+    assert live_receipt["mode"] == "live"
+    assert live_receipt["commit"] == sha1
+
+    # Break hello.txt in a new pushed commit -> regresses unit 1 from shipped on live.
+    (repo / "hello.txt").unlink()
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "remove hello")
+    sha2 = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "push", "origin", "master")
+    _link_unit(repo, sha2)
+
+    regressed = pre_install_gate(repo, sha2, (), mode="enforce")
+    assert regressed.verdict == "refuse"
+    assert any("regressed unit" in r for r in regressed.reasons)
+
+
+def test_post_install_live_check_not_mismatch_and_failure_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, _, sha = _init_repo_with_origin(tmp_path)
+    _link_unit(repo, sha)
+
+    pre = pre_install_gate(repo, sha, (PLAN_PATH,), mode="enforce")
+    assert pre.verdict == "pass"
+
+    good_bin = _make_live_binary(tmp_path, sha, "usage: agent-ops")
+    post_ok = post_install_gate(
+        repo, sha, pre.receipts, mode="enforce", live_binary=good_bin
+    )
+    assert post_ok.verdict == "pass"
+    extra: dict[str, object] = {"id": "pre-only", "checks": []}
+    receipts = [
+        dict(row, units=[*rows_of(row["units"]), extra]) for row in pre.receipts
+    ]
+    omitted = post_install_gate(
+        repo, sha, receipts, mode="enforce", live_binary=good_bin
+    )
+    assert omitted.verdict == "refuse"
+    assert any("pre-only missing from post-install" in r for r in omitted.reasons)
+
+    bad_bin = _make_live_binary(tmp_path, sha, "broken output")
+    post_fail = post_install_gate(
+        repo, sha, pre.receipts, mode="enforce", live_binary=bad_bin
+    )
+    assert post_fail.verdict == "refuse"
+    assert any("live check failed" in r for r in post_fail.reasons)
+
+    wrong_sha = "1" * 40
+    wrong_bin = _make_live_binary(tmp_path, wrong_sha, "usage: agent-ops")
+    post_wrong = post_install_gate(
+        repo, sha, pre.receipts, mode="enforce", live_binary=wrong_bin
+    )
+    assert post_wrong.verdict == "refuse"
+    assert any("differs from candidate" in r for r in post_wrong.reasons)
+
+
+def test_verify_sha_and_live_receipts_differ_only_on_live_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, _, sha = _init_repo_with_origin(tmp_path)
+    _link_unit(repo, sha)
+
+    sha_receipt = verify_sha(VerifyRequest(repo, repo / PLAN_PATH, sha))
+    live_bin = _make_live_binary(tmp_path, sha, "usage: agent-ops")
+    live_receipt = verify_live(
+        VerifyRequest(repo, repo / PLAN_PATH, ""), live_binary=live_bin
+    )
+    assert sha_receipt["mode"] == "sha"
+    assert live_receipt["mode"] == "live"
+    assert live_receipt["commit"] == sha
+
+
+def _commit_plan(repo: Path, rel: str, text: str) -> str:
+    path = repo / rel
+    _ = path.write_text(text, encoding="utf-8")
+    _git(repo, "add", rel)
+    _git(repo, "commit", "-m", f"add {rel}")
+    _git(repo, "push", "origin", "master")
+    return _git(repo, "rev-parse", "HEAD")
+
+
+FILE_ONLY_NODE_PLAN = PLAN_WITH_LIVE.replace(
+    '{ kind = "path", path = "hello.txt" },',
+    '{ kind = "pytest", node = "tests/test_x.py" },',
+)
+
+NO_UNITS_TABLE_PLAN = PLAN_WITH_LIVE.replace(
+    "## Units\n\n| id | title |\n| --- | --- |\n| 1 | Path and live |\n", ""
+)
+
+
+def test_pre_install_reports_malformed_contracts_without_crashing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, _, _ = _init_repo_with_origin(tmp_path)
+    _ = _commit_plan(repo, "docs/plans/file-node.md", FILE_ONLY_NODE_PLAN)
+    sha = _commit_plan(repo, "docs/plans/no-units.md", NO_UNITS_TABLE_PLAN)
+
+    decision = pre_install_gate(repo, sha, (), mode="enforce")
+
+    assert decision.verdict == "refuse"
+    malformed = [r for r in decision.reasons if r.startswith("malformed contract")]
+    assert any("docs/plans/file-node.md" in r and "pytest test" in r for r in malformed)
+    assert any("docs/plans/no-units.md" in r and "units table" in r for r in malformed)
+    assert "docs/plans/file-node.md" in decision.partial_plans
+    assert [r.get("plan") for r in decision.receipts] == [PLAN_PATH]
+    observed = pre_install_gate(repo, sha, (), mode="observe")
+    assert observed.verdict == "would-refuse"
+
+
+def test_repository_plan_contracts_all_parse() -> None:
+    docs = Path(__file__).resolve().parents[2] / "docs"
+    plans = sorted([*docs.glob("plans/*.md"), *docs.glob("features/*.md")])
+    assert plans
+    for plan in plans:
+        _ = parse_contract(plan.read_text(encoding="utf-8"))
+
+
+def test_post_install_rejects_omitted_live_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, _, sha = _init_repo_with_origin(tmp_path)
+    _link_unit(repo, sha)
+    pre = pre_install_gate(repo, sha, (PLAN_PATH,), mode="enforce")
+    assert pre.verdict == "pass"
+    binary = _make_live_binary(tmp_path, sha)
+    good = post_install_gate(
+        repo, sha, pre.receipts, mode="enforce", live_binary=binary
+    )
+    assert good.verdict == "pass"
+    assert pre.receipt_ids
+    assert good.receipt_ids
+    first = good.receipts[0]
+    unit = rows_of(first["units"])[0]
+    checks = [c for c in rows_of(unit["checks"]) if c["kind"] != "live"]
+    partial = dict(first, units=[dict(unit, checks=checks)])
+    monkeypatch.setattr(
+        "agent_ops.verification_post_gate.verify_live", lambda *_a, **_kw: partial
+    )
+    result = post_install_gate(
+        repo, sha, pre.receipts, mode="enforce", live_binary=binary
+    )
+    assert result.verdict == "refuse"
+    assert result.receipt_ids == good.receipt_ids
+    assert any("live check" in reason for reason in result.reasons)
+
+
+def test_pre_install_reports_what_it_cannot_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, _, sha = _init_repo_with_origin(tmp_path)
+    _link_unit(repo, sha)
+
+    unknown = pre_install_gate(repo, "f" * 40, (), mode="enforce")
+    assert unknown.verdict == "refuse"
+    assert any("cannot read candidate" in r for r in unknown.reasons)
+
+    state = tmp_path / "state" / "agent-ops" / "verification" / "links.jsonl"
+    _ = state.write_text("not json\n", encoding="utf-8")
+    unreadable = pre_install_gate(repo, sha, (), mode="enforce")
+    assert unreadable.verdict == "refuse"
+    assert any(f"cannot verify {PLAN_PATH}" in r for r in unreadable.reasons)
+    assert pre_install_gate(repo, sha, ()).verdict == "would-refuse"
+
+
+def test_pre_install_sees_live_receipts_from_another_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, _, sha = _init_repo_with_origin(tmp_path)
+    _link_unit(repo, sha)
+    _ = verify_live(
+        VerifyRequest(repo, repo / PLAN_PATH, ""),
+        live_binary=_make_live_binary(tmp_path, sha),
+    )
+    (repo / "hello.txt").unlink()
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "remove hello")
+    _git(repo, "push", "origin", "master")
+    other = tmp_path / "other-checkout"
+    _git(repo, "worktree", "add", "--detach", str(other), "HEAD")
+
+    decision = pre_install_gate(other, "HEAD", (), mode="enforce")
+
+    assert decision.verdict == "refuse"
+    assert any("regressed unit" in r for r in decision.reasons)
+
+
+def test_install_gate_rules_are_known_to_the_config_loader(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    path = tmp_path / "agent-ops" / "config.toml"
+    path.parent.mkdir()
+    _ = path.write_text(
+        '[rules]\npre-install = "enforce"\npost-install = "enforce"\n',
+        encoding="utf-8",
+    )
+
+    loaded = config.load_config()
+
+    assert loaded.mode("pre-install") == loaded.mode("post-install") == "enforce"
+
+
+def _with_contract(repo: Path, checks: str) -> str:
+    """Replace the plan's contract with one unit, push it and return the commit."""
+    plan = repo / PLAN_PATH
+    head = plan.read_text(encoding="utf-8").partition("## Units")[0]
+    _ = plan.write_text(
+        f"{head}## Units\n\n| id | title |\n| --- | --- |\n| 1 | Unit |\n\n"
+        f'## Acceptance contract\n\n```toml\n[[unit]]\nid = "1"\n'
+        f"check = [{checks}]\n```\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "contract")
+    _git(repo, "push", "origin", "master")
+    return _git(repo, "rev-parse", "HEAD")
+
+
+_MANUAL = '{ kind = "manual", reviewer = "owner" }'
+_LIVE = '{ kind = "live", argv = ["agent-ops", "--help"], expect = "usage" }'
+
+
+@pytest.mark.parametrize("checks", [_MANUAL, _LIVE, f"{_MANUAL}, {_LIVE}"])
+def test_delivered_unit_only_checkable_later_is_listed_not_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, checks: str
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, _, _ = _init_repo_with_origin(tmp_path)
+    sha = _with_contract(repo, checks)
+
+    decision = pre_install_gate(repo, sha, (PLAN_PATH,), mode="enforce")
+
+    assert decision.verdict == "pass", decision.reasons
+    assert decision.deferred == (f"{PLAN_PATH}#1",)
+    assert decision.partial_plans == ()
+
+
+def test_unit_shipped_live_does_not_block_a_later_install(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, _, _ = _init_repo_with_origin(tmp_path)
+    sha = _with_contract(repo, _LIVE)
+    _link_unit(repo, sha)
+    live = verify_live(
+        VerifyRequest(repo, repo / PLAN_PATH, ""),
+        live_binary=_make_live_binary(tmp_path, sha),
+    )
+    assert [row["verdict"] for row in rows_of(live["units"])] == ["shipped"]
+
+    decision = pre_install_gate(repo, sha, (), mode="enforce")
+
+    assert decision.verdict == "pass", decision.reasons
+
+
+def _ship_live(tmp_path: Path, repo: Path, sha: str) -> None:
+    _link_unit(repo, sha)
+    _ = verify_live(
+        VerifyRequest(repo, repo / PLAN_PATH, ""),
+        live_binary=_make_live_binary(tmp_path, sha),
+    )
+
+
+def _break_and_push(repo: Path) -> None:
+    (repo / "hello.txt").unlink()
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "remove hello")
+    _git(repo, "push", "origin", "master")
+
+
+@pytest.mark.parametrize("source", ["removed-worktree", "clone"])
+def test_receipts_from_elsewhere_still_show_the_regression(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, origin, sha = _init_repo_with_origin(tmp_path)
+    other = tmp_path / "other"
+    if source == "clone":
+        _ = subprocess.run(["git", "clone", "-q", str(origin), str(other)], check=True)
+    else:
+        _git(repo, "worktree", "add", "--detach", str(other), sha)
+    _ship_live(tmp_path, other, sha)
+    if source == "removed-worktree":
+        _git(repo, "worktree", "remove", "--force", str(other))
+    _break_and_push(repo)
+
+    decision = pre_install_gate(repo, "HEAD", (), mode="enforce")
+
+    assert any("regressed unit" in r for r in decision.reasons), decision.reasons
+
+
+def test_damaged_receipts_are_reported_not_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, _, sha = _init_repo_with_origin(tmp_path)
+    _ship_live(tmp_path, repo, sha)
+    ledger = tmp_path / "state" / "agent-ops" / "verification" / "receipts.jsonl"
+    _ = ledger.write_text('{"plan": "docs/pl', encoding="utf-8")
+
+    decision = pre_install_gate(repo, sha, (), mode="enforce")
+
+    assert decision.verdict == "refuse"
+    assert any("could not check" in r and "receipts" in r for r in decision.reasons)
+    assert pre_install_gate(repo, sha, ()).verdict == "would-refuse"
+
+
+def test_timed_out_check_is_not_called_a_regression(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, _, _ = _init_repo_with_origin(tmp_path)
+    script = repo / "plugin" / "scripts" / "agent-ops"
+    script.parent.mkdir(parents=True)
+    _ = script.write_text("#!/bin/sh\necho usage\n", encoding="utf-8")
+    script.chmod(0o755)
+    sha = _with_contract(
+        repo,
+        '{ kind = "cli", argv = ["plugin/scripts/agent-ops"], expect = "usage" }',
+    )
+    _ship_live(tmp_path, repo, sha)
+    _ = script.write_text("#!/bin/sh\nexec sleep 5\n", encoding="utf-8")
+    _git(repo, "commit", "-am", "slow")
+    _git(repo, "push", "origin", "master")
+
+    for _attempt in range(2):  # A check that never ran must not erase history.
+        decision = pre_install_gate(
+            repo, "HEAD", (), mode="enforce", limits=Limits(0.5, 30)
+        )
+        assert decision.verdict == "refuse"
+        [reason] = decision.reasons
+        assert "could not check" in reason
+        assert "timed out" in reason
+        assert "regressed" not in reason

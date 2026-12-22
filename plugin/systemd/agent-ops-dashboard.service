@@ -1,0 +1,11 @@
+[Unit]
+Description=Agent Ops dashboard
+
+[Service]
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:%h/.local/share/mise/shims
+ExecStart=/usr/bin/env uv run --with waitress==3.0.2 --no-project %h/.local/bin/agent-ops dashboard serve --port 8765 --actions
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

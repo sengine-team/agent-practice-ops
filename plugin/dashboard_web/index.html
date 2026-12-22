@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent Ops Dashboard</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script type="module" src="/dashboard.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Agent Ops Dashboard</h1>
+    <nav aria-label="Views" id="views">
+      <button type="button" data-view="overview" aria-current="page">Overview</button>
+      <button type="button" data-view="work">Work</button>
+      <button type="button" data-view="decisions">Decisions</button>
+      <button type="button" data-view="usage">Usage</button>
+    </nav>
+  </header>
+  <main>
+    <form id="connect" hidden>
+      <label for="token">Dashboard token</label>
+      <input id="token" type="password" autocomplete="off" required>
+      <button type="submit">Connect</button>
+    </form>
+    <p id="status" role="status" aria-live="polite">Connecting to the dashboard…</p>
+    <div id="dashboard" hidden>
+      <nav aria-label="Lists" id="sections" hidden></nav>
+      <form id="filters" hidden>
+        <label id="search-filter">Search <input name="q" type="search" maxlength="128"></label>
+        <label id="division-filter">Division <input name="division" maxlength="128"></label>
+        <fieldset id="usage-filters" hidden>
+          <legend>Usage filters</legend>
+          <label>Window
+            <select name="window">
+              <option value="6h">6 hours</option>
+              <option value="24h" selected>24 hours</option>
+              <option value="7d">7 days</option>
+            </select>
+          </label>
+          <label>Group
+            <select name="group">
+              <option value="role">Role</option>
+              <option value="model">Model</option>
+              <option value="role_model">Role and model</option>
+              <option value="plugin">Plugin</option>
+              <option value="skill">Skill</option>
+              <option value="tool">Tool</option>
+              <option value="context">Context</option>
+            </select>
+          </label>
+          <label>Repository <input name="repo" maxlength="128"></label>
+          <label>Role <input name="role" maxlength="128"></label>
+          <label>Model <input name="model" maxlength="128"></label>
+        </fieldset>
+        <button type="submit">Apply filters</button>
+      </form>
+      <form id="jump" hidden>
+        <label for="target-id">Exact ID</label>
+        <input id="target-id" required maxlength="192" pattern="[A-Za-z0-9][A-Za-z0-9_.:\-]{0,191}">
+        <button type="submit">Open item</button>
+      </form>
+      <div class="panels" id="panels">
+        <section id="list" aria-label="Dashboard results">
+          <p id="count"></p>
+          <div id="results"></div>
+        </section>
+        <section id="detail" aria-label="Details" hidden>
+          <button id="back" type="button">Back to results</button>
+          <p id="detail-status"></p>
+          <div id="detail-content"></div>
+          <button id="review-action" type="button" hidden>Review action</button>
+          <form id="confirm-action" hidden>
+            <p id="action-scope"></p>
+            <label>Choice <select id="action-choice"></select></label>
+            <label id="action-label">Reply <textarea id="action-text" rows="3" maxlength="2048"></textarea></label>
+            <button type="submit">Confirm</button>
+            <button type="button" id="cancel-action">Cancel</button>
+          </form>
+          <p id="action-status" role="status"></p>
+        </section>
+      </div>
+      <p id="receipt-status" role="status"></p>
+      <button id="check-receipt" type="button" hidden>Check last request</button>
+    </div>
+  </main>
+</body>
+</html>

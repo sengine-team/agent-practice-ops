@@ -1,0 +1,256 @@
+name: ci
+
+# Owner directive 2026-12-19: no automatic runs, and at most one run a day.
+# Only a manual dispatch starts this workflow; the gate job then skips the
+# matrix when another run already started today (UTC) or when the last
+# successful run tested the same commit.
+"on":
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: daily gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      go: ${{ steps.decide.outputs.go }}
+    steps:
+      - name: Decide whether the matrix runs
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          today="$(date -u +%Y-%m-%d)"
+          runs="$(gh run list --repo "${REPO}" --workflow ci.yml --limit 100 \
+            --json databaseId,createdAt,headSha,conclusion)"
+          others_today="$(printf '%s' "${runs}" | jq --arg today "${today}" --argjson id "${RUN_ID}" \
+            '[.[] | select(.databaseId != $id and (.createdAt | startswith($today)))] | length')"
+          last_ok="$(printf '%s' "${runs}" | jq -r --argjson id "${RUN_ID}" \
+            '[.[] | select(.databaseId != $id and .conclusion == "success")][0].headSha // ""')"
+          go=true
+          if [ "${others_today}" -gt 0 ]; then
+            echo "Skip: ${others_today} other ci run(s) already started on ${today} UTC."
+            go=false
+          elif [ "${last_ok}" = "${HEAD_SHA}" ]; then
+            echo "Skip: the last successful run already tested ${HEAD_SHA}."
+            go=false
+          fi
+          echo "go=${go}" >> "${GITHUB_OUTPUT}"
+
+  ci:
+    name: ${{ matrix.os }}
+    needs: gate
+    if: needs.gate.outputs.go == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - name: Preserve LF line endings
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Set up uv and Python 3.13
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          python-version: "3.13"
+          enable-cache: false
+
+      - name: Sync the locked environment
+        run: uv sync --locked
+
+      - name: Install ShellCheck, shfmt, and jq
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends shellcheck jq
+          # Ubuntu's shfmt 3.12 rejects the spacing shfmt 3.14 writes for ((! remove)).
+          curl -fsSL -o /tmp/shfmt "https://github.com/mvdan/sh/releases/download/v3.14.1/shfmt_v3.14.1_linux_amd64"
+          echo "76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf  /tmp/shfmt" | sha256sum -c -
+          sudo install -m 755 /tmp/shfmt /usr/local/bin/shfmt
+          shfmt --version
+
+      # Named-module tests call the installed command's own interpreter.
+      # On Windows, uv installs an .exe trampoline. A one-line shebang .cmd
+      # earlier on PATH is the readable wrapper command_python already accepts.
+      - name: Install Agent Practice Sprawl
+        shell: bash
+        run: |
+          set -eu
+          uv tool install --python 3.13 "agent-practice-sprawl @ git+https://github.com/sengine-team/agent-practice-sprawl.git@fb31951054f8732283efd0408f9d4b8b8ed5cb63"
+          SPRAWL_TOOL_DIR="$(uv tool dir)"
+          SPRAWL_BIN_DIR="$(uv tool dir --bin)"
+          export SPRAWL_TOOL_DIR SPRAWL_BIN_DIR
+          echo "$SPRAWL_BIN_DIR" >> "$GITHUB_PATH"
+          uv run --locked python - <<'PY'
+          import os
+          import pathlib
+          import subprocess
+
+          tool_dir = pathlib.Path(os.environ["SPRAWL_TOOL_DIR"])
+          bin_dir = pathlib.Path(os.environ["SPRAWL_BIN_DIR"])
+          command = next(
+              (
+                  path
+                  for name in ("agent-practice-sprawl", "agent-practice-sprawl.exe")
+                  if (path := bin_dir / name).is_file()
+              ),
+              None,
+          )
+          if command is None:
+              raise SystemExit(f"No Sprawl command in {bin_dir}")
+          subprocess.run((str(command), "--version"), check=True)
+          if os.environ.get("RUNNER_OS") != "Windows":
+              raise SystemExit(0)
+          python = tool_dir / "agent-practice-sprawl" / "Scripts" / "python.exe"
+          if not python.is_file():
+              raise SystemExit(f"No Sprawl interpreter at {python}")
+          wrapper = pathlib.Path(os.environ["RUNNER_TEMP"]) / "sprawl-wrapper"
+          wrapper.mkdir(parents=True, exist_ok=True)
+          (wrapper / "agent-practice-sprawl.cmd").write_text(
+              "#!" + python.as_posix() + "\n",
+              encoding="utf-8",
+          )
+          with pathlib.Path(os.environ["GITHUB_PATH"]).open("a", encoding="utf-8") as path:
+              path.write(str(wrapper) + "\n")
+          PY
+
+      - name: Ruff
+        if: runner.os == 'Linux'
+        run: |
+          uv run --locked ruff check plugin/scripts plugin/hooks plugin/tests tests/codex_rollout_smoke.py tests/oversee_wake_smoke.py
+          uv run --locked ruff format --check plugin/scripts plugin/hooks plugin/tests tests/codex_rollout_smoke.py tests/oversee_wake_smoke.py
+
+      - name: basedpyright
+        if: runner.os == 'Linux'
+        working-directory: plugin
+        run: uv run --project .. --locked basedpyright scripts hooks
+
+      - name: ShellCheck and shfmt
+        if: runner.os == 'Linux'
+        run: |
+          shfmt -d install.sh scripts/install.bash plugin/hooks/grok/install_grok_hooks.sh tests/install-smoke.bash scripts/remote-workspace.bash tests/remote-workspace.bash scripts/ci-macos.bash
+          shellcheck install.sh scripts/install.bash plugin/hooks/grok/install_grok_hooks.sh tests/install-smoke.bash scripts/remote-workspace.bash tests/remote-workspace.bash scripts/ci-macos.bash
+
+      - name: Pytest
+        if: runner.os == 'Linux'
+        run: uv run --locked pytest
+
+      - name: Installer smoke
+        if: runner.os == 'Linux'
+        run: bash tests/install-smoke.bash
+
+      # macOS has fcntl and can run the suite. Skip Herdr launch, the /proc
+      # pane-tmp scanner, and the systemd --user scan. Those need a Linux host.
+      # Also skip the offload tests that run an offload host's commands
+      # locally: the probe reads /proc/meminfo, the busy check scans /proc,
+      # and the workspace quota calls GNU du -sb.
+      - name: Pytest without Linux host tests
+        if: runner.os == 'macOS'
+        run: |
+          uv run --locked pytest \
+            --ignore=plugin/tests/test_herdr_launch.py \
+            --ignore=plugin/tests/test_pane_tmp.py \
+            --deselect=plugin/tests/test_offload.py::test_probe_counts_herdr_result_agents \
+            --deselect=plugin/tests/test_offload.py::test_remote_warm_clone_resolves_repo_root_subdir_over_ssh \
+            --deselect=plugin/tests/test_offload_schedule.py::test_remote_workspace_syncs_dispatch_branch \
+            --deselect=plugin/tests/test_offload_schedule.py::test_cleanup_removes_only_clean_merged_expired_workspaces \
+            --deselect=plugin/tests/test_offload_schedule.py::test_cleanup_deletes_merged_branch_when_head_diverged \
+            --deselect=plugin/tests/test_offload_schedule.py::test_cleanup_uses_default_worktrees_when_workspace_root_empty \
+            -k "not test_scan_systemd_failed"
+
+      # Windows cannot import fcntl or pwd. Run the modules that never import
+      # them, without the Linux conftest that imports agent_ops.runs.
+      - name: Pytest without Unix-only modules
+        if: runner.os == 'Windows'
+        env:
+          PYTHONPATH: plugin/scripts
+        run: >-
+          uv run --locked pytest --noconftest
+          plugin/tests/test_agent_ops_pytest_timeout.py
+          plugin/tests/test_declare.py
+          plugin/tests/test_hook_files.py
+          plugin/tests/test_host_perms.py
+          plugin/tests/test_modules.py
+          plugin/tests/test_signature.py
+          plugin/tests/test_tiers.py
+
+      - name: Unix import shims for the Windows CLI
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -eu
+          shim="${RUNNER_TEMP}/unix-shim"
+          mkdir -p "${shim}"
+          cat >"${shim}/fcntl.py" <<'EOF'
+          LOCK_SH = 1
+          LOCK_EX = 2
+          LOCK_NB = 4
+          LOCK_UN = 8
+
+          def flock(fd, operation):
+              return None
+
+          def lockf(fd, operation, length=0, start=0, whence=0):
+              return None
+
+          def ioctl(fd, request, arg=0, mutate_flag=True):
+              raise OSError("ioctl is unavailable on this runner")
+          EOF
+          cat >"${shim}/pwd.py" <<'EOF'
+          import os
+          from collections import namedtuple
+
+          _pw = namedtuple(
+              "struct_passwd",
+              "pw_name pw_passwd pw_uid pw_gid pw_gecos pw_dir pw_shell",
+          )
+
+          def getpwuid(uid):
+              return _pw("runner", "x", uid, uid, "", os.path.expanduser("~"), "")
+
+          def getpwnam(name):
+              return _pw(name, "x", 0, 0, "", os.path.expanduser("~"), "")
+          EOF
+          cat >"${shim}/sitecustomize.py" <<'EOF'
+          import os
+
+          if not hasattr(os, "fchmod"):
+
+              def fchmod(fd, mode):
+                  return None
+
+              os.fchmod = fchmod
+          EOF
+
+      - name: CLI help
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          set -eu
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            export PYTHONPATH="${RUNNER_TEMP}/unix-shim"
+          fi
+          help_text="$(uv run --locked python plugin/scripts/agent-ops --help)"
+          printf '%s\n' "${help_text}" | grep -F 'usage: agent-ops'

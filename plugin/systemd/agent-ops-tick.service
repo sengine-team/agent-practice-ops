@@ -1,0 +1,9 @@
+[Unit]
+Wants=agent-ops-build-progress.service
+Description=Agent Practice Ops T0 dispatcher tick, executor recovery, worker pane cleanup, queued dispatch launch, Codex hook incidents, Herdr decisions, layout, and handoff delivery
+
+[Service]
+Type=oneshot
+TimeoutStartSec=120
+ExecStart=%h/.local/bin/agent-ops tick-runner
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:%h/.local/share/mise/shims

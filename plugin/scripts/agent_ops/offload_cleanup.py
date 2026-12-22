@@ -1,0 +1,101 @@
+"""Leftover merged dispatch branches and shared remote workspace SSH."""
+
+from __future__ import annotations
+
+import shlex
+from typing import TYPE_CHECKING
+
+from agent_ops.commands import make_runner
+from agent_ops.offload_host import PEER_SSH
+
+if TYPE_CHECKING:
+    from agent_ops.commands import CommandResult, Runner
+    from agent_ops.offload_host import OffloadHost
+
+
+def leftover_branches(
+    host: OffloadHost, ssh: Runner | None, dry_run: bool
+) -> tuple[str, ...]:
+    """Delete merged ``dispatch/*`` branches whose worktree is already gone."""
+    target = integration_branch(host, ssh)
+    if not target:
+        return ()
+    repo = shlex.quote(host.repo_root)
+    cmd = f"git -C {repo} branch --list 'dispatch/*' --format='%(refname:short)'"
+    err = f"could not list dispatch branches for {host.name!r}"
+    listed = ssh_ok(host, ssh, cmd, err)
+    return tuple(
+        b
+        for raw in listed.stdout.splitlines()
+        if (b := raw.strip()) and _take_leftover(host, ssh, (repo, target, b, dry_run))
+    )
+
+
+def ssh_bool(host: OffloadHost, ssh: Runner | None, cmd: str, err: str) -> bool:
+    """Run one remote predicate command (exit 0/1) and raise ``ValueError`` otherwise."""
+    done = ssh_run(host, ssh, cmd)
+    if done.returncode not in {0, 1}:
+        raise ValueError(done.stderr.strip() or err)
+    return done.returncode == 0
+
+
+def _take_leftover(
+    host: OffloadHost, ssh: Runner | None, spec: tuple[str, str, str, bool]
+) -> bool:
+    repo, target, branch, dry_run = spec
+    path = (
+        f"{host.workspace_root.rstrip('/')}/dispatch-{branch.removeprefix('dispatch/')}"
+    )
+    p_err = f"could not check workspace {path}"
+    m_cmd = f"git -C {repo} merge-base --is-ancestor {shlex.quote(branch)} {shlex.quote(target)}"
+    m_err = f"could not check merge of {branch}"
+    if ssh_bool(host, ssh, f"test -d {shlex.quote(path)}", p_err):
+        return False
+    if not ssh_bool(host, ssh, m_cmd, m_err):
+        return False
+    if not dry_run:
+        cmd = f"git -C {repo} branch -D {shlex.quote(branch)}"
+        _ = ssh_ok(host, ssh, cmd, f"could not delete leftover branch {branch}")
+    return True
+
+
+def integration_branch(host: OffloadHost, ssh: Runner | None) -> str:
+    """Return ``main`` or ``master`` when that ref exists on the remote repo."""
+    repo = shlex.quote(host.repo_root)
+    err = f"could not read integration branch on {host.name!r}"
+    for name in ("main", "master"):
+        if ssh_bool(host, ssh, f"git -C {repo} rev-parse --verify -q {name}", err):
+            return name
+    return ""
+
+
+def ssh_run(host: OffloadHost, ssh: Runner | None, command: str) -> CommandResult:
+    """Run one remote command on ``host.ssh_host`` over this machine's SSH master."""
+    args = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host.ssh_host, command)
+    return (make_runner(PEER_SSH, seconds=120.0) if ssh is None else ssh)(args)
+
+
+def ssh_ok(
+    host: OffloadHost, ssh: Runner | None, command: str, fallback: str
+) -> CommandResult:
+    """Run one remote command and raise ``ValueError`` on failure."""
+    done = ssh_run(host, ssh, command)
+    if done.returncode != 0:
+        raise ValueError(done.stderr.strip() or fallback)
+    return done
+
+
+def cwd_busy(host: OffloadHost, path: str, ssh: Runner | None) -> bool:
+    """Return True when any remote process currently has ``path`` as or under its cwd."""
+    script = (
+        "import sys; from pathlib import Path\n"
+        "r, p = Path(sys.argv[1]).resolve(), Path('/proc')\n"
+        "if not p.is_dir(): raise SystemExit(0)\n"
+        "for e in (x for x in p.iterdir() if x.name.isdigit()):\n"
+        " try: c = (e / 'cwd').readlink().resolve()\n"
+        " except OSError: continue\n"
+        " if c == r or r in c.parents: raise SystemExit(0)\n"
+        "raise SystemExit(1)\n"
+    )
+    cmd = f"python3 -c {shlex.quote(script)} {shlex.quote(path)}"
+    return ssh_run(host, ssh, cmd).returncode != 1

@@ -1,0 +1,64 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENT_RUNS_HOOK_HOST=codex python3 -B \"${CLAUDE_PLUGIN_ROOT}/hooks/common/hook.py\" SessionStart || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENT_RUNS_HOOK_HOST=codex python3 -B \"${CLAUDE_PLUGIN_ROOT}/hooks/common/hook.py\" UserPromptSubmit || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENT_RUNS_HOOK_HOST=codex python3 -B \"${CLAUDE_PLUGIN_ROOT}/hooks/common/hook.py\" PreToolUse || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENT_RUNS_HOOK_HOST=codex python3 -B \"${CLAUDE_PLUGIN_ROOT}/hooks/common/hook.py\" PostToolUse || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENT_RUNS_HOOK_HOST=codex python3 -B \"${CLAUDE_PLUGIN_ROOT}/hooks/common/hook.py\" Stop || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

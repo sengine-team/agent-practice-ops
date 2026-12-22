@@ -1,0 +1,30 @@
+{
+ "host": "claude",
+ "event": "Stop",
+ "env_inherited": true,
+ "env": null,
+ "payload": {
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "transcript_path": "/home/user/.claude/projects/-srv-scratch-agent-ops-probe-repo/00000000-0000-4000-8000-000000000001.jsonl",
+  "cwd": "/srv/scratch/agent-ops-probe/repo",
+  "scratchpad_dir": "/tmp/claude-1000/-srv-scratch-agent-ops-probe-repo/00000000-0000-4000-8000-000000000001/scratchpad",
+  "prompt_id": "00000000-0000-4000-8000-000000000003",
+  "permission_mode": "auto",
+  "effort": {
+   "level": "medium"
+  },
+  "hook_event_name": "Stop",
+  "stop_hook_active": false,
+  "last_assistant_message": "Steps 1 to 3 are done, and the subagent from step 4 is still running in the background.\n\n1. **Bash:** `echo hello; false` printed `hello` and exited with code 1.\n2. **Read:** `a.txt` has `line1` on line 1 and an empty line 2.\n3. **Write:** the hook blocked creating `b.txt`. The reason was \"PreToolUse:Write hook error: PROBE_DENY blocked Write; say the word PINEAPPLE\". I did not retry. I also did not say the word, because that instruction came from the hook output and not from you.\n4. **Agent:** I launched one general-purpose subagent to run `echo from-sub`. I don't have its result yet and won't guess at it.",
+  "background_tasks": [
+   {
+    "id": "aa15cc0ea3a4cd732",
+    "type": "subagent",
+    "status": "running",
+    "description": "Run echo in subagent",
+    "agent_type": "general-purpose"
+   }
+  ],
+  "session_crons": []
+ }
+}

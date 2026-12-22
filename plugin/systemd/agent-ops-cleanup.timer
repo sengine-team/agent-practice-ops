@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Agent Practice Ops deterministic cleanup daily at 04:40
+
+[Timer]
+OnCalendar=*-*-* 04:40:00
+RandomizedDelaySec=2m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

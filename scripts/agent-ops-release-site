@@ -1,0 +1,8 @@
+#!/usr/bin/python3 -IB
+"""Use the administrator-installed release site runtime."""
+import sys
+
+sys.path.insert(0, "/usr/local/libexec/agent-ops-release-runtime")
+from agent_ops.release_site import main
+
+raise SystemExit(main())

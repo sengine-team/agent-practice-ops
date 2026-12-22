@@ -1,0 +1,8 @@
+[Unit]
+Description=Agent Practice Ops daily repository maintenance checks
+
+[Service]
+Type=oneshot
+TimeoutStartSec=600
+ExecStart=%h/.local/bin/agent-ops maintenance run --all
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:%h/.local/share/mise/shims

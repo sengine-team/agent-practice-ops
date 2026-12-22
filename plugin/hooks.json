@@ -1,0 +1,49 @@
+{
+  "agent-ops": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "AGENT_RUNS_HOOK_HOST=agy python3 -I ./hooks/common/hook.py SessionStart",
+        "timeout": 10
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "AGENT_RUNS_HOOK_HOST=agy python3 -I ./hooks/common/hook.py PreInvocation",
+        "timeout": 10
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENT_RUNS_HOOK_HOST=agy python3 -I ./hooks/common/hook.py PreToolUse",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENT_RUNS_HOOK_HOST=agy python3 -I ./hooks/common/hook.py PostToolUse",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "AGENT_RUNS_HOOK_HOST=agy python3 -I ./hooks/common/hook.py Stop",
+        "timeout": 10
+      }
+    ]
+  }
+}

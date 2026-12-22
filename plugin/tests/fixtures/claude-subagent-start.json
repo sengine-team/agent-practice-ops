@@ -1,0 +1,16 @@
+{
+ "host": "claude",
+ "event": "SubagentStart",
+ "env_inherited": true,
+ "env": null,
+ "payload": {
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "transcript_path": "/home/user/.claude/projects/-srv-scratch-agent-ops-probe-repo/00000000-0000-4000-8000-000000000001.jsonl",
+  "cwd": "/srv/scratch/agent-ops-probe/repo",
+  "scratchpad_dir": "/tmp/claude-1000/-srv-scratch-agent-ops-probe-repo/00000000-0000-4000-8000-000000000001/scratchpad",
+  "prompt_id": "00000000-0000-4000-8000-000000000003",
+  "agent_id": "aa15cc0ea3a4cd732",
+  "agent_type": "general-purpose",
+  "hook_event_name": "SubagentStart"
+ }
+}

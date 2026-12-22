@@ -1,0 +1,19 @@
+{
+  "adapter": "claude",
+  "event": "PreToolUse",
+  "role": "investigate",
+  "seed": "fixture",
+  "command": "AGENT_RUNS_HOOK_HOST=claude python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/common/hook.py\" PreToolUse || true",
+  "argv": ["python3", "/plugin/hooks/common/hook.py", "PreToolUse"],
+  "effects": [],
+  "exit": 0,
+  "stderr": "",
+  "writes": ["events.jsonl", "events.jsonl.lock", "sessions", "pending", "newcomers", "telemetry"],
+  "conditions": ["normal", "contended", "full", "unwritable"],
+  "cases": [
+    {"id": "pass", "input": "ls", "stdout": "", "status": "ok"},
+    {"id": "deny", "input": "git commit -m synthetic", "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Dispatched `investigate` worker is read-only and may not run mutating shell commands.\"}}\n", "status": "ok"},
+    {"id": "malformed", "input": "{", "stdout": "", "status": "error"}
+  ],
+  "excluded": ["Codex", "Grok", "Antigravity", "unbound hooks", "other events", "tick", "historical workloads", "live hosts"]
+}
