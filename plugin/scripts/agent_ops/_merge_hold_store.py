@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from math import isfinite
-from typing import TYPE_CHECKING, Literal, TypedDict
+from typing import TYPE_CHECKING, Literal
 
 from agent_ops import divisions
 from agent_ops.jsontypes import JsonObject, is_list
@@ -14,6 +14,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from contextlib import AbstractContextManager
     from pathlib import Path
+
+    from agent_ops.retirement_config import RetirementExpectation
 
 
 type Authority = Literal["owner", "lead"]
@@ -131,15 +133,6 @@ def read_store(path: Path, *, exact: bool = False) -> list[Hold]:
 def load_holds(state_dir: Path | None = None) -> list[Hold]:
     """Every hold, open and released, oldest first."""
     return read_store(store_path(state_dir))
-
-
-class RetirementExpectation(TypedDict):
-    hold_id: str
-    repo: str
-    retired_tip: str
-    replacement_id: str
-    landed_oid: str
-    archive_ref: str
 
 
 def retirement_evidence(

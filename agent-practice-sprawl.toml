@@ -287,6 +287,7 @@ consumers = [
     "agent_ops.release_host",
     "agent_ops.release_rollout",
     "agent_ops.release_site",
+    "agent_ops.retirement_config",
     "agent_ops.routing_trial",
     "agent_ops.run_completion",
     "agent_ops.sprawl_approvals",
@@ -426,6 +427,7 @@ consumers = [
     "agent_ops.parallel_cli",
     "agent_ops.plan_provenance",
     "agent_ops.preempt",
+    "agent_ops.retirement_config",
     "agent_ops.rules",
     "agent_ops.run_adoption",
     "agent_ops.run_completion",
@@ -861,6 +863,7 @@ consumers = [
     "agent_ops.ready_evidence",
     "agent_ops.ready_plans",
     "agent_ops.recipe_exec",
+    "agent_ops.retirement_config",
     "agent_ops.run_completion",
     "agent_ops.sprawl_approvals",
     "agent_ops.sprawl_terms",
@@ -1114,6 +1117,21 @@ may_import = [
     "agent_ops.tools",
 ]
 consumers = ["agent_ops.cleanup"]
+
+[[module]]
+name = "agent_ops.retirement_config"
+paths = ["plugin/scripts/agent_ops/retirement_config.py"]
+tests = ["plugin/tests/test_retirement_config.py"]
+budget_lines = 310
+reason = "Machine-local retirement activation is configuration reading with its own fail-closed rules; the merge hold files are at their complexity limit. Budget is the measured size plus a small margin."
+owns = "Reading the retirement tables from config.toml and deciding whether a dispatch is fenced for retirement."
+capabilities = []
+may_import = [
+    "agent_ops.base",
+    "agent_ops.divisions",
+    "agent_ops.tools",
+]
+consumers = ["agent_ops.merge_holds"]
 
 [[module]]
 name = "agent_ops.cleanup_prune"
@@ -4005,6 +4023,7 @@ may_import = [
     "agent_ops.authority",
     "agent_ops.base",
     "agent_ops.divisions",
+    "agent_ops.retirement_config",
     "agent_ops.sidecars",
     "agent_ops.tools",
 ]
