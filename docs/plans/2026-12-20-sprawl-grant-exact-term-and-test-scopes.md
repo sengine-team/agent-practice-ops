@@ -167,12 +167,10 @@ A past `review_by` makes the row grant nothing. Nobody has to delete it.
 
 ### The terms travel with the grant to the exporter
 
-`_grants` must stop reducing rows to strings, or the exporter cannot check the
-terms. Unit u0 changes `_grants` to retain verified rows. Unit u3 extends the
-existing row path through `env_pairs` and `grant_lines`. It sends each
-`exact` row to `exact_keys(row, roots)` in `agent_ops.sprawl_exact`. Keep
-the u0 evidence checks for scoped ordinary rows and the existing builders
-for other ordinary rows.
+`_grants` must keep each row's terms, or the exporter cannot check them. It
+encodes an `exact` row as its evidence line. `env_pairs` then passes the row to
+`exact_keys` in `agent_ops.sprawl_exact`. Other rows keep their existing
+builders.
 
 Until that builder exists, an `exact` grant must export nothing.
 `sprawl_lines` today returns the grant string unchanged for any kind without a
@@ -370,328 +368,6 @@ entries. Compare the charter diff relative to the parent and run strict
 Sprawl with `--no-update` on the candidate. Run the scoped tests in `u1`
 and the full CI gate.
 
-## u0
-
-### Prerequisite to u1: scope the normal grant exporter
-
-The review in `b-20261221-0532-20f1` holds u1. Preserve
-`dispatch/d-20261221-0510-c40f` and its original worktree at
-`.worktrees/dispatch-d-20261221-0510-c40f`. Its reviewed commit is
-`d2a2b546265aa29816f3acd5749687ccfe20b701` and its sole parent is
-`829771f066b1b677897c3deb3ef8ad1f9a89baca`. The root
-`agent-practice-sprawl.toml` blobs are
-`296a9b66b722a5b491e00ab53d0d59e2f42403ee` at the parent and
-`00793d66a21a1b613727fd5602efde57e8305f81` at the candidate.
-The baseline blob is `eb99542eb7e2fb46bbc4d041054edc32603a38dc` in both.
-Keep receipt `b-20261221-0528-343a`, the offload ref above and hold
-`mh-20261221-0510-55dc`. Use a separate worktree for revisions.
-
-Land [u0](#u0) before rebuilding [u1](#u1). Reuse the existing row
-validation, export and landing paths. Add the proposed protected gate
-module described below. The normal validator admits
-an edge to a prospective endpoint after a valid new-module row supplies
-that name.
-The normal exporter discards row evidence and exports wider keys than u1
-needs. Carry validated evidence through that path in u0. This lets u0 pass
-its own normal gate without using its new exports, the held resolver or the
-later `exact` kind.
-
-| Existing file under `plugin/scripts/agent_ops/` | u0 responsibility |
-| --- | --- |
-| `sprawl_grant.py` | Record optional scoped evidence through the normal grant command and reject invalid or incomplete evidence before writing. |
-| `sprawl_approvals.py` | Validate the same evidence on read, match the decision and independent expert briefs, and keep verified rows intact through `env_pairs`. |
-| `sprawl_repo.py` | Read the root charter and tracked files from the named Git objects using existing Git access. |
-| `sprawl_exports.py` | Check the effective gate inputs against the approved evidence and derive only the approved charter keys. |
-
-The four approvals files cover row validation and export. The installed
-unit integrator also needs a change in `plugin/scripts/agent_ops/integrate.py`
-to enforce the proof before the ordinary check loop. Add regressions to
-`plugin/tests/test_sprawl_grant.py`, `plugin/tests/test_sprawl_approvals.py`
-and `plugin/tests/test_integrate.py`. Keep `decision_local.py` and
-`decision_briefs.py` on their current APIs. The approval lookups themselves
-must filter the rows.
-
-Measure the actual u0 parent and candidate, including owned tests.
-The approvals reference is 1,875 lines against its 1,700-line cap. Keep
-its candidate at or below the parent count by replacing existing logic.
-The landing reference is 1,118 against its 1,023-line cap. Keep it at or
-below its actual parent count. Keep `tests.integrate` within its 1,161-line
-cap. Before dispatch, the lead must approve the expanded existing-module
-scope and obtain independent review of its file list, existing public
-interfaces, imports, measurements and authority. Any cap change, charter
-edit or new dependency needs separate review and the applicable authority.
-Run the u0 table checks through the ordinary existing-module gate. The u0
-change cannot use the new scoped exporter or receipt as its own authority.
-The scoped proof in those checks uses fixtures to exercise the installed
-gate that u1 will use.
-
-For u1, add an optional `scope_evidence` object to the ordinary row.
-It carries `base_commit`, `candidate_commit`, `candidate_tree`, and
-`charter` with `path`, `base_blob` and `candidate_blob`. It carries
-`keys` for the row and `gate_keys` for the complete reviewed gate.
-An edge record adds `importers` and `public_targets`, using the complete
-repo-relative paths from the table above. A new-module record adds
-`source_paths`, `public_paths`, `test_paths`, `capabilities`, `external`,
-`budget_lines` and `measured_lines`. Validate those fields against Git
-contents, the charter diff and the reported measurements. Review the
-residual and baseline against the preserved evidence.
-
-The decision and independent expert briefs must each quote one full
-`scope-evidence <json>` line for the row. The JSON object contains the
-existing `repo`, `overseer`, `kind` and `target` fields and the full
-`scope_evidence` object. Use compact JSON with sorted object keys and
-sorted, unique arrays of strings. Use full Git object IDs and literal
-repo-relative file paths. Require the decision to attest to the named
-expert's independence. Scoped briefs carry no plain scope authorization.
-Deleting the evidence must leave the row invalid. The new-module row and
-every edge row that relies on it must name the same candidate, base,
-charter and complete gate keys.
-
-### Required proof at the installed integration gate
-
-The reviews in `b-20261221-0715-f9b6` and `b-20261221-0741-f866`
-found no verified deployed backend for this gate. Workers share an OS
-principal with the current writable run state, checkout and tools.
-`Approval.plan_sha` checks byte consistency, and the integration lock
-serializes integrators. Neither authenticates a writer.
-
-#### Prove the on-demand integrator in isolation
-
-Use a disposable OS instance with a dedicated integrator account, an
-unprivileged worker/check account and a separate administrator. Use the
-normal installer to stage built or copied Agent Ops and Sprawl artifacts
-and trusted configuration under administrator ownership. Start the
-integrator on demand. Its account alone writes the private durable approval
-and receipt state and the canonical fixture landing ref. Keep the
-canonical Git store and its configuration outside worker control. Import
-candidate objects into that store and validate the object IDs there.
-Document the fixture identities, ownership, launch command, installer
-receipt and tool identities. Demonstrate denied writes from the check
-account to the trusted tools, configuration, state and ref, including
-through Git. Use disposable identities and repos throughout.
-
-Run parent-relative Sprawl and ordinary candidate checks as the unprivileged
-account. Use fresh disposable workspaces with a fixed environment. Give them
-no integrator credentials, writable access to trusted paths or access to the
-integrator's private state. The integrator supplies the verified approval
-lines and observes the trusted checker invocation and its exit status across
-that boundary. Candidate code and worker messages cannot issue a receipt.
-Isolate candidate checks from the replay workspace and its inputs. Prove that
-checks see the exact reviewed tree. Prove that a failed invocation or changed
-input cannot produce a successful receipt.
-
-#### Enroll the exact approval
-
-In the fixture, use a distinct local approver UID for the owner role.
-Have the administrator create an enrollment inbox writable only by that
-UID, readable by the integrator and inaccessible to the worker. The fixture
-approval tool shows the full payload and its SHA-256 before confirmation.
-After confirmation it atomically places a canonical JSON record in the
-inbox with a unique enrollment ID, approver UID, payload bytes and digest.
-The integrator checks the inbox ownership and permissions and reads a
-regular file owned by the expected UID. Reject symlinks and unverifiable
-ownership. Read the record once, check the digest and all payload bindings
-against that snapshot, then save those same bytes to private state. Record
-the authenticated UID and consume the enrollment ID durably. Reject a
-different payload under a reused ID and prevent any reused ID from
-replacing the current enrollment. Refuse enrollment if the fixture entry
-point, protected inbox, record or verification is unavailable. Test both
-authorized enrollment and denial from worker and unrelated fixture UIDs.
-Initially require owner enrollment of every approval. A lead label,
-mutable brief or grant row cannot enroll an approval.
-The existing PAM authorization can authenticate an owner action, but the
-review established no Agent Ops action that presents and commits this
-payload. Production use of PAM would require a separately authorized
-dedicated action. Production lead enrollment would also require verified
-identity-to-remit mapping and owner-authorized provisioning.
-
-Register the scoped-required declaration in protected state. Bind it to the
-canonical repository and destination ref, run and unit, and the exact
-approved plan bytes and digest. Keep a positive protected classification for
-eligible ordinary units as well, so missing or unreadable state never implies
-ordinary eligibility. Authenticate changes to the declaration as new
-enrollment. Each immutable scoped approval pins the base tip, incoming
-commit, result tree, charter paths, base and candidate blobs, exact required
-scoped rows and their evidence, the complete key and division set, and the
-installed Agent Ops and Sprawl artifact identities. Verify installed artifacts
-and configuration before use. Require fresh enrollment and review for drift
-in approved inputs.
-
-#### Replay, publish and recover
-
-In the installed `agent-ops integrate` path, resolve the current protected
-ref and incoming commit and compare them to the approval. Build a tentative
-merge without moving the canonical ref. Verify its base and incoming parents
-and tree. In a disposable detached workspace, start at the approved base
-and materialize the approved tree in the index and worktree. Compare
-`git write-tree`, worktree contents and the Sprawl input inventory against
-the reviewed inputs. Use installed `check_env` with those inputs at replay
-time, compare the full approval output and run installed
-`agent-practice-sprawl check --strict --no-update` before ordinary checks.
-Sprawl must compare the proposed charter against the approved base.
-
-Only the integrator records a successful replay. The durable receipt binds
-the immutable approval, exact tentative merge commit and parents, result
-tree, installed artifact identities, full approval output and strict check
-result. Verify it before ordinary checks. After all checks pass, the protected
-writer serializes approval and classification changes, including replacement
-or revocation, with final validation and ref publication. Under that same
-serialization, re-read the current protected classification and approval,
-verify that they still match the checked inputs and receipt, and publish the
-exact checked commit by compare-and-swap against the approved ref tip.
-If the approval or classification changed, block publication even if the
-ref tip is unchanged. Require fresh review and enrollment for the new inputs.
-If the tip changed, preserve the new tip and block until there is fresh
-review and enrollment for the new base. On restart, reload protected state
-and revalidate the approval and receipt against current inputs. Replay
-again when a valid approval survives but no valid success receipt survives.
-Missing or invalid approval blocks. Incomplete state and failed checks
-cannot publish or clear a hold. If a restart follows publication, verify
-the protected receipt and exact published commit before recording completion.
-
-#### Refuse alternate landing paths
-
-Keep the existing dispatch merge hold. Refuse scoped publication or
-completion through dispatch, pipeline, offload and already-contained
-finalization until each path uses the same protected enforcement.
-Demonstrate that worker-side direct ref updates and pushes to the canonical
-fixture ref are denied. Any future production route must establish the same
-exclusive writer boundary through ownership or repository-side enforcement.
-Every landing and completion route requires a positive protected classification
-for the exact repository, ref, run, unit and approved plan. A positively
-classified ordinary unit uses its existing checks. Missing or unreadable
-classification blocks publication and completion on every route. An unavailable
-backend or unavailable required evidence also blocks.
-
-Exercise the installed path with one changed binding at a time. Also exercise
-missing or forged enrollment, missing or stale receipts, an unavailable
-backend and a failing check. Interrupt before replay, after replay and around
-publication. Change the ref concurrently and verify compare-and-swap refusal.
-With the ref fixed, commit a concurrent approval replacement and, in a separate
-case, a classification change after replay and before final validation.
-Verify that the stale attempt leaves the ref fixed and records no completion.
-Also verify that neither change can take effect between final validation and
-ref publication. Test a positively classified ordinary control and separate
-missing and unreadable classification refusals on every route, including
-already-contained finalization. Record tested identities,
-inputs, exit statuses and ref tips before and after each case. Refusals must
-leave the canonical ref at its pre-attempt tip, or preserve the concurrent
-writer's tip. Supply the exact approval and receipt from a successful
-installed fixture run for independent review.
-
-#### Authority for the proposed boundary
-
-Use the existing exporter files and `agent_ops.landing` for enforcement.
-Propose `agent_ops.scoped_gate` for protected-store validation, enrollment
-and replay. Its proposed charter has these terms.
-
-- Source path is `plugin/scripts/agent_ops/scoped_gate.py`.
-- Public interface is `load_enrollment`, `replay` and `verify_receipt`.
-  These operations load authenticated state, run the isolated check and
-  validate the protected result before publication.
-- The sole production consumer is `agent_ops.landing` through
-  `plugin/scripts/agent_ops/integrate.py`. Keep scoped export through the
-  landing module's existing approval context. Pass that context into
-  replay so the new module needs no project-module imports.
-- Owned tests are `plugin/tests/test_scoped_gate.py`. Keep installed
-  integration and rollback regressions in `tests.integrate`.
-
-Use 600 nonblank source and owned test lines as the provisional cap.
-Measure the candidate and obtain independent review of its actual
-interfaces, imports, charter and measurement. The proposed edge is
-`agent_ops.landing->agent_ops.scoped_gate`. Record the lead decision,
-verify code-checked remit and obtain exact grants where required for the
-new module and its actual edges before landing. Exact authority for the
-prospective edge remains unresolved until verified.
-A different cap needs its own review and grant. The existing caps and
-parent-count restrictions still apply.
-
-This plan amendment authorizes no implementation or provisioning.
-A future proof uses only isolated accounts, refs and installed artifacts.
-Production authentication and backend provisioning, a new live account,
-canonical ref ownership or repository policy changes, and a non-preapproved
-live install need separate applicable authorization. No production host or
-protected landing route is verified for this repository. Keep every
-predecessor, docs, u1 and deployment hold in force. Keep u1 blocked until
-u0 lands and its separately authorized installed gate is verified.
-
-Missing or unverifiable evidence suppresses scoped exports. So does a
-different repository, base, result tree, charter, literal import, public
-target or key set. Require fresh review after any rebase
-or correction that changes reviewed inputs. Never fall back from a scoped
-row to the original broad builder. Existing verified rows keep their
-original scope outside this candidate's scoped gate. For the scoped gate,
-require every scoped row pinned in the approved gate record, including
-the endpoint row with no output. Ordinary rows cannot fill a missing
-scoped row even if the resulting key set matches. Compare the combined
-output of all applicable rows with `gate_keys`,
-including the approving division. Treat `gate_keys` only as an aggregate
-assertion and compare both the row assertion and the approved gate record.
-On any extra or missing line, emit no
-approval context and refuse the scoped gate. Exercise this with an
-overlapping broad row and confirm it still works within its original
-scope on other candidates.
-
-For this resolver, the scoped new-module row admits only the reviewed
-resolver endpoint and has an empty `keys` list. A scoped edge row for
-`source->target` may emit only the residual key for that pair and the
-changed allowlist key for that pair. The seven pairs above each need
-`charter-import:residual:<JSON pair>`. Each incoming pair also needs
-`module.<source>.may_import`. Each outgoing pair also needs
-`module.<target>.consumers`. Check that the field change adds exactly the
-peer and that the residual delta matches the reviewed literal importers
-and public targets. Refuse a row with keys outside its pair or kind even
-when both briefs agree. Reject a prospective endpoint backed only by an
-ordinary, stale or differently scoped new-module row. Scoped rows cannot
-emit baseline or budget permission. Review any later need for such
-permission separately.
-
-Keep normal row ownership, delegation, target and decision and expert
-evidence checks. For scoped rows the full evidence line supplies the brief
-match and must pass the same role checks. Keep ordinary rows on their
-existing plain-scope brief checks and builders. Exclude candidate-bound
-rows from `has_grant` and `granted_decisions`, so `decision_local` and
-`decision_briefs` cannot resolve an unrelated decision without candidate
-inputs.
-
-For the initial candidate, the parent-relative check reported 14 keys at
-digest `031e8f0bf27d`. Expect one
-`charter-import:residual:<JSON pair>` for each of the seven pairs above,
-`module.<source>.may_import` for the five incoming pairs and
-`module.<target>.consumers` for the two outgoing pairs. The normal probe
-with hypothetical rows produced 22 keys, including seven unnecessary
-`baseline:edges/...` keys and the unused resolver budget key. The scoped
-new-module row can establish endpoint eligibility without exporting that
-budget key. Tests must compare the entire emitted set, including combined
-exports, and reject extra keys, missing keys, changed importers or targets,
-and any baseline permission. Refresh the expected set for the revised
-candidate. Treat a cap change as a separate approval.
-
-Use disposable homes and Git fixtures to exercise the normal command and
-export path. Verify unchanged behavior for existing valid rows, refusal of
-partial evidence and mismatched briefs, and refusal of an edge without its
-matching new-module row. Vary one reviewed input at a time, including base
-drift, candidate changes with the same charter, charter changes, added
-importers, changed public targets and a different merge result. Include
-matching briefs with a key outside the row's authority and endpoints backed
-by stale or differently scoped rows. Exercise both context-free authorization
-lookups. Assert
-zero scoped exports on stale evidence and zero writes for rejected grant
-requests. Prove the parent-relative gate fails without approvals and passes
-with exactly the reviewed keys. A clean check at the candidate's own `HEAD`
-does not exercise its charter diff. A launch-time snapshot of approval
-context is insufficient for a candidate that did not exist at launch.
-Run the installed integration path after removing all scoped rows, with
-invalid required rows, with overlapping ordinary rows that add keys or
-mask missing scoped rows, with changed merge inputs, and with missing
-and mismatched receipts. Each must explicitly block and preserve the
-pre-merge tip even if the candidate-HEAD check would pass. Verify that a valid
-replay continues into the ordinary merge checks. Verify that a positively
-classified ordinary unit gates normally and that missing and unreadable
-classification each block publication and completion on every route.
-Refuse scoped exports to remote workers when the installed exporter
-cannot verify the checked tree.
-
 ### Resolve two independent u1 findings
 
 - **Sidecar availability.** In `sprawl_repo_config.py` and `modules.py`,
@@ -708,7 +384,7 @@ cannot verify the checked tree.
   cap while keeping the landing checks and their tests. If that cannot
   fit, submit the measured cap and the exact
   `limit-weakening:module.agent_ops.module_scope.budget_lines-><N>`
-  separately. The original 14 keys carry no cap permission. Keep the
+  separately. The initial candidate's keys carry no cap permission. Keep the
   existing approvals-to-tools residual and the baseline byte-identical.
 
 ### Authority and installed proof for u1
@@ -729,20 +405,6 @@ authority for any uncovered scope, separately measured cap increase or
 non-preapproved live install. The December 20 `exact` remit covers import
 exceptions, added test globs and carved test children. It supplies no
 ordinary edge authority or review date for u1.
-
-In u0 acceptance, run the normal installer smoke test and install its built
-or copied artifact into an isolated target using the normal installer.
-Record the source commit, artifact identity, installed CLI path and receipt.
-Use that installed CLI to replay grant validation and normal export with
-disposable approvals. Run the installed integrator proof with a valid
-receipt and each refusal described above. Send the scoped test results
-from the u0 table, parent-relative strict check result, exact key set,
-artifact identity, refusal results, scope measurements and CI result to
-the lead. Once u0 lands and has applicable live-install authorization,
-verify that the actual worker and integration
-gate invoke the installed artifact and use its normal approval context.
-An in-tree invocation or manually injected context cannot establish that
-proof.
 
 Keep docs hold `mh-20261221-0534-1676` open for review of the revised plan
 bytes. Keep u1 hold `mh-20261221-0510-55dc` open for the separate lead
@@ -774,31 +436,27 @@ times, because the exception has a review date and the baseline edge does not.
 
 ## Units
 
-Land and install [u0](#u0) before re-gating [u1](#u1). Land `u1` before the
-following units so they can resolve the real charter path.
+A protected integrator account for scoped grant checks was not built and would
+be a separate later step.
+
+Land [u1](#u1) before the following units so they can resolve the real charter
+path.
 Before dispatching `u2`, verify that `u1` has landed and record the separate
 `new-module:agent_ops.sprawl_approvals->agent_ops.sprawl_exact` grant with
 independent expert review. Include its evidence in the `u2` dispatch. The
 table records dependencies between build units. Land `u3` after `u2`, then
 land `u4` to enable the remit.
 
-The table lists current charters. Unit `u0` uses the existing approvals
-and landing charters and proposes the protected gate charter.
-Unit `u1` adds the resolver charter. Units `u2` and `u3` also use
-the new `agent_ops.sprawl_exact` charter defined below.
+The table lists current charters. Unit `u1` adds the resolver charter. Units
+`u2` and `u3` also use the new `agent_ops.sprawl_exact` charter defined below.
 
 | id | title | modules | depends_on | skeleton | check |
 | --- | --- | --- | --- | --- | --- |
-| u0 | Scoped normal grants and required installed integration proof | agent_ops.sprawl_approvals, agent_ops.landing, tests.integrate | | yes | `just test plugin/tests/test_sprawl_grant.py plugin/tests/test_sprawl_approvals.py plugin/tests/test_scoped_gate.py plugin/tests/test_integrate.py plugin/tests/test_skeleton_stall.py plugin/tests/test_sprawl_exact.py && agent-practice-sprawl check --strict --no-update && just ci` |
-| u1 | Config resolver | agent_ops.sprawl_approvals, agent_ops.module_scope, agent_ops.prebrief_audit, agent_ops.garden, agent_ops.garden_sprawl, agent_ops.landing, agent_ops.projects_root, agent_ops.sidecars | u0 | yes | `just test plugin/tests/test_sprawl_repo_config.py plugin/tests/test_modules.py plugin/tests/test_scope_gate.py plugin/tests/test_integrate.py plugin/tests/test_prebrief_audit.py plugin/tests/test_sprawl_grant.py plugin/tests/test_sprawl_approvals.py plugin/tests/test_garden_sprawl.py plugin/tests/test_garden_recurrence.py plugin/tests/test_authority.py plugin/tests/test_bounded_lists_and_garden_prune.py plugin/tests/test_chat.py plugin/tests/test_dispatch_worktree.py plugin/tests/test_garden.py plugin/tests/test_garden_determinism.py plugin/tests/test_garden_digest_order.py plugin/tests/test_garden_docs.py plugin/tests/test_garden_escalate.py plugin/tests/test_garden_escalate_skips.py plugin/tests/test_garden_guardrails.py plugin/tests/test_garden_inbox.py plugin/tests/test_garden_outcomes.py plugin/tests/test_garden_repos_budget.py plugin/tests/test_garden_usage_signals.py plugin/tests/test_guards.py plugin/tests/test_inbox_cutover.py plugin/tests/test_interactive.py plugin/tests/test_message_receipts.py plugin/tests/test_offload.py plugin/tests/test_oversee_dispatch.py plugin/tests/test_skeleton_stall.py plugin/tests/test_token_usage.py plugin/tests/test_dispatch_scope.py plugin/tests/test_garden_proposals.py plugin/tests/test_plan_reports.py plugin/tests/test_sprawl_exact.py && just ci` |
+| u1 | Config resolver | agent_ops.sprawl_approvals, agent_ops.module_scope, agent_ops.prebrief_audit, agent_ops.garden, agent_ops.garden_sprawl, agent_ops.landing, agent_ops.projects_root, agent_ops.sidecars | | yes | `just test plugin/tests/test_sprawl_repo_config.py plugin/tests/test_consolidate_keys.py plugin/tests/test_modules.py plugin/tests/test_scope_gate.py plugin/tests/test_integrate.py plugin/tests/test_prebrief_audit.py plugin/tests/test_sprawl_grant.py plugin/tests/test_sprawl_approvals.py plugin/tests/test_garden_sprawl.py plugin/tests/test_garden_recurrence.py plugin/tests/test_authority.py plugin/tests/test_bounded_lists_and_garden_prune.py plugin/tests/test_chat.py plugin/tests/test_dispatch_worktree.py plugin/tests/test_garden.py plugin/tests/test_garden_determinism.py plugin/tests/test_garden_digest_order.py plugin/tests/test_garden_docs.py plugin/tests/test_garden_escalate.py plugin/tests/test_garden_escalate_skips.py plugin/tests/test_garden_guardrails.py plugin/tests/test_garden_inbox.py plugin/tests/test_garden_outcomes.py plugin/tests/test_garden_repos_budget.py plugin/tests/test_garden_usage_signals.py plugin/tests/test_guards.py plugin/tests/test_inbox_cutover.py plugin/tests/test_interactive.py plugin/tests/test_message_receipts.py plugin/tests/test_offload.py plugin/tests/test_oversee_dispatch.py plugin/tests/test_skeleton_stall.py plugin/tests/test_token_usage.py plugin/tests/test_dispatch_scope.py plugin/tests/test_garden_proposals.py plugin/tests/test_plan_reports.py plugin/tests/test_sprawl_exact.py && just ci` |
 | u2 | Exact grant row and checks | agent_ops.sprawl_approvals | u1 | no | `just test plugin/tests/test_sprawl_exact.py && just ci` |
 | u3 | Exact exports | agent_ops.sprawl_approvals | u2 | no | `just test plugin/tests/test_sprawl_exact.py && just ci` |
 | u4 | Remit wiring | agent_ops.sprawl_approvals, agent_ops.review_backpressure | u3 | no | `just test plugin/tests/test_division_status_cache.py plugin/tests/test_queue_parallel.py plugin/tests/test_review_backpressure.py plugin/tests/test_sprawl_exact.py && just ci` |
 
-0. **Scoped normal grant exports.** Land and prove the installed u0 path
-   under [u0](#u0). The acceptance handoff includes the scoped tests in the
-   table and the explicit installed parent-relative gate result, including
-   the receipt and refusal cases. Keep the later `exact` remit disabled.
 1. **Config resolver.** Build with `--design`. Add the
    `agent_ops.sprawl_repo_config` charter and `[[sprawl_roots]]`, then move
    the Part 3 callers to the direct interface. This makes Sample_App's
@@ -812,14 +470,14 @@ the new `agent_ops.sprawl_exact` charter defined below.
    brief check, the new `sprawl-grant` options, and the refuse-list entry that
    keeps `exact` from exporting.
 3. **Exact exports (in `agent_ops.sprawl_exact`).** Extend the verified row
-   path from u0 and add `exact_keys` in `agent_ops.sprawl_exact` with the Part 1
+   path and add `exact_keys` in `agent_ops.sprawl_exact` with the Part 1
    and Part 2 checks and the remote refusal, and add the `edge_lines` exclusion.
 4. **Remit wiring.** Add `exact` to `sprawl_delegations.KINDS` and to `_KINDS` in
    `review_backpressure_io.py`. Use `10414f84` as a reference patch.
    Adapt it to the landed u3 tip and update its test expecting refusal
    when the term checks are absent. By this point,
    `u2` and `u3` supply the required validators and exporters. Recheck the
-   u0 scoped and ordinary exports at u2, u3 and u4. Remit wiring enables
+   ordinary exports at u2, u3 and u4. Remit wiring enables
    only the three exact-term cases in Part 2.
 
 ## Tests each unit must pass
@@ -873,15 +531,14 @@ Each unit ships with tests in `plugin/tests/` and passes `just ci`.
 
 ## Complexity budget
 
-This amendment changes only the plan. The implementation proposes three modules,
-one config table (`[[sprawl_roots]]`), scoped evidence for ordinary grant
-rows, and one grant row kind (`exact`).
+This amendment changes only the plan. The implementation proposes two modules,
+one config table (`[[sprawl_roots]]`), and one grant row kind (`exact`).
 
 | Item | Budget | Planned | Over by | Reason |
 | --- | --- | --- | --- | --- |
-| New modules or packages | 3 | 3 | 0 | Protected `agent_ops.scoped_gate` in `u0`, read-only `agent_ops.sprawl_repo_config` in `u1` and the separate `agent_ops.sprawl_exact` child in `u2`. |
+| New modules or packages | 2 | 2 | 0 | Read-only `agent_ops.sprawl_repo_config` in `u1` and the separate `agent_ops.sprawl_exact` child in `u2`. |
 | New external services or daemons | 0 | 0 | 0 | Checks run in existing Agent Ops commands. |
-| New protocols or wire formats | 0 | 0 | 0 | Scoped ordinary evidence and the `exact` row and brief line extend existing formats. |
+| New protocols or wire formats | 0 | 0 | 0 | The `exact` row and brief line extend existing formats. |
 | New abstraction layers or wrappers around a framework | 0 | 0 | 0 | Callers use the resolver and export builder directly. |
 | New lines in this amendment | 0 | 0 | 0 | Documentation only. Units `u2` and `u3` estimate 200 to 250 source lines and about 200 test lines in `agent_ops.sprawl_exact`. |
 
@@ -912,12 +569,6 @@ selection into the resolver and keeping caller edits narrow. If a touched
 module needs more room, bring the measured candidate and exact budget
 change to the lead under the normal review and grant process.
 
-## Module budgets
-
-| module | cap | estimates | grant |
-| --- | --: | --- | --- |
-| tests.integrate | 1161 | u0: 0 | Existing cap. Replace or reuse existing test coverage to fit the installed gate regressions. |
-
 ## Library search
 
 not needed: the checks are git ref lookups, blob comparisons and parsed TOML
@@ -944,7 +595,7 @@ lines in the parent before either unit lands.
   - `consumers = ["agent_ops.sprawl_approvals"]`
   - `tests = ["plugin/tests/test_sprawl_exact.py"]`
 
-Unit `u1` lands the resolver on `master` after the u0 prerequisite. Units
+Unit `u1` lands the resolver on `master` first. Units
 `u2` and `u3` then build with `--design` against this plan and the separate
 `new-module:agent_ops.sprawl_approvals->agent_ops.sprawl_exact` grant.
 Keep thin delegation hooks in `sprawl_scopes`, `sprawl_approvals` and
