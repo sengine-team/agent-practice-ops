@@ -1,15 +1,17 @@
 [Unit]
-Description=Weekly full Agent Practice Sprawl scan of one repository
+Description=Weekly full Agent Practice Sprawl scan and portfolio scorecard
 
 [Service]
 Type=oneshot
 Nice=10
 IOSchedulingClass=idle
 MemoryMax=16G
-TimeoutStartSec=600
+TimeoutStartSec=1380
 StateDirectory=agent-ops/sprawl-full
 # SPRAWL_SCAN_ROOT is the repository to scan.
 EnvironmentFile=-%E/agent-ops/sprawl-full-scan.env
-ExecStart=/bin/sh -c 'd=%S/agent-ops/sprawl-full; [ -d "$SPRAWL_SCAN_ROOT" ] || { echo "Set SPRAWL_SCAN_ROOT in sprawl-full-scan.env" >&2; exit 2; }; n=$(basename "$SPRAWL_SCAN_ROOT"); %h/.local/bin/wait-for-cpu --max-wait 300 --fail-on-timeout || exit $?; timeout --kill-after=10 240 %h/.local/bin/agent-practice-sprawl check --full --no-update --budget-seconds 180 --format json --root "$SPRAWL_SCAN_ROOT" >"$d/$n.json.tmp"; rc=$?; if [ "$rc" -eq 0 ] || [ "$rc" -eq 1 ]; then mv -f "$d/$n.json.tmp" "$d/$n.json" || exit 2; fi; exit "$rc"'
+# The full scan runs first; the portfolio scorecard runs after it whatever it returned.
+# The scorecard alone is offline: the full scan downloads tools and needs the network.
+ExecStart=/bin/sh -c '(d=%S/agent-ops/sprawl-full; [ -d "$SPRAWL_SCAN_ROOT" ] || { echo "Set SPRAWL_SCAN_ROOT in sprawl-full-scan.env" >&2; exit 2; }; n=$(basename "$SPRAWL_SCAN_ROOT"); %h/.local/bin/wait-for-cpu --max-wait 300 --fail-on-timeout || exit $?; timeout --kill-after=10 240 %h/.local/bin/agent-practice-sprawl check --full --no-update --budget-seconds 180 --format json --root "$SPRAWL_SCAN_ROOT" >"$d/$n.json.tmp"; rc=$?; if [ "$rc" -eq 0 ] || [ "$rc" -eq 1 ]; then mv -f "$d/$n.json.tmp" "$d/$n.json" || exit 2; fi; exit "$rc"); scan=$?; (c=%E/agent-practice-sprawl/portfolio.toml; [ -f "$c" ] || { echo "No portfolio.toml; skipped the Sprawl portfolio scorecard."; exit 0; }; %h/.local/bin/wait-for-cpu --max-wait 300 --fail-on-timeout || exit $?; AGENT_PRACTICE_SPRAWL_OSV_SCANNER=portfolio-osv-lookup-off UV_OFFLINE=1 npm_config_offline=true unshare -rn timeout --kill-after=10 480 %h/.local/bin/agent-practice-sprawl portfolio --config "$c" >/dev/null); card=$?; [ "$scan" -le 1 ] || echo "Full Sprawl scan failed with exit $scan." >&2; [ "$card" -ne 0 ] || exit "$scan"; echo "Sprawl portfolio scorecard failed with exit $card." >&2; [ "$card" -ne 1 ] || card=2; exit "$card"'
 SuccessExitStatus=1
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:%h/.local/share/mise/shims

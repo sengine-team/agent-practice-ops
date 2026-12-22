@@ -232,9 +232,12 @@ follow_installed_units() {
 	command -v systemctl >/dev/null || return 0
 	if ((! systemd)); then
 		for link in "$units"/*; do
-			[[ -L $link ]] || continue
-			previous=$(readlink -- "$link")
-			[[ $previous == "$providers"/*/plugin/systemd/* ]] || continue
+			# The copied full scan units follow too, with or without any linked unit.
+			if [[ ${link##*/} != agent-sprawl-full-scan.* || -L $link ]]; then
+				[[ -L $link ]] || continue
+				previous=$(readlink -- "$link")
+				[[ $previous == "$providers"/*/plugin/systemd/* ]] || continue
+			fi
 			refresh_systemd
 			break
 		done
