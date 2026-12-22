@@ -8,6 +8,8 @@ import signal
 import subprocess
 from pathlib import Path
 
+from agent_ops import host_os
+
 _GIT_SECONDS = 30.0
 _REAP_SECONDS = 5.0
 _STATUS_FAILED = "git status failed\n"
@@ -130,8 +132,17 @@ def _read_pid(path: Path) -> tuple[int, str] | None:
     return int(pid_text), started
 
 
+def _darwin_start(pid: int) -> tuple[str, str]:
+    try:
+        return _LIVE, str(host_os.process_facts(pid).start)
+    except OSError as exc:
+        return (_GONE if exc.errno == errno.ESRCH else _UNREAD), ""
+
+
 def _proc_start(pid: int) -> tuple[str, str]:
-    """Return live start ticks from /proc. Field 22 is the 20th value after comm."""
+    """Return the live start time. In /proc, field 22 is the 20th value after comm."""
+    if host_os.DARWIN:
+        return _darwin_start(pid)
     try:
         stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
     except OSError as exc:

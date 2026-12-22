@@ -90,6 +90,7 @@ def measure(kind: str, op: str, source: str = "agent-ops") -> Generator[Result]:
         with contextlib.suppress(Exception):
             after = resource.getrusage(resource.RUSAGE_SELF)
             elapsed = time.monotonic_ns() - mono
+            from agent_ops import host_os
             from agent_ops.telemetry_store import append
 
             append(
@@ -104,7 +105,9 @@ def measure(kind: str, op: str, source: str = "agent-ops") -> Generator[Result]:
                     "start_mono_ns": mono,
                     "user_us": round(1e6 * (after.ru_utime - before.ru_utime)),
                     "sys_us": round(1e6 * (after.ru_stime - before.ru_stime)),
-                    "peak_rss_kib": None if kind == "tick-step" else after.ru_maxrss,
+                    "peak_rss_kib": None
+                    if kind == "tick-step"
+                    else host_os.peak_rss_kib(after),
                     "status": "error"
                     if not completed or result.failed or result.code
                     else "ok",

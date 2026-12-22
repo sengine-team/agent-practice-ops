@@ -46,16 +46,18 @@ _CAPACITY = (
     "except Exception:\n"
     " gpu=None\n"
 )
-_READINESS = (
+# A busy host can take seconds to start the CLI. With the herdr (3 s) and nvidia-smi
+# (2 s) limits this stays under the 12 s SSH limit, so a hang is still reported.
+_BRIEF_SECONDS = 6
+_STATE = (
     'state=os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),"agent-ops")\n'
     'relay=os.environ.get("AGENT_OPS_STATE_DIR") or state\n'
     'store=os.path.join(state,"briefs")\n'
     "while not os.path.lexists(store) and os.path.dirname(store)!=store:\n"
     " store=os.path.dirname(store)\n"
     'agent_ops_error=""\n'
-    "try:\n"
-    ' subprocess.run(["agent-ops","brief","add","--help"],check=True,timeout=3,'
-    "stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)\n"
+)
+_CHECKS = (
     "except (OSError,subprocess.SubprocessError):\n"
     ' agent_ops_error="agent-ops brief add is unavailable"\n'
     "else:\n"
@@ -69,7 +71,23 @@ _OUTPUT = (
     '"gpu_pct":gpu,"agent_ops_error":agent_ops_error}))'
 )
 PROBE_BODY = _CAPACITY + 'agent_ops_error=""\n' + _OUTPUT
-_PROBE = "python3 -c '" + _CAPACITY + _READINESS + _OUTPUT + "'"
+
+
+def probe_script(brief_seconds: float) -> str:
+    """Build the remote command, giving ``brief add --help`` this long to answer."""
+    brief = (
+        "try:\n"
+        ' subprocess.run(["agent-ops","brief","add","--help"],check=True,'
+        f"timeout={brief_seconds},stdin=subprocess.DEVNULL,"
+        "stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)\n"
+        "except subprocess.TimeoutExpired:\n"
+        ' agent_ops_error="agent-ops brief add --help timed out after '
+        f'{brief_seconds}s"\n'
+    )
+    return "python3 -c '" + _CAPACITY + _STATE + brief + _CHECKS + _OUTPUT + "'"
+
+
+_PROBE = probe_script(_BRIEF_SECONDS)
 
 
 @dataclass(frozen=True)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,10 @@ def _schedule_desk_sleep(home: Path, value: str = "true") -> None:
     config = home / ".config/agent-ops/config.toml"
     config.parent.mkdir(parents=True)
     _ = config.write_text(f"[desks]\nsleep_timer = {value}\n", encoding="utf-8")
+
+
+# The installer needs a python3 with tomllib. Apple's /usr/bin/python3 is 3.9.
+_PYTHON3 = f'#!/bin/bash\nexec "{sys.executable}" "$@"\n'
 
 
 @pytest.mark.parametrize("action", ["enable", "disable", "automatic", "failed"])
@@ -45,6 +50,7 @@ case $2 in
 esac
 """
     for name, body in (
+        ("python3", _PYTHON3),
         ("systemctl", script),
         ("getent", '#!/bin/bash\necho "user:x:1:1::${HOME}:/bin/bash"'),
     ):
@@ -96,6 +102,7 @@ def test_desktop_timer_defaults(
 ) -> None:
     _schedule_desk_sleep(tmp_path, configured)
     for name, body in (
+        ("python3", _PYTHON3.partition("\n")[2]),
         ("getent", 'echo "user:x:1:1::${HOME}:/bin/bash"'),
         ("systemctl", "exit 1"),
     ):

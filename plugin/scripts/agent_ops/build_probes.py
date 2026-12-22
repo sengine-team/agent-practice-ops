@@ -6,9 +6,11 @@ import os
 import stat
 import time
 from dataclasses import dataclass
+from itertools import repeat
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from agent_ops import host_os
 from agent_ops.build_progress import (
     CpuTicks,
     FileMetadata,
@@ -35,11 +37,14 @@ class Budget:
         if time.monotonic() >= self.deadline:
             raise TimeoutError("sample budget exhausted")
 
-    def read(self, path: Path) -> str:
+    def charge_read(self) -> None:
         self.reads -= 1
         self.check()
         if self.reads < 0:
-            raise ValueError("procfs read budget exhausted")
+            raise ValueError("process read budget exhausted")
+
+    def read(self, path: Path) -> str:
+        self.charge_read()
         with path.open("rb") as stream:
             raw = stream.read(4097)
         if len(raw) > 4096:
@@ -48,6 +53,14 @@ class Budget:
 
 
 def process_stat(pid: int, budget: Budget) -> tuple[ProcessIdentity, int, CpuTicks]:
+    if host_os.lacks_proc(PROC):
+        budget.charge_read()
+        facts = host_os.process_facts(pid)
+        return (
+            ProcessIdentity(pid, facts.start),
+            facts.parent,
+            CpuTicks(facts.user, facts.system),
+        )
     fields = budget.read(PROC / str(pid) / "stat").rsplit(")", 1)[-1].split()
     return (
         ProcessIdentity(pid, int(fields[19])),
@@ -57,6 +70,10 @@ def process_stat(pid: int, budget: Budget) -> tuple[ProcessIdentity, int, CpuTic
 
 
 def _children(pid: int, budget: Budget) -> Generator[tuple[int, int]]:
+    if host_os.lacks_proc(PROC):
+        budget.charge_read()
+        yield from zip(host_os.child_pids(pid, budget.processes), repeat(pid))
+        return
     with os.scandir(PROC / str(pid) / "task") as tasks:
         for task in tasks:
             budget.processes -= 1

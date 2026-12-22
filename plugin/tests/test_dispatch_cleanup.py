@@ -10,7 +10,12 @@ import time
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import dispatch_cleanup, dispatch_worktree_store, merge_holds
+from agent_ops import (
+    dispatch_cleanup,
+    dispatch_cleanup_checks,
+    dispatch_worktree_store,
+    merge_holds,
+)
 from agent_ops.commands import CommandResult, make_runner
 from agent_ops.dispatch_cleanup import cleanup
 from agent_ops.dispatch_cleanup_checks import Refused, Tools
@@ -211,3 +216,11 @@ def test_unknown_dispatch_is_refused(world: World) -> None:
     with pytest.raises(Refused) as caught:
         _ = cleanup("d-none", apply=True, tools=world.tools())
     assert caught.value.code == "unknown"
+
+
+def test_missing_proc_refuses_instead_of_reporting_no_processes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(dispatch_cleanup_checks, "PROC", tmp_path / "absent")
+    with pytest.raises(Refused, match="cannot list process"):
+        _ = dispatch_cleanup_checks.proc_cwds()

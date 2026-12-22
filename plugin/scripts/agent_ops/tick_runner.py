@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from agent_ops import host_os
 from agent_ops.tick_memory import Memory
 
 if TYPE_CHECKING:
@@ -49,6 +50,7 @@ STEPS = (
     Step("divisions", ("divisions", "--report", "--refresh"), discard_output=True),
     Step("handoff", ("handoff", "deliver")),
 )
+LAUNCHER = Path(__file__).resolve().parents[1] / "agent-ops"
 
 
 def _milliseconds(value: float) -> int:
@@ -70,7 +72,7 @@ def _result(
         code if code >= 0 else 128 - code,
         _milliseconds(elapsed),
         _milliseconds(usage.ru_utime + usage.ru_stime),
-        usage.ru_maxrss,
+        host_os.peak_rss_kib(usage),
         memory.fields() if memory else "",
     )
 
@@ -83,11 +85,24 @@ def _line(result: Result) -> str:
     )
 
 
-def _run_step(step: Step, command: Callable[[Sequence[str]], int]) -> Result:
+def _spawn(step: Step) -> int:
+    """Start a step in a new interpreter; macOS cannot safely fork a preloaded one."""
+    quiet = (1, 2) if step.discard_output else ()
+    return os.posix_spawn(
+        sys.executable,
+        [sys.executable, str(LAUNCHER), *step.argv],
+        os.environ,
+        file_actions=[
+            (os.POSIX_SPAWN_OPEN, fd, os.devnull, os.O_WRONLY, 0) for fd in quiet
+        ],
+    )
+
+
+def _run_step(step: Step, command: Callable[[Sequence[str]], int] | None) -> Result:
     started = time.monotonic()
     memory = Memory.start()
-    pid = os.fork()
-    if pid == 0:
+    pid = _spawn(step) if command is None else os.fork()
+    if pid == 0 and command is not None:
         previous_argv = sys.argv
         try:
             sys.argv = ["agent-ops", *step.argv]
@@ -127,7 +142,7 @@ def _run_step(step: Step, command: Callable[[Sequence[str]], int]) -> Result:
 
 
 def run_steps(
-    steps: Sequence[Step], command: Callable[[Sequence[str]], int]
+    steps: Sequence[Step], command: Callable[[Sequence[str]], int] | None
 ) -> list[Result]:
     """Run sequential, isolated child commands and return their resource samples."""
     results: list[Result] = []
@@ -139,7 +154,12 @@ def run_steps(
 
 
 def main(load: Callable[[], Callable[[Sequence[str]], int]]) -> int:
-    """Import once, then fork each command from a single-threaded process."""
+    """Import once, then fork each command from a single-threaded process.
+
+    macOS skips the import and starts each command in a new interpreter.
+    """
+    if host_os.DARWIN:
+        return run_steps(STEPS, None)[-1].code
     started = time.monotonic()
     memory = Memory.start()
     before = resource.getrusage(resource.RUSAGE_SELF)
@@ -164,7 +184,7 @@ def main(load: Callable[[], Callable[[Sequence[str]], int]]) -> int:
         _milliseconds(
             after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime
         ),
-        after.ru_maxrss,
+        host_os.peak_rss_kib(after),
         memory.fields() if memory else "",
     )
     print(_line(preload), file=sys.stderr, flush=True)
