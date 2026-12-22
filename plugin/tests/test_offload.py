@@ -20,6 +20,7 @@ from agent_ops import (
     merge_holds,
     offload,
     offload_guard,
+    offload_probe,
     offload_return,
     prompt_snapshot,
     prompts,
@@ -1155,7 +1156,11 @@ def test_dispatch_placement_skips_hosts_without_agent_ops(
     ],
 )
 def test_probe_checks_remote_agent_ops_and_brief_state(
-    tmp_path: Path, command: str | None, state: str, expected: str
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    command: str | None,
+    state: str,
+    expected: str,
 ) -> None:
     env = _probe_stub_env(tmp_path, "#!/bin/sh\nexit 1\n", command)
     env["XDG_STATE_HOME"] = str(tmp_path / "state")
@@ -1166,11 +1171,27 @@ def test_probe_checks_remote_agent_ops_and_brief_state(
     if state == "split":
         env["AGENT_OPS_STATE_DIR"] = str(tmp_path / "other")
 
+    # A loaded host can start the stub slowly; only the slow case tests the limit.
+    monkeypatch.setattr(offload_probe, "_PROBE", offload_probe.probe_script(60))
     ssh = _probe_runner(env)
     host = offload.load_hosts(_write_host(tmp_path))[0]
     result = offload.probe_host(host, ssh)
     assert result.reachable, result.error
     assert result.agent_ops_error == expected
+
+
+def test_probe_reports_a_slow_agent_ops_as_a_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env = _probe_stub_env(tmp_path, "#!/bin/sh\nexit 1\n", "exec sleep 30")
+    env["XDG_STATE_HOME"] = str(tmp_path / "state")
+    monkeypatch.setattr(offload_probe, "_PROBE", offload_probe.probe_script(0.2))
+    host = offload.load_hosts(_write_host(tmp_path))[0]
+
+    result = offload.probe_host(host, _probe_runner(env))
+
+    assert result.reachable, result.error
+    assert result.agent_ops_error == "agent-ops brief add --help timed out after 0.2s"
 
 
 def test_auto_skips_probing_disabled_and_incompatible_hosts(

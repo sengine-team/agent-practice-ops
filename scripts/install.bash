@@ -36,13 +36,56 @@ managed_snapshot() {
 	[[ "$1" == "$providers/"* && "$suffix" =~ ^[0-9a-f]{40}$ ]]
 }
 
+# Stock macOS has neither GNU realpath -m and -s nor mv -T, so Python stands in there.
+# Only tools that answer --version (GNU and compatible) take those options. Choose by
+# that, not by failure, so a real error from them still stops the installer.
+gnu_tool() {
+	"$1" --version >/dev/null 2>&1
+}
+
+# Resolve symlinks in a path that may not exist yet.
+real_path() {
+	if gnu_tool realpath; then
+		realpath -m -- "$1"
+	else
+		python3 -IB -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"
+	fi
+}
+
+# Make a path absolute and drop its dot segments, without following symlinks.
+plain_path() {
+	if gnu_tool realpath; then
+		realpath -ms -- "$1"
+	else
+		python3 -IB -c 'import os, sys; print(os.path.abspath(sys.argv[1]))' "$1"
+	fi
+}
+
+# Rename over the destination itself, never into a directory it names.
+rename_over() {
+	if gnu_tool mv; then
+		mv -fT -- "$1" "$2"
+	else
+		python3 -IB -c 'import os, sys; os.replace(sys.argv[1], sys.argv[2])' "$1" "$2"
+	fi
+}
+
+# Point a symlink at a target, replacing the link itself, never writing inside a directory it names.
+link_over() {
+	if gnu_tool ln; then
+		ln -sfnT -- "$1" "$2"
+	else
+		python3 -IB -c 'import os, sys; t = f"{sys.argv[2]}.{os.getpid()}"; os.symlink(sys.argv[1], t); os.replace(t, sys.argv[2])' "$1" "$2"
+	fi
+}
+
 copy_unit_file() {
 	local source=$1 dest=$2 temporary
 	[[ -f $source && ! -L $source ]] || die "Missing unit $source."
 	temporary=$(mktemp "${dest%/*}/.${dest##*/}.XXXXXXXX")
 	if ! install -m 644 -- "$source" "$temporary" ||
-		! chmod 644 -- "$temporary" ||
-		! mv -fT -- "$temporary" "$dest"; then
+		! chmod 644 "$temporary" ||
+		! rename_over "$temporary" "$dest"; then
 		rm -f -- "$temporary"
 		die "Could not copy ${dest##*/}."
 	fi
@@ -139,7 +182,7 @@ refresh_systemd() {
 		[[ -L $link ]] || continue
 		previous=$(readlink -- "$link")
 		if [[ $previous != /* ]]; then
-			previous=$(realpath -ms -- "${link%/*}/$previous")
+			previous=$(plain_path "${link%/*}/$previous")
 		fi
 		unit=${previous##*/}
 		old=${previous%/plugin/systemd/*}
@@ -173,7 +216,7 @@ refresh_systemd() {
 	done
 
 	for index in "${!links[@]}"; do
-		ln -sfnT -- "${targets[index]}" "${links[index]}"
+		link_over "${targets[index]}" "${links[index]}"
 	done
 	for index in "${!copy_dests[@]}"; do
 		copy_unit_file "${copy_sources[index]}" "${copy_dests[index]}"
@@ -290,7 +333,7 @@ link_timer_units() {
 	for unit in "$service" "$timer"; do
 		target="$snapshot/plugin/systemd/$unit"
 		[[ -f $target && ! -L $target ]] || die "Missing unit $target."
-		ln -sfnT -- "$target" "$units/$unit"
+		link_over "$target" "$units/$unit"
 	done
 	systemctl --user daemon-reload
 	printf 'Linked Agent Ops %s units for commit %s. Enable the timer separately.\n' "$label" "${snapshot##*/}"
@@ -300,7 +343,7 @@ resolve_unit_link() {
 	local link=$1 previous
 	previous=$(readlink -- "$link")
 	if [[ $previous != /* ]]; then
-		previous=$(realpath -ms -- "${link%/*}/$previous")
+		previous=$(plain_path "${link%/*}/$previous")
 	fi
 	printf '%s\n' "$previous"
 }
@@ -432,7 +475,7 @@ prune_providers() {
 		if [[ -L $path ]]; then printf '%s\0' "$path" >>"$stage/unit-links"; fi
 	done
 	while IFS= read -r -d '' path; do
-		path=$(realpath -m -- "$path")
+		path=$(real_path "$path")
 		[[ $path == "$providers/"* ]] || continue
 		path=${path#"$providers/"}
 		path=${path#agy/}
@@ -469,7 +512,7 @@ prune_providers() {
 			printf '%s %s\n' "$id" "${superseded[$id]}"
 		done
 	} >"$stage/install-revisions"
-	mv -T -- "$stage/install-revisions" "$history"
+	rename_over "$stage/install-revisions" "$history"
 	for candidate in "${discard[@]}"; do
 		rm -rf --one-file-system -- "$candidate"
 		printf 'Pruned Agent Ops provider directory %s.\n' "$candidate"
@@ -558,7 +601,8 @@ refresh_only=0
 if ((${#requests[@]} == 0)); then
 	if ((systemd || dashboard_service || cleanup_timer || garden_escalate_timer || desk_sleep_timer || maintenance_timer || sprawl_full_timer)) && [[ $rev == HEAD ]]; then refresh_only=1; else requests+=(auto); fi
 fi
-for request in "${requests[@]}"; do
+# Bash 3.2 and set -u reject expanding an empty array.
+for request in ${requests[@]+"${requests[@]}"}; do
 	case $request in
 	auto | none | all) ((${#requests[@]} == 1)) || bad_args ;;
 	claude | codex | grok | agy) ;;
@@ -566,7 +610,7 @@ for request in "${requests[@]}"; do
 	esac
 done
 for host in "${known[@]}"; do
-	case " ${requests[*]} " in
+	case " ${requests[*]-} " in
 	*" $host "* | ' all ') command -v "$host" >/dev/null || die "Install $host and make it available on PATH." ;;
 	' auto ') if ! command -v "$host" >/dev/null; then
 		printf 'Skipping missing %s.\n' "$host"
@@ -604,7 +648,7 @@ if [[ -n $desk_control ]]; then
 	desk_sleep_timer=0
 fi
 
-providers=$(realpath -m -- "${XDG_DATA_HOME:-$HOME/.local/share}/agent-practices/host-providers/agent-practice-ops")
+providers=$(real_path "${XDG_DATA_HOME:-$HOME/.local/share}/agent-practices/host-providers/agent-practice-ops")
 bin_dir="${AGENT_RUNS_BIN_DIR:-$HOME/.local/bin}"
 command_link="$bin_dir/agent-ops"
 if ((refresh_only)); then
@@ -821,7 +865,7 @@ agy_host() {
 		rm -- "$stage/agy/hooks/hooks.json"
 		agy plugin validate "$stage/agy" --strict
 		mkdir -p -- "$providers/agy"
-		mv -T -- "$stage/agy" "$bundle"
+		rename_over "$stage/agy" "$bundle"
 	else
 		agy plugin validate "$bundle" --strict
 	fi
@@ -883,7 +927,7 @@ herdr_integration_host() {
 if ((dry)); then
 	manage_desk_timer
 	if ((! remove)); then printf 'Would stage commit %s at %s.\n' "$revision" "$snapshot"; fi
-	for host in "${hosts[@]}"; do
+	for host in ${hosts[@]+"${hosts[@]}"}; do
 		case "$host:$remove" in
 		claude:0) printf 'Would add or update the Claude marketplace at %s and install or update %s.\n' "$snapshot" "$selector" ;;
 		codex:0) echo 'Would register the Codex hook and skill bundles and verify hook trust.' ;;
@@ -955,7 +999,7 @@ PY
 run_pre_install_gate() {
 	local out_file=$1 mode
 	mode=$(gate_mode pre-install)
-	python3 -IB - "$root" "$revision" "$mode" "$delivers_set" "$out_file" "${delivers[@]}" <<'PY'
+	python3 -IB - "$root" "$revision" "$mode" "$delivers_set" "$out_file" ${delivers[@]+"${delivers[@]}"} <<'PY'
 import json, sys
 from pathlib import Path
 
@@ -1090,7 +1134,7 @@ roll_back() {
 	earlier=$(earlier_command)
 	outcome='rolled back'
 	if [[ -n $earlier ]]; then
-		ln -sfnT -- "$earlier" "$command_link" || outcome=
+		link_over "$earlier" "$command_link" || outcome=
 	else
 		outcome='no earlier install to restore, so the command was removed'
 		rm -f -- "$command_link" || outcome=
@@ -1189,7 +1233,7 @@ if ((! remove)); then
 	if [[ -e $snapshot || -L $snapshot ]]; then
 		verify_snapshot
 	else
-		mv -T -- "$stage/source" "$snapshot"
+		rename_over "$stage/source" "$snapshot"
 	fi
 	[[ -x $target ]] || die "Incomplete snapshot at $snapshot."
 	printf '%s\n' "$revision" >"$marker"
@@ -1198,13 +1242,13 @@ if ((! remove)); then
 	if ((cli)); then
 		mkdir -p -- "$bin_dir"
 		link_pending=1
-		if [[ $previous != "$target" ]]; then ln -sfnT -- "$target" "$command_link"; fi
+		if [[ $previous != "$target" ]]; then link_over "$target" "$command_link"; fi
 	fi
 	# Prove the command before any agent host or service moves to this revision.
 	if [[ -n $pre_gate_file ]]; then check_post_install; fi
 fi
 untouched=0
-for host in "${hosts[@]}"; do
+for host in ${hosts[@]+"${hosts[@]}"}; do
 	if ((! remove)); then moved+=("$host"); fi
 	"${host}_host"
 	herdr_integration_host "$host"

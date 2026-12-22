@@ -17,7 +17,6 @@ from agent_ops.jsontypes import JsonObject
 if TYPE_CHECKING:
     from collections.abc import Generator
 
-from agent_ops import build_probes
 from agent_ops.build_probes import Budget as Budget
 from agent_ops.build_probes import process_stat as _stat
 from agent_ops.build_sampling import gone as _gone
@@ -30,6 +29,7 @@ from agent_ops.build_watches import INVALID as _INVALID
 from agent_ops.build_watches import LEGACY as _LEGACY
 from agent_ops.build_watches import Arguments as Arguments
 from agent_ops.build_watches import Lookup as Lookup
+from agent_ops.build_watches import boot_id as _boot_id
 from agent_ops.build_watches import load_watch as _watch
 from agent_ops.build_watches import provision_watch as _provision
 from agent_ops.build_watches import read_watch as _read
@@ -68,7 +68,7 @@ def _locked(args: Arguments, path: Path, lookup: Lookup, budget: Budget) -> list
     _record_notice(action, path, slot, budget)
     dispatch, worktree = str(slot["dispatch"]), str(slot["worktree"])
     lifecycle = lookup(dispatch, worktree, budget.deadline)
-    boot = budget.read(build_probes.PROC / "sys/kernel/random/boot_id").strip()
+    boot = _boot_id(budget)
     same_boot = bool(boot) and slot.get("boot") == boot
     if action == "show":
         if args.build_dispatch != dispatch:
@@ -150,7 +150,7 @@ def _observe(path: Path, repo: Path, lookup: Lookup) -> str:
         return ""
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with _observer_lock(path):
-        boot = budget.read(build_probes.PROC / "sys/kernel/random/boot_id").strip()
+        boot = _boot_id(budget)
         if not boot:
             return ""
         if os.path.lexists(path):

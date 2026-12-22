@@ -57,7 +57,6 @@ stopped when it has no workspace, and nothing starts it then.
    - It has no active worker in its `<short>:ao` workspace. A paused division
      still waits for its workers to checkpoint.
    - If the division is unpaused, it has no active run.
-   - Its workspace has no `int:` tab.
    - If the division is unpaused, it has no undelivered handoff and no unread
      inbox message. A paused desk sleeps past queued work, and
      `agent-ops divisions resume` wakes it.

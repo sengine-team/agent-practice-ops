@@ -6,6 +6,7 @@ import os
 import socket
 import stat
 import struct
+import sys
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
@@ -89,6 +90,12 @@ class _Request(BaseHTTPRequestHandler):
 
 def _root_peer(conn: socket.socket) -> bool:
     try:
+        if sys.platform == "darwin":
+            # struct xucred from <sys/ucred.h>: version, uid, then the groups.
+            # Its level is SOL_LOCAL, which is 0.
+            raw = conn.getsockopt(0, socket.LOCAL_PEERCRED, 76)
+            version, uid = struct.unpack_from("=2I", raw)
+            return version == 0 and uid == 0
         _, uid, _ = struct.unpack(
             "3i",
             conn.getsockopt(

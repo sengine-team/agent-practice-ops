@@ -17,12 +17,19 @@ from agent_ops.jsontypes import JsonObject
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
 
-from agent_ops import build_probes
+from agent_ops import build_probes, host_os
 from agent_ops.build_probes import Budget
 from agent_ops.build_sampling import LIMIT as _LIMIT
 from agent_ops.build_sampling import save as _save
 
 type Lookup = Callable[[str, str, float], str]
+
+
+def boot_id(budget: Budget) -> str:
+    if host_os.lacks_proc(build_probes.PROC):
+        budget.charge_read()
+        return host_os.boot_id()
+    return budget.read(build_probes.PROC / "sys/kernel/random/boot_id").strip()
 
 
 def read_watch(path: Path) -> JsonObject:
@@ -55,7 +62,7 @@ def watch_view(slot: JsonObject, lifecycle: str, same_boot: bool) -> JsonObject:
     age = None
     if isinstance(sample, JsonObject):
         age = time.monotonic_ns() - int(str(sample["mono"]))
-        uptime = time.clock_gettime_ns(time.CLOCK_BOOTTIME) - int(str(sample["uptime"]))
+        uptime = host_os.boottime_ns() - int(str(sample["uptime"]))
         wall = time.time_ns() - int(str(sample["wall"]))
         if (
             not 0 <= age <= 90_000_000_000
@@ -128,7 +135,7 @@ def _stall(path: Path, lookup: Lookup, deadline: float) -> tuple[Path, str] | No
         dispatch, worktree = str(slot["dispatch"]), str(slot["worktree"])
         budget = Budget(deadline)
         lifecycle = lookup(dispatch, worktree, budget.deadline)
-        boot = budget.read(build_probes.PROC / "sys/kernel/random/boot_id").strip()
+        boot = boot_id(budget)
         view = watch_view(slot, lifecycle, bool(boot) and slot.get("boot") == boot)
         sample = view["evidence"]
         if (

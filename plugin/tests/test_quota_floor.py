@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from typing import TYPE_CHECKING
 
 from agent_ops import dispatch_worker, quota_desks, quota_floor, quota_select
@@ -75,3 +76,12 @@ def test_oversee_default_and_pin_skip_agy_below_floor(
     monkeypatch.setattr(quota_desks.host_pin, "desk_pin", lambda: ("agy", ""))
     assert quota_select.pick_oversee("oversee")[0] == "claude"
     assert quota_select.pick_oversee("oversee", "agy")[0] == "agy"
+
+
+def test_a_slow_quota_check_floors_nobody(monkeypatch: pytest.MonkeyPatch) -> None:
+    def slow(argv: Sequence[str], **_options: object) -> None:
+        raise subprocess.TimeoutExpired(list(argv), 30)
+
+    monkeypatch.setattr(quota_floor.shutil, "which", lambda _name: "/bin/true")
+    monkeypatch.setattr(quota_floor.subprocess, "run", slow)
+    assert quota_floor.floored_kinds("oversee") == frozenset()

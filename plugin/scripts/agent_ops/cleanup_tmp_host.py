@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import cleanup_state, pane_tmp_guard
+from agent_ops import cleanup_state, host_os, pane_tmp_guard
 from agent_ops import cleanup_tmp as _ct
 from agent_ops.cleanup_tmp import TmpCleanup
 from agent_ops.jsontypes import JsonObject, loads_object
@@ -43,7 +43,17 @@ def reg_hits_live(path: Path, reg: PaneReg, pids: frozenset[str]) -> bool:
     )
 
 
+def _bound_names(names: list[str]) -> UnixSockets:
+    paths = [Path(name) for name in names]
+    return (
+        tuple(p.resolve() for p in paths if p.is_absolute()),
+        frozenset(p.name for p in paths if not p.is_absolute()),
+    )
+
+
 def read_unix_sockets() -> UnixSockets:
+    if host_os.DARWIN:
+        return _bound_names(host_os.unix_socket_names())
     u = Path("/proc/net/unix")
     rows = u.read_text("utf-8", errors="surrogateescape").splitlines()
     if not rows or not rows[0].startswith("Num "):

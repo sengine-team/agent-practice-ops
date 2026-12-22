@@ -423,7 +423,7 @@ this:
 ```
 
 A `plan-budget` target uses the exact repo-relative plan path. A `redesign` target
-uses the exact module name. Six more kinds govern structural config, guardrail,
+uses the exact module name. Seven more kinds govern structural config, guardrail,
 and dependency changes against the primary checkout's `agent-practice-sprawl.toml`:
 
 - `limit-weakening` with target `module.<name>.budget_lines-><N>` lets an existing
@@ -457,6 +457,28 @@ and dependency changes against the primary checkout's `agent-practice-sprawl.tom
   `external-dep beats-custom=true license=compatible health=ok spend=0`. Agent Ops
   exports `limit-weakening:module.<module>.external` only when the checked checkout
   adds no other external dependency.
+- `exact` with target `growth.tests`, `module.<from>.exceptions.<import>` or
+  `module.<child>.budget_lines` covers one change to one committed charter. It needs
+  `--parent`, `--review-by` (at most 90 days out) and one `--importer` for each file,
+  and a delegation row that names the repo. Both briefs carry the line
+  `exact:<target> parent=<commit> charter=<path>@<blob> importers=<a,b> review_by=<date>`,
+  and the decision brief also carries
+  `independent-reviewer=<name> independent-of-lead-and-work=true`. The grant exports
+  nothing when the charter holds any other change, so commit unrelated charter edits
+  first. A carved child (`module.<child>.budget_lines`) needs a charter inside the
+  source repo, and it does not cover the `module.<parent>.split` finding that a carve
+  can raise, such as `module.tests.split`. Exact grants never cover that finding.
+
+  If `[sidecars.<name>]` keeps the repo's charter in a separate Git repository, only
+  `growth.tests` and module exceptions can be granted. `--parent` and the blob come from
+  that repository, whose integration branch is `master` unless its `agent-verify.toml`
+  names another. Both briefs also carry `source-commit=<commit>`, the source repo's HEAD
+  that the reviewer read. The grant exports nothing once a listed file's content or mode
+  in HEAD, the index or the working tree differs from that commit, and it is refused if
+  the source repo's HEAD moves before you record it. Pass the source repo as `--repo`,
+  edit the charter in the sidecar, and run `agent-ops decisions sprawl-check` in the
+  source checkout. A worker launch does not carry a sidecar grant. No `[[sprawl_roots]]`
+  row is needed; that table is for a charter in a subfolder of the repo itself.
 
 Each of these lines lapses once the change lands in the primary checkout. An
 unreviewed digest-only weakening, a paid or unvetted/incompatible-license

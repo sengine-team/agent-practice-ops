@@ -14,6 +14,7 @@ from agent_ops import (
     build_watches,
     cli,
     dispatch_worktree_store,
+    host_os,
 )
 from agent_ops.jsontypes import JsonObject
 
@@ -97,7 +98,7 @@ def test_dispatch_watch(
     sample = slot["sample"]
     assert isinstance(sample, dict)
     slot["attempt"] = sample["mono"] = time.monotonic_ns() - 61_000_000_000
-    sample["uptime"] = time.clock_gettime_ns(time.CLOCK_BOOTTIME) - 61_000_000_000
+    sample["uptime"] = host_os.boottime_ns() - 61_000_000_000
     sample["wall"] = time.time_ns() - 61_000_000_000
     sample["since"] = time.monotonic_ns() - 1_801_000_000_000
     _ = path.write_text(json.dumps(slot))

@@ -7,13 +7,19 @@ import signal
 import sys
 from typing import TYPE_CHECKING
 
-from agent_ops import tick_runner
+import pytest
+from agent_ops import host_os, tick_runner
+
+# macOS starts a new interpreter per step instead; see the last test.
+forks = pytest.mark.skipif(host_os.DARWIN, reason="only Linux preloads and forks")
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from pathlib import Path
+    from typing import NoReturn
 
 
+@forks
 def test_steps_run_in_order_and_preserve_the_last_status(tmp_path: Path) -> None:
     record = tmp_path / "steps"
 
@@ -36,6 +42,7 @@ def test_steps_run_in_order_and_preserve_the_last_status(tmp_path: Path) -> None
     assert all(result.max_rss_kib > 0 for result in results)
 
 
+@forks
 def test_signalled_child_is_reported() -> None:
     def command(_argv: Sequence[str]) -> int:
         os.kill(os.getpid(), signal.SIGTERM)
@@ -51,6 +58,7 @@ def test_division_report_remains_the_only_suppressed_step() -> None:
     assert hidden == ["divisions"]
 
 
+@forks
 def test_preload_once_and_preserve_schedule(tmp_path: Path) -> None:
     record = tmp_path / "schedule"
     loads: list[int] = []
@@ -66,7 +74,7 @@ def test_preload_once_and_preserve_schedule(tmp_path: Path) -> None:
 
     assert tick_runner.main(load) == 0
     assert loads == [1]
-    assert record.read_text().splitlines() == [
+    assert record.read_text(encoding="utf-8").splitlines() == [
         "codex-hook-incidents",
         "executor-recovery",
         "decisions tick",
@@ -77,3 +85,34 @@ def test_preload_once_and_preserve_schedule(tmp_path: Path) -> None:
         "divisions --report --refresh",
         "handoff deliver",
     ]
+
+
+def test_macos_runs_each_step_in_a_new_interpreter_without_forking(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    record = tmp_path / "schedule"
+    launcher = tmp_path / "launcher.py"
+    _ = launcher.write_text(
+        "import sys\n"
+        f"with open({str(record)!r}, 'a') as stream:\n"
+        "    print(*sys.argv[1:], file=stream)\n"
+        "print('ran', sys.argv[1])\n"
+        "raise SystemExit(3 if sys.argv[1] == 'handoff' else 0)\n",
+        encoding="utf-8",
+    )
+
+    def forbidden() -> NoReturn:
+        pytest.fail("macOS must not preload or fork")
+
+    assert tick_runner.LAUNCHER.is_file()
+    monkeypatch.setattr(host_os, "DARWIN", True)
+    monkeypatch.setattr(tick_runner, "LAUNCHER", launcher)
+    monkeypatch.setattr(os, "fork", forbidden)
+
+    assert tick_runner.main(forbidden) == 3
+    assert record.read_text(encoding="utf-8").splitlines() == [
+        " ".join(step.argv) for step in tick_runner.STEPS
+    ]
+    out = capfd.readouterr().out
+    assert "ran handoff" in out
+    assert "ran divisions" not in out
