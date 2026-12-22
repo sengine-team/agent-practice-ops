@@ -679,6 +679,46 @@ def test_pipeline_forwards_strength_and_keeps_kind_and_model_pins(
     assert (seen[1].kind, seen[1].model) == ("claude", "opus")
 
 
+def test_pipeline_stops_at_a_review_hold_the_owner_now_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, _ = _init_repo_with_remote(tmp_path)
+    state_dir = tmp_path / "xdg" / "agent-ops"
+    monkeypatch.setenv("XDG_STATE_HOME", str(state_dir.parent))
+    build_id, review_id = "d-20261222-0005-aaaa", "d-20261222-0006-bbbb"
+    base_sha = _git(repo, "rev-parse", "HEAD")
+    _ = _make_build_worktree(repo, state_dir, build_id)
+    wt = repo / ".worktrees" / f"dispatch-{build_id}"
+    _ = (wt / "README.md").write_text("updated\n", encoding="utf-8")
+    _ = _git(wt, "commit", "-q", "-am", "Update README")
+    _ = _brief(state_dir, build_id, "Build done", "CI ok")
+
+    def fake_dispatch(
+        opts: dispatch_worker.DispatchOptions,
+    ) -> dispatch_worker.DispatchResult:
+        [hold] = merge_holds.load_holds(state_dir)
+        fixed = merge_holds.retier_hold(hold.id, "owner", "mistake", {"HOME": "x"})
+        assert not isinstance(fixed, str)
+        _ = _brief(state_dir, review_id, "Clean", "PASS: ready")
+        return _rev_result(repo, opts, review_id)
+
+    clock = _FakeClock()
+    res = pipeline.run_pipeline(
+        pipeline.PipelineOptions(dispatch_id=build_id),
+        pipeline.PipelineDeps(
+            dispatch_fn=fake_dispatch,
+            state_dir=state_dir,
+            sleep=clock.sleep,
+            clock=clock.clock,
+        ),
+    )
+
+    assert (res.ok, res.stage) == (False, "land")
+    assert _git(repo, "rev-parse", "refs/heads/master") == base_sha
+    held = merge_holds.load_holds(state_dir)[-1]
+    assert (held.authority, held.released) == ("owner", None)
+
+
 @pytest.mark.parametrize("push", [False, True])
 def test_pipeline_local_only_repo_lands_without_publishing(
     tmp_path: Path, push: bool

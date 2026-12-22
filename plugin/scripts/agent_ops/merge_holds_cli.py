@@ -1,4 +1,4 @@
-"""``agent-ops hold {add,list,release}``: the merge hold store's command line."""
+"""``agent-ops hold {add,list,release,retier}``: the merge hold store's command line."""
 
 from __future__ import annotations
 
@@ -81,14 +81,20 @@ class _SubParsers(Protocol):
 
 def register(commands: _SubParsers) -> None:
     """Register ``agent-ops hold``."""
-    cmd = commands.add_parser("hold", help="add, list, or release merge holds")
+    cmd = commands.add_parser("hold", help="add, list, release, or retier merge holds")
     sub = cmd.add_subparsers(dest="hold_cmd", required=True)
     add = sub.add_parser("add", help="hold a dispatch id, run id, or branch")
     _ = add.add_argument("key", help="dispatch id, run id, or branch name")
     _ = add.add_argument("--reason", required=True, help="such as owner-review")
     _ = add.add_argument(
-        "--authority", choices=merge_holds.AUTHORITIES, default="owner"
+        "--authority", choices=merge_holds.AUTHORITIES, help="who may release it"
     )
+    retier = sub.add_parser("retier", help="correct a hold's mistaken authority")
+    _ = retier.add_argument("hold_id", help="hold id such as mh-20261213-2230-a1b2")
+    _ = retier.add_argument(
+        "--authority", choices=merge_holds.AUTHORITIES, required=True
+    )
+    _ = retier.add_argument("--reason", required=True, help="why it was wrong")
     listed = sub.add_parser("list", help="show open holds")
     _ = listed.add_argument("--all", action="store_true", dest="show_all")
     _ = listed.add_argument("--json", action="store_true", dest="json_out")
@@ -124,6 +130,12 @@ def _list(show_all: bool, json_out: bool) -> int:
 
 
 def _add(args: argparse.Namespace) -> int:
+    if args.authority is None:
+        _ = sys.stderr.write(
+            "agent-ops: hold add needs --authority owner or --authority lead "
+            "(who may release the hold).\n"
+        )
+        return 2
     key, reason = str(args.key), str(args.reason)
     authority = "lead" if args.authority == "lead" else "owner"
     hold = merge_holds.new_hold(key, reason, authority)
@@ -147,6 +159,13 @@ def cmd_args(args: argparse.Namespace) -> int:
             return _list(bool(args.show_all), bool(args.json_out))
         if action == "add":
             return _add(args)
+        if action == "retier":
+            authority = "lead" if args.authority == "lead" else "owner"
+            return _report(
+                merge_holds.retier_hold(
+                    str(args.hold_id), authority, str(args.reason), os.environ
+                )
+            )
         direction = owner_direct.direction(
             getattr(args, "owner_said", None),
             os.environ,
@@ -155,9 +174,13 @@ def cmd_args(args: argparse.Namespace) -> int:
         done = merge_holds.release_hold(
             str(args.hold_id), os.environ, str(args.note), direction=direction
         )
+        return _report(done)
     except (merge_holds.HoldStoreError, ValueError) as exc:
         _ = sys.stderr.write(f"agent-ops: {exc}\n")
         return 1
+
+
+def _report(done: merge_holds.Hold | str) -> int:
     if isinstance(done, str):
         _ = sys.stderr.write(f"agent-ops: {done}\n")
         return 1

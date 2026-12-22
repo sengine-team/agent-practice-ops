@@ -183,12 +183,39 @@ def test_protected_config_diff_opens_a_lead_hold_until_released(
     assert not (repo / "justfile").exists()
     released = merge_holds.release_hold(hold.id, {}, state_dir=state)
     assert not isinstance(released, str)
-    assert released.released_by == "owner"
+    assert released.released_by == "agent-ops"
     assert tick().outcome == "merged"
     assert ((repo / "justfile").is_file(), (repo / "agent-verify.toml").is_file()) == (
         True,
         True,
     )
+
+
+def test_a_retiered_protected_hold_still_holds_the_merge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = _setup_env(tmp_path, monkeypatch)
+    repo = tmp_path / "agent-practice-retier"
+    _init_repo(repo, "master")
+    rec = _feature_worktree(repo, state, "d-guard", "ao-guard", "app.txt")
+    _commit_file(Path(rec.worktree), "justfile", "check:\n", "touch the justfile")
+    _file_result(repo, rec.dispatch_id)
+    herdr = _herdr_stub([{"name": "ao-guard", "agent_status": "done"}])
+    _ = _integrate(state, herdr)
+    [hold] = merge_holds.load_holds(state)
+    monkeypatch.setenv("AGENT_OPS_STATE_DIR", str(state))
+    for key in merge_holds.OWNER_ONLY_ENVS:
+        monkeypatch.delenv(key, raising=False)
+    fixed = merge_holds.retier_hold(hold.id, "owner", "mistake", {"HOME": "x"})
+    assert not isinstance(fixed, str)
+
+    _commit_file(Path(rec.worktree), "agent-verify.toml", 'base = "m"\n', "more")
+    _file_result(repo, rec.dispatch_id)
+
+    (held,) = _integrate(state, herdr)
+
+    assert (held.outcome, held.brief_id) == ("pending", fixed.id)
+    assert "agent-verify.toml" in merge_holds.load_holds(state)[-1].detail
 
 
 def test_resolved_blocker_does_not_hide_the_gate_pass(

@@ -33,15 +33,14 @@ def _protected_paths(
 def _stored(
     rec: DispatchWorktree, state_dir: Path | None
 ) -> merge_hold_gate.Hold | None:
-    return next(
-        (
-            hold
-            for hold in merge_hold_gate.load_holds(state_dir)
-            if (hold.key, hold.reason, hold.source)
-            == (rec.dispatch_id, _PROTECTED, "config-guard")
-        ),
-        None,
+    found = (
+        hold
+        for hold in merge_hold_gate.load_holds(state_dir)
+        if (hold.key, hold.reason, hold.source)
+        == (rec.dispatch_id, _PROTECTED, "config-guard")
     )
+    # A tier correction leaves the released original ahead of its open replacement.
+    return min(found, key=lambda hold: hold.released is not None, default=None)
 
 
 def _unlisted(existing: merge_hold_gate.Hold | None) -> tuple[str, str]:

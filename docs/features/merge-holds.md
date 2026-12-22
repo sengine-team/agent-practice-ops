@@ -29,7 +29,7 @@ go on.
 
 | ID | Operator action | Actors | Surfaces |
 | --- | --- | --- | --- |
-| `feat.merge-hold-cli` | Add, list, or release a hold keyed by dispatch id, run id, or branch name. | human, llm | cli |
+| `feat.merge-hold-cli` | Add, list, release, or retier a hold keyed by dispatch id, run id, or branch name. | human, llm | cli |
 | `feat.merge-hold-brief` | A worker puts `hold: owner-review` or `hold: <reason>` in a brief, and integration stores it as a hold. | llm | cli |
 | `feat.merge-hold-live-config` | Integration holds a diff that touches a repo path a symlink under `~/.config` points into. | llm | cli |
 | `feat.merge-hold-protected-config` | A single dispatch merge holds a diff that touches a protected verification path until a lead releases it. | llm | cli |
@@ -37,9 +37,9 @@ go on.
 
 ## How to get to it
 
-- `agent-ops hold add KEY --reason TEXT [--authority owner|lead]` stores a hold. KEY is a dispatch id such as
-  `d-20261213-2218-f950`, a run id, or a branch name such as `dispatch/d-…` or `run/<id>/<unit>`. The authority
-  defaults to `owner`.
+- `agent-ops hold add KEY --reason TEXT --authority owner|lead` stores a hold. KEY is a dispatch id such as
+  `d-20261213-2218-f950`, a run id, or a branch name such as `dispatch/d-…` or `run/<id>/<unit>`. There is no
+  default authority; a command without `--authority` is refused.
 - `agent-ops dispatch REPO TASK --hold REASON` stores a lead-authority hold on the new dispatch ID before the worker
   starts. Use it for build dispatches and offloaded release dispatches that return a branch. A queued dispatch
   carries the reason until launch. If Agent Ops cannot save the hold, the worker does not start.
@@ -48,6 +48,12 @@ go on.
   with `--owner-said` as described below. A
   dispatched worker cannot release a `lead` hold. The release records the caller, for example `lead practice:ovr`,
   `staff oversee`, `session <id>`, or `owner`.
+
+- `agent-ops hold retier ID --authority owner|lead --reason TEXT` corrects a mistaken authority. It releases the
+  original record, noting the caller, the time and the reason, and files a replacement hold. It needs what releasing
+  the current authority needs, except that it has no `--owner-said`, so lowering an `owner` hold needs a shell with no
+  agent or run markers. That check reads environment variables and has the limit described under
+  [Acting on the owner's direction](#acting-on-the-owners-direction): `env -u` can remove them.
 
 ## Acting on the owner's direction
 
@@ -115,8 +121,9 @@ An unreadable `merge-holds.json` refuses every merge and every `hold` command un
 
 ## Gotchas
 
-The owner check reads environment variables. It stops an honest agent session, not one that clears its own
-environment. The `live-config` check applies to `integrate` as well, though a run's integration branch only goes live
+The owner check reads environment variables: the session, run and dispatch variables, and the markers Claude Code,
+Codex, Grok and Antigravity set. It stops an honest agent session, not one that clears its own environment, for
+example with `env -u`. The `live-config` check applies to `integrate` as well, though a run's integration branch only goes live
 once it lands on the checked-out branch.
 
 ## Verification

@@ -14,11 +14,13 @@ from agent_ops import (
     cli,
     dispatch_worker,
     dispatch_worktree,
+    dispatch_worktree_churn,
     merge_hold_gate,
     merge_holds,
     standing_desk,
 )
 from agent_ops.commands import CommandResult
+from agent_ops.dispatch_worktree_store import DispatchWorktree
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -331,3 +333,173 @@ def test_held_candidate_skips_remote_push_probe(
 
     monkeypatch.setattr(dispatch_merge_candidate, "push_hold_detail", no_probe)
     assert _tick().outcome == "pending"
+
+
+def _outside_sessions(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in merge_holds.OWNER_ONLY_ENVS:
+        monkeypatch.delenv(key, raising=False)
+
+
+def test_hold_add_without_authority_is_refused(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert cli.main(["hold", "add", "d-1", "--reason", "rebase"]) == 2
+    assert "--authority owner or --authority lead" in capsys.readouterr().err
+    assert merge_holds.load_holds() == []
+
+
+def test_owner_corrects_a_tier_and_the_original_record_stays(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _outside_sessions(monkeypatch)
+    old = merge_holds.add_hold(merge_holds.new_hold("d-1", "rebase", "owner"))
+    argv = ["hold", "retier", old.id, "--authority", "lead", "--reason", "mistake"]
+    assert cli.main(argv) == 0
+    before, after = merge_holds.load_holds()
+    assert (before.id, before.authority, before.created) == (
+        old.id,
+        "owner",
+        old.created,
+    )
+    assert before.released is not None
+    assert before.released_by == "owner"
+    assert before.release_note == f"tier corrected to lead as {after.id}: mistake"
+    assert (after.key, after.reason, after.authority, after.released) == (
+        "d-1",
+        "rebase",
+        "lead",
+        None,
+    )
+
+
+@pytest.mark.parametrize("env", merge_holds.OWNER_ONLY_ENVS)
+def test_a_marked_agent_shell_cannot_lower_an_owner_hold(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], env: str
+) -> None:
+    _outside_sessions(monkeypatch)
+    old = merge_holds.add_hold(merge_holds.new_hold("d-1", "rebase", "owner"))
+    monkeypatch.setenv(env, "x")
+    argv = ["hold", "retier", old.id, "--authority", "lead", "--reason", "mistake"]
+    assert cli.main(argv) == 1
+    assert "needs the owner" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        _ = cli.main([*argv, "--owner-said", "lower it"])
+    assert merge_holds.load_holds() == [old]
+
+
+@pytest.mark.parametrize(
+    ("authority", "reason", "want"),
+    [("owner", "typo", "already owner"), ("lead", "  ", "needs a reason")],
+)
+def test_retier_refuses_no_change_and_a_blank_reason(
+    *,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    authority: str,
+    reason: str,
+    want: str,
+) -> None:
+    _outside_sessions(monkeypatch)
+    old = merge_holds.add_hold(merge_holds.new_hold("d-1", "rebase", "owner"))
+    argv = ["hold", "retier", old.id, "--authority", authority, "--reason", reason]
+    assert cli.main(argv) == 1
+    assert want in capsys.readouterr().err
+    assert merge_holds.load_holds() == [old]
+
+
+def _retier(ident: str, tier: str) -> int:
+    return cli.main(
+        ["hold", "retier", ident, "--authority", tier, "--reason", "mistake"]
+    )
+
+
+def test_an_owner_pipeline_hold_blocks_and_is_never_auto_released(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _outside_sessions(monkeypatch)
+    reason = "pipeline:repo:review"
+    merge_hold_gate.pipeline_hold("d-1", reason)
+    [lead] = merge_holds.load_holds()
+    scope = (("d-1",), str(tmp_path), ("a", "b"), reason)
+
+    def quiet(_args: Sequence[str]) -> CommandResult:
+        return CommandResult(1, "", "")
+
+    assert merge_hold_gate.refusal_for(scope, quiet) is None
+    assert _retier(lead.id, "owner") == 0
+    owner = merge_holds.load_holds()[-1]
+    assert merge_hold_gate.refusal_for(scope, quiet) == owner
+
+    merge_hold_gate.pipeline_hold("d-1", reason, release=True)
+
+    assert merge_holds.load_holds()[-1] == owner
+
+
+def test_an_automatic_release_is_not_recorded_as_the_owner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _outside_sessions(monkeypatch)
+    merge_hold_gate.pipeline_hold("d-1", "pipeline:repo:review")
+    merge_hold_gate.pipeline_hold("d-1", "pipeline:repo:review", release=True)
+    [hold] = merge_holds.load_holds()
+    assert hold.released_by == "agent-ops"
+
+
+@pytest.mark.parametrize(
+    "marker",
+    [
+        "CLAUDECODE",
+        "CODEX_SANDBOX",
+        "GROK_SESSION_ID",
+        "GROK_CLI",
+        "ANTIGRAVITY_AGENT",
+        "ANTIGRAVITY_CONVERSATION_ID",
+    ],
+)
+def test_a_harness_marker_is_not_the_owner(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], marker: str
+) -> None:
+    _outside_sessions(monkeypatch)
+    old = merge_holds.add_hold(merge_holds.new_hold("d-1", "rebase", "owner"))
+    monkeypatch.setenv(marker, "1")
+    assert cli.main(["hold", "release", old.id]) == 1
+    assert _retier(old.id, "lead") == 1
+    assert capsys.readouterr().err.count("needs the owner") == 2
+    assert merge_holds.load_holds() == [old]
+
+
+def test_adding_again_after_a_correction_returns_the_open_hold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _outside_sessions(monkeypatch)
+    old = merge_holds.add_hold(merge_holds.new_hold("d-1", "rebase", "owner"))
+    assert _retier(old.id, "lead") == 0
+    fixed = merge_holds.load_holds()[-1]
+
+    again = merge_holds.add_hold(merge_holds.new_hold("d-1", "rebase", "lead"))
+
+    assert again == fixed
+    assert cli.main(["hold", "release", fixed.id]) == 0
+    refiled = merge_holds.add_hold(merge_holds.new_hold("d-1", "rebase", "lead"))
+    assert refiled.released is not None
+    assert len(merge_holds.load_holds()) == 2
+
+
+def test_a_retiered_churn_hold_is_still_found(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _outside_sessions(monkeypatch)
+    old = merge_holds.add_hold(
+        merge_holds.new_hold("d-1", "path-churn", "lead", source="path-churn")
+    )
+    assert _retier(old.id, "owner") == 0
+    fixed = merge_holds.load_holds()[-1]
+    record = DispatchWorktree("d-1", "ap", "r", "w", "b", "base", "worker", 1.0)
+
+    def unlisted(_args: Sequence[str]) -> CommandResult:
+        return CommandResult(1, "", "no diff")
+
+    held = dispatch_worktree_churn.churn_refusal(record, "m", "o", unlisted, None)
+
+    assert held is not None
+    assert held.brief_id == fixed.id

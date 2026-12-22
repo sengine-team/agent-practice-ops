@@ -108,11 +108,14 @@ def test_a_pause_hold_is_refused_while_the_division_is_active() -> None:
     assert merge_holds_cli.add_refusal(KEY, "owner-review", frozenset()) is None
 
 
+HOLD_ADD = ("hold", "add", KEY, "--reason", REASON)
+
+
 def test_hold_add_cli_refuses_a_pause_hold_for_an_active_division(
     divs: desks.Divs, capsys: pytest.CaptureFixture[str]
 ) -> None:
     del divs
-    assert cli.main(["hold", "add", KEY, "--reason", REASON]) == 1
+    assert cli.main([*HOLD_ADD, "--authority", "owner"]) == 1
     assert "not paused" in capsys.readouterr().err
     assert _pause_holds_open() == []
 

@@ -7,7 +7,7 @@ from dataclasses import asdict, replace
 from typing import TYPE_CHECKING
 
 from agent_ops import divisions, owner_direct
-from agent_ops._merge_hold_actor import releaser
+from agent_ops._merge_hold_actor import releaser, retier
 from agent_ops._merge_hold_store import (
     AUTHORITIES as AUTHORITIES,
 )
@@ -46,8 +46,20 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+# Set by agent harnesses that may give a shell no session ID.
+_HARNESS_ENVS = (
+    "CLAUDECODE",
+    "CODEX_SANDBOX",
+    "GROK_SESSION_ID",
+    "GROK_CLI",
+    "ANTIGRAVITY_AGENT",
+    "ANTIGRAVITY_CONVERSATION_ID",
+)
+
+
 OWNER_ONLY_ENVS = (
     *SESSION_ENVS,
+    *_HARNESS_ENVS,
     ENV_RUN_ID,
     "AGENT_RUNS_UNIT",
     "AGENT_OPS_DISPATCH_ID",
@@ -106,7 +118,9 @@ def _store_holds(new: Sequence[Hold], state_dir: Path | None) -> list[Hold]:
     path = store_path(state_dir)
     with divisions.file_lock(path):
         holds = read_store(path)
+        # The oldest row wins, and any open row wins over a released one.
         by_key = {_filing_key(h): h for h in reversed(holds)}
+        by_key |= {_filing_key(h): h for h in reversed(holds) if h.released is None}
         original_count = len(by_key)
         stored = [by_key.setdefault(_filing_key(hold), hold) for hold in new]
         if len(by_key) != original_count:
@@ -166,6 +180,22 @@ def _role_refusal(hold: Hold, environ: Mapping[str, str]) -> str | None:
         f"Hold {hold.id} needs the owner. {', '.join(inside)} is set, so this "
         "shell belongs to an agent session or a run. Release it from a plain terminal."
         f"{_hint(environ)}"
+    )
+
+
+def retier_hold(
+    ident: str, authority: Authority, reason: str, environ: Mapping[str, str]
+) -> Hold | str:
+    """Correct a mistaken tier: release the old record and file its replacement.
+
+    Needs what releasing the current tier needs, without ``--owner-said``. The
+    owner check reads environment variables, so it stops a session that keeps
+    its harness markers, not one that unsets them (``env -u``).
+    """
+    return retier(
+        (ident, authority, reason.strip()),
+        releaser(environ, OWNER_ONLY_ENVS),
+        lambda hold: release_refusal(hold, environ),
     )
 
 

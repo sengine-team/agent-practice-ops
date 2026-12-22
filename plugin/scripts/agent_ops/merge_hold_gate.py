@@ -89,7 +89,8 @@ def pipeline_hold(
         _ = add_hold(new_hold(key, reason, "lead"), state_dir=state_dir)
         return
     for hold in load_holds(state_dir):
-        if (hold.key, hold.reason, hold.released) == (key, reason, None):
+        ours = (key, reason, "lead", None)
+        if (hold.key, hold.reason, hold.authority, hold.released) == ours:
             _ = release_hold(hold.id, {}, "pipeline landed", state_dir=state_dir)
 
 
@@ -110,7 +111,12 @@ def refusal_for(
             "store", ", ".join(keys), "unreadable", "owner", 0.0, "store", str(exc)
         )
     held = next(
-        (h for h in holds if h.released is None and h.reason != ignore_reason), None
+        (
+            h
+            for h in holds
+            if h.released is None and (h.reason, h.authority) != (ignore_reason, "lead")
+        ),
+        None,
     )
     if held is None and not any(h.reason == LIVE_CONFIG for h in holds):
         live = _live_hold(keys, repo, diff, git)

@@ -649,7 +649,7 @@ def _must_keep_agent_binding(args: _Args) -> bool:
     if getattr(args, "owner_said", None) is not None:
         return True  # The record names the session, and run bindings must show.
     if args.command == "hold":
-        return args.hold_cmd == "release"
+        return args.hold_cmd in {"release", "retier"}
     return args.command in {"build-progress", "scope"} or (
         args.command == "integrator" and args.integrator_command == "reset"
     )

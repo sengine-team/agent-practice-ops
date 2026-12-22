@@ -55,14 +55,13 @@ def repeated_conflict_paths(
 def _churn_hold(
     rec: DispatchWorktree, state_dir: Path | None
 ) -> merge_hold_gate.Hold | None:
-    return next(
-        (
-            hold
-            for hold in merge_hold_gate.load_holds(state_dir)
-            if (hold.key, hold.reason, hold.source) == (rec.dispatch_id, _CHURN, _CHURN)
-        ),
-        None,
+    found = (
+        hold
+        for hold in merge_hold_gate.load_holds(state_dir)
+        if (hold.key, hold.reason, hold.source) == (rec.dispatch_id, _CHURN, _CHURN)
     )
+    # A tier correction leaves the released original ahead of its open replacement.
+    return min(found, key=lambda hold: hold.released is not None, default=None)
 
 
 def _churn_detail(changed: Sequence[str], counts: Mapping[str, int]) -> str:
