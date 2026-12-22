@@ -52,9 +52,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from agent_ops.progress import counts_as_code
-from agent_ops.signature import defect, gate_signature, looks_failed
-
 if TYPE_CHECKING:
     from agent_ops.config import Config, Rule
     from agent_ops.declare import Run
@@ -244,6 +241,8 @@ def _covered(event: Event, run: Run | None) -> bool:
         return False
     target = Path(os.path.normpath(Path(event.cwd) / event.path))
     roots = (run.repos if run is not None else []) or [event.cwd]
+    from agent_ops.progress import counts_as_code
+
     for root in roots:
         try:
             relative = target.relative_to(os.path.normpath(root))
@@ -293,6 +292,8 @@ def _gate(event: Event, session: SessionState, run: Run | None) -> None:
             name = f"{name}@{event.repo}"
         times[name] = [*times.get(name, []), now]
         run.gate_times = times
+    from agent_ops.signature import gate_signature, looks_failed
+
     failed = (
         event.failed if event.failed is not None else looks_failed(event.output_tail)
     )
@@ -313,6 +314,8 @@ def _gate(event: Event, session: SessionState, run: Run | None) -> None:
 
 def _defect(event: Event, session: SessionState) -> None:
     """Count repair attempts on the defect this failing gate run reports."""
+    from agent_ops.signature import defect
+
     key, evidence = defect(event.gate or "gate", event.repo, event.output_tail)
     entry = session.defects.pop(key, None)
     if entry is None or entry[0] != evidence:
@@ -532,6 +535,8 @@ def _gate_rules(event: Event, session: SessionState, run: Run) -> list[_Fired]:
 
 def _repeated_defect(event: Event, session: SessionState) -> _Fired | None:
     """The defect this gate run just updated, if it hit ``DEFECT_ATTEMPTS``."""
+    from agent_ops.signature import defect
+
     key, _ = defect(event.gate or "gate", event.repo, event.output_tail)
     entry = session.defects.get(key)
     if entry is None or int(entry[1]) < DEFECT_ATTEMPTS:

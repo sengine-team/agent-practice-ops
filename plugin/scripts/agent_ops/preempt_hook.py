@@ -7,8 +7,6 @@ import shlex
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import preempt_store
-
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
@@ -36,6 +34,8 @@ def checkpoint_agent_ops(command: str) -> bool:
 
 def find_active_dispatch(dispatch_id: str) -> PreemptionRecord | None:
     """Return the active preemption holding ``dispatch_id``, or None."""
+    from agent_ops import preempt_store
+
     if not dispatch_id or not preempt_store.store_path().is_file():
         return None
     for rec in preempt_store.load_records():

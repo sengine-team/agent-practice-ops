@@ -7,8 +7,6 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops.transcript_archive import read_archive_edges, resolve_source
-
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
@@ -96,6 +94,8 @@ def read_context_tokens(key: str, *, state_dir: Path | None = None) -> int:
     ptr = _state_root(state_dir) / "transcripts" / f"{key}.path"
     if not ptr.is_file():
         return 0
+    from agent_ops.transcript_archive import read_archive_edges, resolve_source
+
     try:
         tpath = Path(ptr.read_text(encoding="utf-8").strip())
         source = resolve_source(tpath)

@@ -207,6 +207,7 @@ consumers = [
     "agent_ops.clean_evidence",
     "agent_ops.clean_idle",
     "agent_ops.cleanup",
+    "agent_ops.cleanup_gone",
     "agent_ops.cleanup_prune",
     "agent_ops.cleanup_state",
     "agent_ops.codex_hook_incidents",
@@ -287,6 +288,7 @@ consumers = [
     "agent_ops.release_host",
     "agent_ops.release_rollout",
     "agent_ops.release_site",
+    "agent_ops.retirement_config",
     "agent_ops.routing_trial",
     "agent_ops.run_completion",
     "agent_ops.sprawl_approvals",
@@ -403,6 +405,7 @@ consumers = [
     "agent_ops.build_progress",
     "agent_ops.build_reports",
     "agent_ops.claims",
+    "agent_ops.cleanup_gone",
     "agent_ops.cleanup_state",
     "agent_ops.cli",
     "agent_ops.cli_runs",
@@ -425,6 +428,7 @@ consumers = [
     "agent_ops.parallel_cli",
     "agent_ops.plan_provenance",
     "agent_ops.preempt",
+    "agent_ops.retirement_config",
     "agent_ops.rules",
     "agent_ops.run_adoption",
     "agent_ops.run_completion",
@@ -860,6 +864,7 @@ consumers = [
     "agent_ops.ready_evidence",
     "agent_ops.ready_plans",
     "agent_ops.recipe_exec",
+    "agent_ops.retirement_config",
     "agent_ops.run_completion",
     "agent_ops.sprawl_approvals",
     "agent_ops.sprawl_terms",
@@ -1072,6 +1077,7 @@ reason = "Guarded host tmp cleanup per lead grants b-20261214-0424-09d0 and b-20
 owns = "Reading optional host.toml settings, collecting evidence and orchestrating preview and bounded removal of recognized Agent Ops pane, dispatch, monitor and CI temp paths guarded by age, process and socket liveness, and Git source reachability. Owns legacy dead-PID temp cleanup, bounded state cleanup, guarded dispatch and run worktree reaping, leftover merged branch pruning, and optional host-session logs."
 capabilities = ["subprocess"]
 may_import = [
+    "agent_ops.cleanup_gone",
     "agent_ops.cleanup_prune",
     "agent_ops.cleanup_state",
     "agent_ops.commands",
@@ -1090,6 +1096,43 @@ consumers = [
     "agent_ops.garden",
     "agent_ops.host_clean",
 ]
+
+[[module]]
+name = "agent_ops.cleanup_gone"
+paths = [
+    "plugin/scripts/agent_ops/cleanup_gone.py",
+    "plugin/scripts/agent_ops/cleanup_gone_checks.py",
+]
+tests = ["plugin/tests/test_cleanup_gone.py"]
+budget_lines = 590
+reason = "Deciding about records with no worktree to inspect is separate from removing worktrees, and agent_ops.cleanup is over its budget. Budget is the measured size, source plus tests, plus a small margin."
+owns = "Deciding which open dispatch records with an absent worktree are safe to close, and marking them reaped under the writers' locks."
+capabilities = ["subprocess"]
+may_import = [
+    "agent_ops.base",
+    "agent_ops.cleanup_prune",
+    "agent_ops.cleanup_state",
+    "agent_ops.commands",
+    "agent_ops.dispatch_worktree",
+    "agent_ops.merge_holds",
+    "agent_ops.tools",
+]
+consumers = ["agent_ops.cleanup"]
+
+[[module]]
+name = "agent_ops.retirement_config"
+paths = ["plugin/scripts/agent_ops/retirement_config.py"]
+tests = ["plugin/tests/test_retirement_config.py"]
+budget_lines = 310
+reason = "Machine-local retirement activation is configuration reading with its own fail-closed rules; the merge hold files are at their complexity limit. Budget is the measured size plus a small margin."
+owns = "Reading the retirement tables from config.toml and deciding whether a dispatch is fenced for retirement."
+capabilities = []
+may_import = [
+    "agent_ops.base",
+    "agent_ops.divisions",
+    "agent_ops.tools",
+]
+consumers = ["agent_ops.merge_holds"]
 
 [[module]]
 name = "agent_ops.cleanup_prune"
@@ -1120,6 +1163,7 @@ may_import = [
 ]
 consumers = [
     "agent_ops.cleanup",
+    "agent_ops.cleanup_gone",
     "agent_ops.dispatch_cleanup",
 ]
 public = [
@@ -1444,6 +1488,7 @@ consumers = [
     "agent_ops.clean_evidence",
     "agent_ops.clean_idle",
     "agent_ops.cleanup",
+    "agent_ops.cleanup_gone",
     "agent_ops.cleanup_prune",
     "agent_ops.cleanup_state",
     "agent_ops.cli",
@@ -3995,12 +4040,14 @@ may_import = [
     "agent_ops.authority",
     "agent_ops.base",
     "agent_ops.divisions",
+    "agent_ops.retirement_config",
     "agent_ops.sidecars",
     "agent_ops.tools",
 ]
 consumers = [
     "agent_ops.clean",
     "agent_ops.cleanup",
+    "agent_ops.cleanup_gone",
     "agent_ops.cleanup_prune",
     "agent_ops.cli",
     "agent_ops.dashboard_actions",
@@ -6588,6 +6635,7 @@ may_import = [
 ]
 consumers = [
     "agent_ops.cleanup",
+    "agent_ops.cleanup_gone",
     "agent_ops.dispatch_retirement",
 ]
 public = [
@@ -6653,6 +6701,7 @@ consumers = [
     "agent_ops.clean",
     "agent_ops.clean_evidence",
     "agent_ops.cleanup",
+    "agent_ops.cleanup_gone",
     "agent_ops.cleanup_prune",
     "agent_ops.cleanup_state",
     "agent_ops.cli",

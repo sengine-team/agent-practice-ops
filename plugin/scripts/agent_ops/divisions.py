@@ -35,7 +35,6 @@ from agent_ops.division_identity import (
 from agent_ops.division_identity import workspace_label as workspace_label
 from agent_ops.division_identity import workspace_tab_label as workspace_tab_label
 from agent_ops.division_panes import dispatch_records as dispatch_records
-from agent_ops.division_panes import division_has_pane
 from agent_ops.division_panes import observe_working_runs as observe_working_runs
 from agent_ops.division_panes import pane_agent_name as pane_agent_name
 from agent_ops.division_panes import working_runs as working_runs
@@ -49,11 +48,9 @@ from agent_ops.divisions_io import live_workspace_label as live_workspace_label
 from agent_ops.divisions_io import make_id as make_id
 from agent_ops.divisions_io import oversee_desk as oversee_desk
 from agent_ops.divisions_io import patch_json_list as patch_json_list
-from agent_ops.divisions_io import read_divisions_config
 from agent_ops.divisions_io import read_json_lines as read_json_lines
 from agent_ops.divisions_io import read_json_list as read_json_list
 from agent_ops.divisions_io import write_json_list as write_json_list
-from agent_ops.jsontypes import is_list
 from agent_ops.sidecars import is_chat_session as is_chat_session
 from agent_ops.sidecars import require_orchestrator as require_orchestrator
 from agent_ops.sidecars import xdg_path as xdg_path
@@ -73,6 +70,8 @@ def state_path() -> Path:
 
 
 def _str_tuple(raw: object) -> tuple[str, ...]:
+    from agent_ops.jsontypes import is_list
+
     if not is_list(raw):
         return ()
     return tuple(item.strip() for item in raw if isinstance(item, str) and item.strip())
@@ -122,6 +121,8 @@ def parse_divisions(raw: object) -> dict[str, Division]:
 
 def load_divisions(target: Path | None = None) -> dict[str, Division]:
     """Load the divisions declared in the user's configuration."""
+    from agent_ops.divisions_io import read_divisions_config
+
     return parse_divisions(read_divisions_config(target or config_path()))
 
 
@@ -178,6 +179,8 @@ def lead_owns_pane(pane: str, herdr: Runner) -> bool:
         ),
         None,
     )
+    from agent_ops.division_panes import division_has_pane
+
     return division is not None and division_has_pane(
         division, pane, agents, herdr, state_path() / "dispatches"
     )

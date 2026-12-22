@@ -25,14 +25,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, final
 
 from agent_ops import (
-    claims,
     ledger,
-    mode_gate,
     modules,
     scope_gate_plan,
     scope_gate_prefetch,
     units,
-    worker_slots,
 )
 from agent_ops.decide import Decision
 from agent_ops.gates import git_root
@@ -50,7 +47,6 @@ from agent_ops.hosts import (
     shell_paths,
     write_paths,
 )
-from agent_ops.integrate import INTEGRATOR_LINE, integrator_refusal
 from agent_ops.runs import env_run_id, load_session, log_event
 from agent_ops.scope_gate_prefetch import UNIT_ENV, Fetched
 from agent_ops.scope_gate_prefetch import call_cwd as _call_cwd
@@ -59,11 +55,11 @@ from agent_ops.scope_gate_prefetch import same_repo as _same_repo
 drain_reply = scope_gate_plan.drain_reply
 is_agent_ops = scope_gate_plan.is_agent_ops
 plan_step = scope_gate_plan.plan_step
-_INTEGRATOR = re.compile(rf"{INTEGRATOR_LINE} (r-\d{{8}}-\d{{4}}-[0-9a-f]{{4}}):")
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    from agent_ops import claims
     from agent_ops.claims import Claim, Refusal
     from agent_ops.declare import Run
     from agent_ops.modules import ModuleMap
@@ -151,6 +147,8 @@ def _first_claim(
     if not fetched.tree or fetched.base is None:
         return None, ""
     merged = fetched.merged if fetched.merged is not None else frozenset[str]()
+    from agent_ops import claims
+
     try:
         got = claims.claim(
             repo,
@@ -180,6 +178,8 @@ def _refusal_deny(call: HookInput, run: Run, unit: str, reason: Refusal) -> str:
         return ""
     if call.is_shell and agent_ops_command(call.command):
         return ""
+    from agent_ops import claims
+
     return _deny(call, claims.refusal_text(run.id, unit, reason))
 
 
@@ -193,6 +193,8 @@ def _lost_reply(
     if call.is_shell and (agent_ops_command(call.command) or restores(call.command)):
         return ""
     unit = session.held_unit
+    from agent_ops import claims
+
     holder = claims.holder_of(Path(run.units_repo or ""), run.id, unit)
     how = (
         f"its claim expired and session {holder} took it over"
@@ -234,6 +236,8 @@ class _Scope:
             if self.integrator
             else unit.config_writes
         )
+        from agent_ops import claims
+
         self.config_guard = claims.config_guard_for(Path(run.units_repo or ""), grants)
         self._map: ModuleMap | None = None
         scopes = claims.file_scopes(Path(run.units_repo or ""), run.id, approval)
@@ -256,6 +260,8 @@ class _Scope:
     def allowed(self, rel: str) -> bool:
         if self.config_guard.denies(rel):
             return False
+        from agent_ops import claims
+
         if claims.scope_exempt(rel, self.tree, self.run.report):
             return True
         if self.files is not None:
@@ -272,6 +278,8 @@ class _Scope:
     ) -> str:
         """Check each protected target against the grant and its owning worktree."""
         repo = Path(self.run.units_repo or "")
+        from agent_ops import claims
+
         for root, path in _repo_targets(call, repo):
             if self.config_guard.denies(path):
                 if self.restoring(call, dirty, head_same) and root == self.tree:
@@ -331,6 +339,8 @@ class _Scope:
                 _config_text(self.run, protected[0], integrator=self.integrator)
                 + self._hook_restore_hint()
             )
+        from agent_ops import claims
+
         return (
             f"Unit {self.unit.id} changed paths outside its scope "
             f"({claims.scope_label(self.unit, self.files)}): {', '.join(found)}. Restore each "
@@ -430,6 +440,8 @@ def _scope_reply(
         if not held:
             return _deny(call, refusal)
         return _deny_logged(call, refusal, scope, session, ("config", held))
+    from agent_ops import claims
+
     for target in _written(call, scope.run.report):
         if target.is_relative_to(scope.tree):
             if scope.allowed(target.relative_to(scope.tree).as_posix()):
@@ -461,6 +473,8 @@ def _shared_config_reply(
     """Record and enforce an unclaimed session's protected config hold."""
     repo = Path(config.run.units_repo or "")
     grants = config.approval.units.integrator_config_writes if config.integrator else []
+    from agent_ops import claims
+
     guard = claims.config_guard_for(repo, grants)
     if (
         call.name in POST_EVENTS
@@ -499,6 +513,8 @@ def _shared_reply(
     targets = _written(call, run.report)
     if not targets:
         return ""
+    from agent_ops import claims
+
     held = claims.live_claims(repo, run.id, now)
     for target in targets:
         owner = next(
@@ -533,6 +549,8 @@ def _check_mode_pre(
 ) -> str:
     if unit is None and session_id == run.integrator_session:
         return ""
+    from agent_ops import mode_gate
+
     return mode_gate.mode_pre_reply(
         call, mode_gate.effective_mode(session_id, session, run, unit), run
     )
@@ -635,6 +653,8 @@ def claim_step(
 
 def _unclaimed_step(call: HookInput, step: _ClaimStep) -> str:
     """Enforce shared paths for a session that holds no unit claim."""
+    from agent_ops import worker_slots
+
     if (
         call.name == "PreToolUse"
         and worker_slots.capped(step.state)
@@ -674,6 +694,8 @@ def _claimed_step(call: HookInput, step: _ClaimStep, mine: Claim) -> str:
     pre_reply = _claimed_pre_step(call, step, mine, unit)
     if pre_reply:
         return pre_reply
+    from agent_ops import claims
+
     try:
         scope = _Scope(step.run, step.session_id, mine, unit, step.approval, step.now)
     except claims.FileScopeError as exc:
@@ -699,6 +721,8 @@ def _claimed_pre_step(
     """Check a claimed worker's admission and blocked state before its call."""
     if call.name != "PreToolUse":
         return ""
+    from agent_ops import claims, worker_slots
+
     if worker_slots.capped(step.state) and not claims.tool_slot(
         step.repo,
         step.run.id,
@@ -716,6 +740,8 @@ def _worker_slot_lost(
     mine: Claim,
 ) -> bool:
     """Whether this PreToolUse call lost its reservation after scope checks."""
+    from agent_ops import claims
+
     return call.name == "PreToolUse" and not claims.tool_slot(
         step.repo,
         step.run.id,
@@ -791,9 +817,10 @@ def _integrator_of(call: HookInput, session_id: str) -> str:
         or not is_agent_ops(call.command, "integrate")
     ):
         return ""
-    found = next(
-        (m for m in map(_INTEGRATOR.match, call.output.splitlines()) if m), None
-    )
+    from agent_ops.integrate import INTEGRATOR_LINE, integrator_refusal
+
+    line = re.compile(rf"{INTEGRATOR_LINE} (r-\d{{8}}-\d{{4}}-[0-9a-f]{{4}}):")
+    found = next((m for m in map(line.match, call.output.splitlines()) if m), None)
     saved = load_session(session_id) if found is not None else None
     run = scope_gate_prefetch.units_run(found.group(1)) if found is not None else None
     if (
@@ -851,6 +878,8 @@ def renew(
     if run is None or run.units_repo is None or run.status == "ended":
         return None
     repo = Path(run.units_repo)
+    from agent_ops import claims
+
     mine = claims.held_by(repo, run.id, session_id)
     if mine is not None and fetched.renewal_run == run.id and fetched.claim != mine:
         raise RenewalDenied

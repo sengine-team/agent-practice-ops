@@ -8,7 +8,6 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from agent_ops import run_policy
-from agent_ops.jsontypes import JsonObject, is_list
 from agent_ops.tiers import (
     DEFAULT_IRREVERSIBILITY,
     DEFAULT_MODE,
@@ -17,13 +16,13 @@ from agent_ops.tiers import (
     parse_mode,
     parse_tier,
 )
-from agent_ops.unit_rows import Unit, UnitStatus, placement, validate_config_writes
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
     from pathlib import Path
 
     from agent_ops.run_policy import RunPolicy
+    from agent_ops.unit_rows import Unit, UnitStatus
 
 STATUSES: tuple[UnitStatus, ...] = ("todo", "claimed", "done", "blocked")
 
@@ -77,6 +76,8 @@ def text_field(data: Mapping[str, object], key: str) -> str:
 
 def _texts(data: Mapping[str, object], key: str) -> list[str]:
     value = data.get(key)
+    from agent_ops.jsontypes import is_list
+
     if not is_list(value):
         raise ValueError(key)
     found = [item for item in value if isinstance(item, str)]
@@ -86,6 +87,8 @@ def _texts(data: Mapping[str, object], key: str) -> list[str]:
 
 
 def _config_writes(data: Mapping[str, object], key: str) -> list[str]:
+    from agent_ops.unit_rows import validate_config_writes
+
     try:
         return validate_config_writes(_texts(data, key)) if key in data else []
     except ValueError as exc:
@@ -107,6 +110,8 @@ def _status(value: object) -> UnitStatus:
 
 
 def _unit_from(raw: object) -> Unit:
+    from agent_ops.jsontypes import JsonObject
+
     if not isinstance(raw, JsonObject):
         raise ValueError("unit")
     skeleton = raw.get("skeleton")
@@ -117,6 +122,8 @@ def _unit_from(raw: object) -> Unit:
         raw.get("mode"),
         raw.get("irreversibility"),
     )
+    from agent_ops.unit_rows import Unit, placement
+
     return Unit(
         id=text_field(raw, "id"),
         title=text_field(raw, "title"),
@@ -139,6 +146,8 @@ def _unit_from(raw: object) -> Unit:
 
 def units_from(data: Mapping[str, object]) -> Units:
     rows = data.get("units")
+    from agent_ops.jsontypes import is_list
+
     if not is_list(rows):
         raise ValueError("units")
     raw_policy = data.get("run_policy")

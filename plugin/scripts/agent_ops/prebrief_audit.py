@@ -10,12 +10,6 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
-from agent_ops.prebrief_merge import merge_conflicts
-from agent_ops.prebrief_receipt import (
-    receipt_sprawl_passes,
-    tree_fingerprint,
-    write_stable_receipt,
-)
 from agent_ops.prebrief_repo import (
     changed_files,
     deadline_runner,
@@ -93,6 +87,8 @@ def audit(
 ) -> Report:
     """Audit ``root`` and return pass/fail findings for the changed files."""
     chosen = AuditOptions() if options is None else options
+    from agent_ops.prebrief_receipt import tree_fingerprint, write_stable_receipt
+
     before = tree_fingerprint(root, run, deadline) if chosen.save_receipt else None
     listed = changed_files(root, run)
     findings: list[Finding] = []
@@ -101,6 +97,8 @@ def audit(
         findings.append(fail_finding("prebrief", "git", "could not list changed files"))
     else:
         files = listed
+    from agent_ops.prebrief_merge import merge_conflicts
+
     conflicts = merge_conflicts(root, run)
     if conflicts is None:
         findings.append(
@@ -211,6 +209,8 @@ def stop_reason(
             "Pre-brief audit failed. The worktree could not be resolved. "
             "Run `agent-ops check-worker` before filing a completion brief."
         )
+    from agent_ops.prebrief_receipt import receipt_sprawl_passes
+
     options = AuditOptions(
         sprawl_seconds=HOOK_SPRAWL_SECONDS,
         test_seconds=HOOK_TEST_SECONDS,

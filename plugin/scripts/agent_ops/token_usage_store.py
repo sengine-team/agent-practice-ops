@@ -8,20 +8,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions, divisions_match, runs
-from agent_ops.token_usage_codec import decode_session, read_json_obj
-from agent_ops.token_usage_parsers import parse_transcript
-from agent_ops.token_usage_types import (
-    ParsedTranscript,
-    SessionRecord,
-    TranscriptBinding,
-    safe_name,
-    session_key_for,
-    usage_root,
+from agent_ops import (
+    divisions,
+    runs,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+
+    from agent_ops.token_usage_types import (
+        ParsedTranscript,
+        SessionRecord,
+        TranscriptBinding,
+    )
 
 
 @dataclass(frozen=True)
@@ -73,6 +72,8 @@ def _resolve_division_name(environ: Mapping[str, str], cwd: str, mode: str) -> s
     if mode in ("route", "oversee"):
         return "oversee"
     loaded = divisions.load_divisions() if cwd and Path(cwd).is_dir() else {}
+    from agent_ops import divisions_match
+
     return divisions_match.resolve_division(Path(cwd), loaded).name if loaded else ""
 
 
@@ -88,6 +89,8 @@ def _binding_from_capture(capture: HookCapture, now: float) -> TranscriptBinding
         env.get("AGENT_OPS_DISPATCH_ID", "").strip()
         or env.get("AGENT_RUNS_RUN_ID", "").strip()
     )
+    from agent_ops.token_usage_types import TranscriptBinding
+
     return TranscriptBinding(
         host=capture.host,
         transcript_path=tp,
@@ -102,6 +105,8 @@ def _binding_from_capture(capture: HookCapture, now: float) -> TranscriptBinding
 
 
 def _binding_keys(binding: TranscriptBinding) -> list[str]:
+    from agent_ops.token_usage_types import safe_name, session_key_for
+
     keys = [f"session-{safe_name(binding.session_id)}"] if binding.session_id else []
     if binding.run_id:
         tag = (
@@ -114,6 +119,8 @@ def _binding_keys(binding: TranscriptBinding) -> list[str]:
 
 
 def _write_binding(binding: TranscriptBinding, state_dir: Path | None) -> None:
+    from agent_ops.token_usage_types import usage_root
+
     folder = usage_root(state_dir) / "bindings"
     body = json.dumps(binding.to_dict(), indent=1) + "\n"
     for key in _binding_keys(binding):
@@ -134,6 +141,8 @@ def record_from_parsed(
     """Build an updated ``SessionRecord`` merging binding metadata and parsed totals."""
     host = parsed.host if parsed.host and parsed.host != "unknown" else binding.host
     resolved_host = host or "unknown"
+    from agent_ops.token_usage_types import SessionRecord, session_key_for
+
     return SessionRecord(
         session_key=session_key_for(resolved_host, parsed.transcript_path),
         host=resolved_host,
@@ -157,6 +166,8 @@ def record_from_parsed(
 
 def save_session_record(record: SessionRecord, state_dir: Path | None = None) -> Path:
     """Persist one ``SessionRecord`` atomically under ``usage/sessions/``."""
+    from agent_ops.token_usage_types import usage_root
+
     dest = usage_root(state_dir) / "sessions" / f"{record.session_key}.json"
     runs.atomic_write(dest, json.dumps(record.to_dict(), indent=1) + "\n")
     return dest
@@ -175,10 +186,16 @@ def record_hook_transcript(
     _write_binding(binding, state_dir)
     if capture.event_name != "Stop":
         return None
+    from agent_ops.token_usage_parsers import parse_transcript
+
     parsed = parse_transcript(Path(binding.transcript_path), host=binding.host)
     if parsed.turn_count == 0:
         return None
+    from agent_ops.token_usage_types import session_key_for, usage_root
+
     key = session_key_for(parsed.host or binding.host, parsed.transcript_path)
+    from agent_ops.token_usage_codec import decode_session, read_json_obj
+
     prev_raw = read_json_obj(usage_root(state_dir) / "sessions" / f"{key}.json")
     prev = decode_session(prev_raw) if prev_raw is not None else None
     record = record_from_parsed(binding, parsed, now=moment, existing=prev)

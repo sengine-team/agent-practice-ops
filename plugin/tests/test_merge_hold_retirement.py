@@ -14,8 +14,10 @@ from agent_ops import (
     merge_holds,
 )
 from agent_ops._dashboard_action_live import LiveStores
-from agent_ops._merge_hold_store import RetirementExpectation, retirement_evidence
+from agent_ops._merge_hold_store import retirement_evidence
 from agent_ops.commands import CommandResult
+from agent_ops.retirement_config import RetirementExpectation
+from test_retirement_config import AUTHORIZED, configure, toml_pin
 
 
 @pytest.fixture(autouse=True)
@@ -202,7 +204,6 @@ def test_retirement_fence_archive_and_close(
     from agent_ops import (
         dispatch_cleanup_checks,
         dispatch_retirement,
-        dispatch_retirement_proof,
         divisions,
         handoff_identity,
         offload_return,
@@ -242,7 +243,7 @@ def test_retirement_fence_archive_and_close(
         "d-old", "homelab", str(repo), "build", "host", "remote", "path"
     )
     offload_return.remember(remote)
-    monkeypatch.setattr(merge_holds, "RETIREMENTS", {"d-old": pin})
+    configure(toml_pin(pin))
     assert not offload_return.collectable(None, "d-old", frozenset())
     assert isinstance(merge_holds.release_hold(hold.id, {}), str)
     (state / "offload-returns.json").unlink()
@@ -263,11 +264,7 @@ def test_retirement_fence_archive_and_close(
             ["d-old", pin, hold.created, old.created_at, new.created_at], sort_keys=True
         ).encode()
     ).hexdigest()
-    monkeypatch.setattr(
-        dispatch_retirement_proof,
-        "AUTHORIZATIONS",
-        {"d-old": ("drained", "lead", "expert")},
-    )
+    configure(toml_pin(pin) + AUTHORIZED)
     monkeypatch.setattr(
         briefs,
         "find_info_brief",

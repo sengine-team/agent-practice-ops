@@ -15,8 +15,6 @@ from agent_ops.adhoc_classify import (
     classify,
     redact,
 )
-from agent_ops.adhoc_prompt import approval_prompt_detail
-from agent_ops.jsontypes import loads_object
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -44,6 +42,8 @@ def _question_detail(lines: Sequence[str]) -> str:
 
 def extract_blocked_detail(pane_text: str) -> str:
     """Extract a one-line permission-prompt summary from ``herdr agent read``."""
+    from agent_ops.adhoc_prompt import approval_prompt_detail  # hook start-up
+
     lines = [line.strip() for line in pane_text.splitlines() if line.strip()]
     for idx, line in enumerate(lines):
         if line.startswith("Requesting permission for:"):
@@ -124,6 +124,8 @@ def _read_counts(
     files: Sequence[Path], cutoff: float
 ) -> dict[str, collections.Counter[tuple[str, str]]]:
     counts: dict[str, collections.Counter[tuple[str, str]]] = {}
+    from agent_ops.jsontypes import loads_object
+
     for file in files:
         for line in file.read_text(encoding="utf-8").splitlines():
             obj = loads_object(line)

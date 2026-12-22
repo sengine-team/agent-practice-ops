@@ -15,17 +15,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import (
-    ledger,
     modules,
-    plan_provenance,
     run_policy,
     units_codec,
     units_diff,
 )
 from agent_ops import units_lifecycle as _lc
 from agent_ops import units_store as _st
-from agent_ops.jsontypes import JsonObject
-from agent_ops.plan_source import only_inserted_unit_rows
 from agent_ops.plan_source import parse_plan as parse_plan
 from agent_ops.plan_source import parse_plan_full as parse_plan_full
 from agent_ops.runs import atomic_write, file_lock, log_event
@@ -54,6 +50,7 @@ from agent_ops.units_store import (
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
 
+    from agent_ops import ledger
     from agent_ops.unit_rows import Unit as Unit
     from agent_ops.unit_rows import UnitStatus as UnitStatus
     from agent_ops.units_lifecycle import ConsultVerdict as ConsultVerdict
@@ -291,6 +288,8 @@ def _try_run_policy_approval(
     if saved:
         folder = units_dir(repo, run_id)
         if folder is not None:
+            from agent_ops import ledger
+
             for unit in added:
                 ledger.append(
                     folder,
@@ -400,6 +399,8 @@ def _only_added_rows(approval: Approval, planned: Units, source: str) -> bool:
     added = _added_under_run_policy(approval, planned)
     if before is None or added is None or approval.units.plan != planned.plan:
         return False
+    from agent_ops.plan_source import only_inserted_unit_rows
+
     return only_inserted_unit_rows(before, source, {unit.id for unit in added})
 
 
@@ -463,6 +464,8 @@ def recover_initial_approval(repo: Path, run_id: str, now: float) -> bool:
     folder = units_dir(repo, run_id)
     if current is None or path.exists() or folder is None:
         return False
+    from agent_ops import ledger
+
     if any(entry.kind == "plan-approved" for entry in ledger.read(folder)):
         return False
     return _save_current_approval(
@@ -511,6 +514,8 @@ def _approval_outcome(
     if snapshot is None:
         return None
     planned, source = snapshot
+    from agent_ops import plan_provenance
+
     with file_lock(approval_path(request.run_id)):
         held = load_approval(request.run_id)
         if not _may_record(request, held, planned, source):
@@ -709,6 +714,8 @@ def record_consult(repo: Path, run_id: str, ruling: ConsultRuling) -> bool:
         return False
     if not any(u.id == ruling.unit_id for u in state.approval.units.units):
         return False
+    from agent_ops import ledger
+
     ledger.append(
         folder,
         "consult",
@@ -749,6 +756,8 @@ def record_done(run_id: str, unit_id: str, check: Sequence[str], now: float) -> 
     """Keep the proof that a unit's approved check passed. Only ``units done``
     calls this, after the check exited 0."""
     path = done_path(run_id)
+    from agent_ops.jsontypes import JsonObject
+
     with file_lock(path):
         data = load_object(path) or JsonObject()
         data[unit_id] = {"time": now, "exit": 0, "check": list(check)}
@@ -771,6 +780,8 @@ def is_consult_blocked(repo: Path, run_id: str, unit_id: str) -> bool:
     folder = units_dir(repo, run_id)
     if folder is None:
         return False
+    from agent_ops import ledger
+
     states = [
         state
         for entry in ledger.read(folder)
@@ -786,6 +797,8 @@ def needs_consult(repo: Path, run_id: str, unit: Unit, plan_sha: str) -> bool:
     if unit.irreversibility >= 3:
         return True
     folder = None if unit.mode == "research" else units_dir(repo, run_id)
+    from agent_ops import ledger
+
     return folder is not None and any(
         e.kind == "policy-added" and e.fields.get("unit") == unit.id
         for e in ledger.read(folder)
@@ -798,6 +811,8 @@ def consult_satisfied(repo: Path, run_id: str, unit_id: str, plan_sha: str) -> b
     if folder is None:
         return False
     latest: object = None
+    from agent_ops import ledger
+
     for entry in ledger.read(folder):
         if (
             entry.kind == "consult"

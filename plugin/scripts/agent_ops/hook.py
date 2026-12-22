@@ -21,16 +21,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal, cast
 
 from agent_ops import (
-    adhoc,
     gitrun,
-    guards,
     hook_binding,
     isolation,
     ledger,
-    message_guard,
     ops_telemetry,
     paths,
-    preempt_hook,
     release_guard,
     scope_gate,
     units,
@@ -718,6 +714,8 @@ def _may_checkpoint(call: HookInput) -> bool:
     if not call.is_shell:
         return False
     cmd = call.command
+    from agent_ops import preempt_hook
+
     return (
         save_command(cmd)
         or drain_chain(cmd, may_save=True)
@@ -738,15 +736,24 @@ def _pre_tool_block(call: HookInput, host: Host, environ: Mapping[str, str]) -> 
         call.tool_input,
         leader_handoff_write=_leader_handoff_write(call, environ),
     )
+    # Import each check only while nothing has denied: a failed import must not
+    # discard a denial already made.
     reason = isolation.pre_tool_reason(environ, iso_call)
-    reason = reason or guards.owner_question(host, environ, call)
+    if not reason:
+        from agent_ops import guards
+
+        reason = guards.owner_question(host, environ, call)
     if not reason and call.is_shell and (cmd := call.command):
         blocked = host == "grok" and release_guard.blocks_release(cmd)
         segs = release_guard.subcommands(cmd)
-        reason = shell_deny_reason(
-            host, environ, cmd, segs, default_denied=blocked
-        ) or message_guard.deny_reason(cmd)
+        reason = shell_deny_reason(host, environ, cmd, segs, default_denied=blocked)
+        if not reason:
+            from agent_ops import message_guard
+
+            reason = message_guard.deny_reason(cmd)
     if not reason:
+        from agent_ops import preempt_hook
+
         reason = preempt_hook.dispatch_checkpoint_reason(environ, may_checkpoint=False)
         if reason and _may_checkpoint(call):
             reason = ""
@@ -770,6 +777,8 @@ def _finish_stop(
     environ: Mapping[str, str],
     now: float,
 ) -> str:
+    from agent_ops import preempt_hook
+
     if preempt_hook.is_dispatch_preempted(environ):
         return ""
     if denial := stop_reason(call.cwd, environ):
@@ -787,6 +796,8 @@ def _finish_stop(
 
 def _start_event(call: HookInput, host: Host, now: float) -> bool:
     if call.name == "PreToolUse" and call.is_shell and call.command:
+        from agent_ops import adhoc
+
         _ = adhoc.record_pre_tool(
             call.cwd, call.command, host=call.host, session_id=call.session_id, now=now
         )

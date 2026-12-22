@@ -15,22 +15,22 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs
-from agent_ops.commands import make_runner
 from agent_ops.stop_held import HeldStop, has_brief, swap
 from agent_ops.stop_held import recheck as recheck
 from agent_ops.stop_pane import pane_shows_background_work
 from agent_ops.stop_pane import shows_background_work as shows_background_work
-from agent_ops.stop_transcript import transcript_reason
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from agent_ops import briefs
     from agent_ops.commands import Runner
 
 
 def background_reason(item: HeldStop, herdr: Runner, now: float) -> str:
     """Why the worker still has background work, or empty when nothing runs."""
+    from agent_ops.stop_transcript import transcript_reason
+
     if reason := transcript_reason(item.transcript, now):
         return reason
     if item.pane_id and pane_shows_background_work(herdr, item.pane_id):
@@ -70,9 +70,13 @@ def on_stop(
     if has_brief(item):
         swap(item, None)
         return None
+    from agent_ops.commands import make_runner
+
     runner = make_runner("herdr", seconds=3.0) if herdr is None else herdr
     if reason := background_reason(item, runner, now):
         swap(item, replace(item, reason=reason))
         return None
     swap(item, None)
+    from agent_ops import briefs
+
     return briefs.auto_brief_on_stop(environ, now=now)

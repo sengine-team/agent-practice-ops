@@ -9,8 +9,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, TypeGuard
 
-from agent_ops.prebrief_discovery import find_test_audit, test_candidate
-
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -152,6 +150,8 @@ def _audit_rows(result: CommandResult) -> tuple[SourceStatus, tuple[Finding, ...
 def run_test_audit(
     root: Path, changed: Sequence[str], run: CommandRunner, seconds: float
 ) -> tuple[SourceStatus, tuple[Finding, ...]]:
+    from agent_ops.prebrief_discovery import find_test_audit, test_candidate
+
     script = find_test_audit(root, run)
     if script is not None and script.name == "audit_tests.py":
         changed = [
