@@ -23,6 +23,9 @@ if TYPE_CHECKING:
     from agent_ops.dispatch_worktree_store import DispatchWorktree
 
 
+PROC = Path("/proc")
+
+
 class Refused(Exception):
     """One carve-out check failed; nothing was changed."""
 
@@ -42,8 +45,11 @@ class Tools:
 
 def proc_cwds() -> list[tuple[int, Path]]:
     """The PID and cwd of every process this user can read under ``/proc``."""
+    if not PROC.is_dir():
+        # An empty list would read as "no process is in the worktree".
+        raise Refused("live-cwd", f"cannot list process cwds without {PROC}")
     found: list[tuple[int, Path]] = []
-    for entry in Path("/proc").glob("[0-9]*"):
+    for entry in PROC.glob("[0-9]*"):
         try:
             found.append((int(entry.name), (entry / "cwd").readlink()))
         except (OSError, ValueError):

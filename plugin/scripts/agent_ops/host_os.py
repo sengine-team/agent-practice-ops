@@ -8,7 +8,6 @@ import re
 import struct
 import subprocess
 import sys
-import threading
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
@@ -107,21 +106,17 @@ def process_facts(pid: int) -> ProcessFacts:
 def child_pids(pid: int, limit: int) -> list[int]:
     """List a macOS process's direct children, refusing more than ``limit``."""
     buffer = (ctypes.c_int * (limit + 1))()
+    # A failed listing also returns 0, so only errno tells it from "no children".
+    ctypes.set_errno(0)
     count = _libproc().proc_listchildpids(
         ctypes.c_int(pid), buffer, ctypes.c_int(ctypes.sizeof(buffer))
     )
+    code = ctypes.get_errno()
+    if count == 0 and code:
+        raise OSError(code, os.strerror(code), str(pid))
     if not 0 <= count <= limit:
         raise ValueError("unreadable or oversize child list")
     return list(buffer[:count])
-
-
-def thread_count() -> int:
-    """Count the threads that make a fork unsafe."""
-    if DARWIN:
-        # The kernel parks idle libdispatch workers here, and they hold no locks.
-        # A total would count them, so count the threads that run Python.
-        return threading.active_count()
-    return sum(1 for _ in Path("/proc/self/task").iterdir())
 
 
 def mount_points() -> list[Path]:

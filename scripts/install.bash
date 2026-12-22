@@ -37,22 +37,37 @@ managed_snapshot() {
 }
 
 # Stock macOS has neither GNU realpath -m and -s nor mv -T, so Python stands in there.
+# Only tools that answer --version (GNU and compatible) take those options. Choose by
+# that, not by failure, so a real error from them still stops the installer.
+gnu_tool() {
+	"$1" --version >/dev/null 2>&1
+}
+
 # Resolve symlinks in a path that may not exist yet.
 real_path() {
-	realpath -m -- "$1" 2>/dev/null ||
+	if gnu_tool realpath; then
+		realpath -m -- "$1"
+	else
 		python3 -IB -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"
+	fi
 }
 
 # Make a path absolute and drop its dot segments, without following symlinks.
 plain_path() {
-	realpath -ms -- "$1" 2>/dev/null ||
+	if gnu_tool realpath; then
+		realpath -ms -- "$1"
+	else
 		python3 -IB -c 'import os, sys; print(os.path.abspath(sys.argv[1]))' "$1"
+	fi
 }
 
 # Rename over the destination itself, never into a directory it names.
 rename_over() {
-	mv -fT -- "$1" "$2" 2>/dev/null ||
+	if gnu_tool mv; then
+		mv -fT -- "$1" "$2"
+	else
 		python3 -IB -c 'import os, sys; os.replace(sys.argv[1], sys.argv[2])' "$1" "$2"
+	fi
 }
 
 copy_unit_file() {

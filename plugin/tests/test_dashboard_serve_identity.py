@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import socket
+import sys
 import tempfile
 from io import BytesIO
 from pathlib import Path
@@ -145,8 +146,13 @@ def test_socket_refuses_non_root_peer() -> None:
 
 @pytest.fixture
 def short_dir() -> Generator[Path]:
-    """A private directory short enough for macOS's 104-byte sun_path limit."""
-    with tempfile.TemporaryDirectory(prefix="ao-uds.", dir="/tmp") as name:
+    """A private directory short enough for a Unix socket path."""
+    # mkdtemp adds eight characters to the prefix; Linux allows 107 bytes of path.
+    longest = f"{tempfile.gettempdir()}/ao-uds.12345678/agent-ops/dashboard-serve.sock"
+    short = sys.platform == "darwin" or len(os.fsencode(longest)) > 107
+    with tempfile.TemporaryDirectory(
+        prefix="ao-uds.", dir="/tmp" if short else None
+    ) as name:
         yield Path(name).resolve()
 
 

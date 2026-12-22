@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import ctypes
+import errno
 import os
 import re
 import resource
 import socket
 import subprocess
-import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
-from agent_ops import host_os
+from agent_ops import host_os, worker_slot_identity
 
 darwin_only = pytest.mark.skipif(not host_os.DARWIN, reason="reads macOS interfaces")
 
@@ -21,17 +23,6 @@ def test_boot_facts_are_stable() -> None:
     assert host_os.boot_id() == host_os.boot_id()
     before = host_os.boottime_ns()
     assert 0 < before <= host_os.boottime_ns()
-
-
-def test_thread_count_sees_a_started_thread() -> None:
-    before, release = host_os.thread_count(), threading.Event()
-    thread = threading.Thread(target=release.wait)
-    thread.start()
-    try:
-        assert host_os.thread_count() == before + 1
-    finally:
-        release.set()
-        thread.join()
 
 
 def test_peak_memory_is_reported_in_kib() -> None:
@@ -99,3 +90,35 @@ def test_live_mounts_and_sockets(
         sock.bind("host-os live.sock")
         assert "host-os live.sock" in host_os.unix_socket_names()
     assert "host-os live.sock" not in host_os.unix_socket_names()
+
+
+@pytest.mark.parametrize(("code", "fails"), [(0, False), (errno.EPERM, True)])
+def test_empty_child_list_with_errno_is_a_failure(
+    code: int, *, fails: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def listchildpids(*_: object) -> int:
+        if code:
+            _ = ctypes.set_errno(code)
+        return 0
+
+    fake = SimpleNamespace(proc_listchildpids=listchildpids)
+    monkeypatch.setattr(host_os, "_libproc", lambda: fake)
+    _ = ctypes.set_errno(errno.EINVAL)  # A stale value must not count.
+    if fails:
+        with pytest.raises(OSError, match="Operation not permitted"):
+            _ = host_os.child_pids(1, 4)
+    else:
+        assert host_os.child_pids(1, 4) == []
+
+
+def test_unreadable_identity_on_macos_is_not_an_exit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unreadable(_pid: int) -> str:
+        raise FileNotFoundError("netstat")
+
+    monkeypatch.setattr(host_os, "DARWIN", True)
+    monkeypatch.setattr(host_os, "boot_id", lambda: "boot")
+    monkeypatch.setattr(worker_slot_identity, "process_identity", unreadable)
+    with pytest.raises(FileNotFoundError):
+        _ = worker_slot_identity.exited("boot/999999999/1")

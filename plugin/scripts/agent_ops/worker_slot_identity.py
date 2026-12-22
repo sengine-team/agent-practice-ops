@@ -39,6 +39,8 @@ def exited(identity: str) -> bool:
     except ProcessLookupError:
         return True
     except FileNotFoundError:
+        if host_os.DARWIN:
+            raise  # macOS has no /proc, so its absence proves no exit.
         return not Path(f"/proc/{pid}").exists()
 
 
