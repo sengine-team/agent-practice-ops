@@ -649,3 +649,32 @@ def test_blocker_that_cannot_be_filed_is_printed(host: Host) -> None:
 
 if sys.platform == "darwin":
     pytest.skip("the installer needs GNU coreutils", allow_module_level=True)
+
+
+def test_hanging_installed_command_rolls_back_even_when_nothing_is_delivered(
+    host: Host,
+) -> None:
+    first = host.publish({_PLAN: _contract(_LIVE)})
+    assert host.install("--delivers", _PLAN).returncode == 0
+    limits = host.repo / "plugin/scripts/agent_ops/verification_scratch.py"
+    entry = host.repo / "plugin/scripts/agent-ops"
+    hang = "if sys.argv[1:] == ['consolidate', '--help']:\n    os.execlp('sleep', 'sleep', '30')\n"
+    second = host.publish(
+        {
+            str(limits.relative_to(host.repo)): limits.read_text(
+                encoding="utf-8"
+            ).replace("check_seconds: float = 300.0", "check_seconds: float = 3.0"),
+            str(entry.relative_to(host.repo)): entry.read_text(
+                encoding="utf-8"
+            ).replace("import sys\n", f"import sys\n{hang}"),
+            _PLAN: _contract(
+                '{ kind = "live", argv = ["agent-ops", "consolidate", "--help"],'
+                ' expect = "--division" }'
+            ),
+        }
+    )
+
+    done = host.install("--delivers", "none")
+
+    blocker = _assert_rolled_back(host, done, second, first)
+    assert "could not check" in blocker.summary

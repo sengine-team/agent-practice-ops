@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 _LIMIT = 128
 _INTERVAL = 86_400  # The garden timer runs once a day.
-_ORIGIN = "refs/remotes/origin/master"
+_REMOTE = "refs/remotes/origin/"
 
 
 def _git(repo: Path, deadline: float, *args: str) -> str:
@@ -47,6 +47,12 @@ def _archive_verdict(repo: Path, deadline: float, tip: str, origin: str) -> str:
     return "landed"
 
 
+def _default_branch(repo: Path, deadline: float) -> str:
+    """The branch ``origin/HEAD`` names, or master when it names none."""
+    head = ("for-each-ref", "--format=%(symref)", _REMOTE + "HEAD")
+    return _git(repo, deadline, *head).removeprefix(_REMOTE) or "master"
+
+
 def _unpushed(repo: Path, deadline: float, key: str, behind: set[str]) -> list[str]:
     """Report a default branch when it first falls a day behind origin."""
     try:
@@ -54,10 +60,8 @@ def _unpushed(repo: Path, deadline: float, key: str, behind: set[str]) -> list[s
         if _git(repo, deadline, *local, "agent-ops.localOnly") == "true":
             behind.discard(key)
             return []
-        head = ("for-each-ref", "--format=%(symref)", "refs/remotes/origin/HEAD")
-        remote = "refs/remotes/origin/"
-        branch = _git(repo, deadline, *head).removeprefix(remote) or "master"
-        ahead = f"{remote}{branch}..refs/heads/{branch}"
+        branch = _default_branch(repo, deadline)
+        ahead = f"{_REMOTE}{branch}..refs/heads/{branch}"
         times = _git(repo, deadline, "log", "--first-parent", "--format=%ct", ahead)
     except (OSError, subprocess.SubprocessError):
         return []  # No branch, no origin or no answer: keep the earlier state.
@@ -93,10 +97,10 @@ def _archives(repo: Path, deadline: float) -> list[str]:
         ).splitlines()
         if not refs:
             return []
+        branch = _default_branch(repo, deadline)
         try:
-            origin = _git(
-                repo, deadline, "rev-parse", "--verify", _ORIGIN + "^{commit}"
-            )
+            tip = f"{_REMOTE}{branch}^{{commit}}"
+            origin = _git(repo, deadline, "rev-parse", "--verify", tip)
         except subprocess.CalledProcessError:
             origin = ""
         landed = 0
@@ -111,7 +115,7 @@ def _archives(repo: Path, deadline: float) -> list[str]:
         if len(refs) > _LIMIT:
             rows.append(f"archive incomplete ({repo.name}) first {_LIMIT} refs only")
         return [
-            f"archives ({repo.name}) local origin/master {origin or 'unknown'}, {landed} ancestors, {len(refs[:_LIMIT]) - landed} need review",
+            f"archives ({repo.name}) local origin/{branch} {origin or 'unknown'}, {landed} ancestors, {len(refs[:_LIMIT]) - landed} need review",
             *rows,
         ]
     except (ValueError, OSError, subprocess.SubprocessError):

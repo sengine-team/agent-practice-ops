@@ -604,3 +604,42 @@ def test_regression_seen_only_after_a_timed_out_check_still_refuses(
 
     assert decision.verdict == "refuse"
     assert any("regressed unit" in reason for reason in decision.reasons)
+
+
+def test_live_check_keeps_its_time_limit_after_the_run_limit_is_spent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, _, sha = _init_repo_with_origin(tmp_path)
+
+    receipt = verify_live(
+        VerifyRequest(repo, repo / PLAN_PATH, "", limits=Limits(5.0, 0.0)),
+        live_binary=_make_live_binary(tmp_path, sha),
+    )
+
+    [unit] = rows_of(receipt["units"])
+    assert [check["outcome"] for check in rows_of(unit["checks"])] == ["pass", "pass"]
+
+
+@pytest.mark.parametrize("delivered", [False, True])
+def test_post_install_live_check_timeout_always_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, delivered: bool
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, _, sha = _init_repo_with_origin(tmp_path)
+    monkeypatch.setattr(
+        verification_post_gate,
+        "VerifyRequest",
+        partial(VerifyRequest, limits=Limits(0.5, 30)),
+    )
+    delivers = (PLAN_PATH,) if delivered else ()
+    pre = pre_install_gate(repo, sha, delivers, mode="enforce")
+    binary = _make_live_binary(tmp_path, sha)
+    _ = binary.resolve().write_text("#!/bin/sh\nexec sleep 5\n", encoding="utf-8")
+
+    decision = post_install_gate(
+        repo, sha, pre.receipts, mode="enforce", live_binary=binary
+    )
+
+    assert decision.verdict == "refuse", decision.warnings
+    assert any("could not check" in r and "--help" in r for r in decision.reasons)

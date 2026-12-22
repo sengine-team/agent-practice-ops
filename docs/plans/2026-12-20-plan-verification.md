@@ -297,6 +297,7 @@ still refuses shell file writes. Each run gets:
 - `wait-for-cpu` before the first `pytest` check when it is on `PATH`;
 - a per-check timeout, 300 seconds by default, and a total of 30 minutes by
   default for the whole run, with each check's duration recorded in the receipt.
+  A `live` check keeps its own per-check timeout even after the total is spent.
   The runner batches a plan's `pytest` nodes into one `pytest` call per plan.
   The lead revisits both limits after two observe-mode installs.
 
@@ -352,11 +353,12 @@ output.
 After install, the install path runs `plan verify --live` for the same plans. It
 compares each unit's verdict over the checks both modes ran with the pre-install
 receipt, and requires every `live` check to pass. A mismatch, a failed `live`
-check, or a live commit that differs from the candidate returns `refuse`. So does
-a gate that gives no result while the rule is set to enforce. A check that a
-time limit stopped, before or after install, refuses only for a delivered plan.
-For any other plan it prints a warning, unless the live receipt shows the unit
-regressed.
+check, or a live commit that differs from the candidate returns `refuse`. So
+does a gate that gives no result while the rule is set to enforce. A `live`
+check that times out after install always refuses: a hanging installed command
+is a broken install. Any other check that a time limit stopped refuses only for
+a delivered plan. For other plans it prints a warning, unless the live receipt
+shows the unit regressed.
 
 `scripts/install.bash` runs this gate right after it links the command, before
 it touches any agent host, timer or service. A refusal therefore only has to put
@@ -407,10 +409,11 @@ from expert review `b-20261214-1056-395d`. This module closes all three.
   brief and holds further merges to that target until a later push succeeds.
   Garden reports a repo whose local default branch, taken from `origin/HEAD` or
   else `master`, is ahead of origin and whose oldest unpushed commit is over one
-  garden interval, one day, old. It notifies once, and again only after the repo
-  has been clean. It skips upstream clones and `recurrence_excluded_paths`. The
-  pre-install gate's on-origin check is the backstop. Push stays inside the
-  owner's standing grant for fast-forward pushes.
+  garden interval, one day, old. It notifies once, counted when the notice is
+  delivered, and again only after the repo has been clean. It skips upstream
+  clones and `recurrence_excluded_paths`. The pre-install gate's on-origin check
+  is the backstop. Push stays inside the owner's standing grant for fast-forward
+  pushes.
 - **G2, post-merge Sprawl on run integration.** When a run's last unit lands on
   `run/<id>/integration`, the integrator runs `agent-practice-sprawl check
   --strict` on the integration tip before the run is offered for landing. A

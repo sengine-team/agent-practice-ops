@@ -39,7 +39,8 @@ def _cli(check: Check, scratch: Scratch, clock: Clock) -> CheckResult:
 
 def _live(check: Check, binary: Path, scratch: Scratch, clock: Clock) -> CheckResult:
     argv = [str(binary), *check.argv[1:]]
-    code, output, seconds = command(argv, scratch, clock.budget())
+    # A live check has its own limit: earlier checks must not use it up.
+    code, output, seconds = command(argv, scratch, clock.limits.check_seconds)
     passed = code == check.exit and check.expect in output
     return CheckResult(
         "live",

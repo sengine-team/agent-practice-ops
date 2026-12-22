@@ -124,6 +124,16 @@ def test_default_branch_comes_from_origin_head(tmp_path: Path) -> None:
     assert rows == [_row(tmp_path.name, "main")]
 
 
+def test_archives_are_compared_with_the_default_branch(tmp_path: Path) -> None:
+    repo = _Repo(tmp_path, "main")
+    _ = repo.git("update-ref", "refs/archive/done", "HEAD")
+
+    [summary] = garden_archive.inventory({tmp_path: "division"}, {})
+
+    assert "local origin/main" in summary
+    assert "1 ancestors, 0 need review" in summary
+
+
 def test_scan_is_bounded_and_local(tmp_path: Path) -> None:
     def git(*args: str) -> str:
         return subprocess.run(

@@ -899,7 +899,10 @@ def test_garden_scan_skips_upstream_and_excluded_unpushed_and_remembers(
         cfg = garden_report.GardenOptions(
             archive_scan=True, notify=notify, dry_run=dry_run
         )
-        return [r.split(" ")[1] for r in garden_scan._inventory(scope, {}, cfg)]
+        unsent: set[str] = set()
+        rows = garden_scan._inventory(scope, {}, cfg, unsent)
+        garden_scan.record_sent(frozenset(unsent))
+        return [r.split(" ")[1] for r in rows]
 
     # A preview or a manual run shows the state and uses up no notice.
     assert scan(notify=True, dry_run=True) == ["(mine)"]
@@ -919,3 +922,39 @@ def _old_unpushed_repo(repo: Path) -> None:
         ("commit", "-qm", "old", "--allow-empty"),
     ):
         _ = subprocess.run([*base, *args], env=env, check=True)
+
+
+@pytest.mark.parametrize("failing", ["oversee", "division"])
+def test_unpushed_notice_is_recorded_only_once_delivered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failing: str
+) -> None:
+    for name in ("STATE", "CONFIG", "DATA"):
+        monkeypatch.setenv(f"XDG_{name}_HOME", str(tmp_path / name))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    _write(
+        paths.config_file(),
+        '[divisions.alpha]\nshort = "a"\nrepo_prefixes = ["alpha-"]\n',
+    )
+    repo = tmp_path / "alpha-repo"
+    _old_unpushed_repo(repo)
+    broken = {failing}
+
+    def notify_oversee(*_args: object, **_kwargs: object) -> bool:
+        return "oversee" not in broken
+
+    def wake_agent(target: str, *_args: object, **_kwargs: object) -> wake.WakeResult:
+        outcome = "failed" if "division" in broken else "queued"
+        return wake.WakeResult(outcome, target)
+
+    monkeypatch.setattr(garden_host, "notify_oversee", notify_oversee)
+    monkeypatch.setattr(wake, "wake_agent", wake_agent)
+    opts = garden.GardenOptions(repos=(repo,), archive_scan=True, notify=True)
+
+    def listed() -> bool:
+        digest = garden.run_garden(opts, exec_fn=lambda *_a: CommandResult(0))
+        return any(line.startswith("unpushed (") for line in digest.findings)
+
+    assert listed()
+    broken.clear()
+    assert listed()
+    assert not listed()

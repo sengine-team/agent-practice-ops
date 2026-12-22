@@ -77,7 +77,7 @@ def _stopped_checks(unit: dict[str, object]) -> dict[tuple[str, str], str]:
     return {
         (str(c.get("kind", "")), str(c.get("target", ""))): str(c.get("output"))
         for c in rows_of(unit.get("checks"))
-        if c.get("incomplete")
+        if c.get("incomplete") and c.get("kind") != "live"
     }
 
 
@@ -163,7 +163,8 @@ def post_install_gate(
 ) -> GateDecision:
     """Verify the installed live binary matches pre-install receipts and live checks.
 
-    A timeout only warns on a plan the pre-install receipt marks as not delivered.
+    On a plan the pre-install receipt marks as not delivered, a timeout only warns.
+    A live check that times out always counts: the installed command is broken.
     """
     root = repo_root(repo)
     try:
