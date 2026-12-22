@@ -112,7 +112,7 @@ class CoverageTest(unittest.TestCase):
             stub.chmod(0o755)
         env = dict(
             os.environ,
-            XDG_STATE_HOME=str(self.scratch),
+            XDG_STATE_HOME=str(self.scratch / "state"),
             XDG_RUNTIME_DIR=str(self.scratch),
             PATH=f"{bindir}:{os.environ['PATH']}",
         )
