@@ -465,12 +465,20 @@ and dependency changes against the primary checkout's `agent-practice-sprawl.tom
   and the decision brief also carries
   `independent-reviewer=<name> independent-of-lead-and-work=true`. The grant exports
   nothing when the charter holds any other change, so commit unrelated charter edits
-  first. If `[sidecars.<name>]` keeps the repo's charter in a separate Git repository,
-  `--parent` and the blob come from that repository, whose integration branch is
-  `master` unless its `agent-verify.toml` names another. Pass the source repo as
-  `--repo`, edit the charter in the sidecar, and run `agent-ops decisions sprawl-check`
-  in the source checkout. No `[[sprawl_roots]]` row is needed; that table is for a
-  charter in a subfolder of the repo itself.
+  first. A carved child (`module.<child>.budget_lines`) needs a charter inside the
+  source repo, and it does not cover the `module.<parent>.split` finding that a carve
+  can raise, such as `module.tests.split`. Exact grants never cover that finding.
+
+  If `[sidecars.<name>]` keeps the repo's charter in a separate Git repository, only
+  `growth.tests` and module exceptions can be granted. `--parent` and the blob come from
+  that repository, whose integration branch is `master` unless its `agent-verify.toml`
+  names another. Both briefs also carry `source-commit=<commit>`, the source repo's HEAD
+  that the reviewer read. The grant exports nothing once a listed file differs from that
+  commit, and it is refused if the source repo's HEAD moves before you record it. Pass the
+  source repo as `--repo`, edit the charter in the sidecar, and run
+  `agent-ops decisions sprawl-check` in the source checkout. A worker launch does not carry
+  a sidecar grant. No `[[sprawl_roots]]` row is needed; that table is for a charter in a
+  subfolder of the repo itself.
 
 Each of these lines lapses once the change lands in the primary checkout. An
 unreviewed digest-only weakening, a paid or unvetted/incompatible-license

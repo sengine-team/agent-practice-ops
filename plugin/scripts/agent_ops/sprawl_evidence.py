@@ -110,11 +110,16 @@ def row_problem(row: Mapping[str, object], ev: Evidence) -> str:
         if issue:
             return issue
     extra, owner_note = expert_extra(kind, target)
+    source = f"source-commit={row['source_commit']}" if "source_commit" in row else ""
     bad_decision = _mismatch(
-        decision, repo=ev.repo, division=ev.division, kind="decision", lines=(scope,)
+        decision,
+        repo=ev.repo,
+        division=ev.division,
+        kind="decision",
+        lines=(scope, source),
     )
     bad_expert = _mismatch(
-        expert, repo=ev.repo, division="", kind="info", lines=(scope, extra)
+        expert, repo=ev.repo, division="", kind="info", lines=(scope, extra, source)
     )
     checks = (
         (row.get("overseer") == ev.division, f"overseer is not {ev.division}"),

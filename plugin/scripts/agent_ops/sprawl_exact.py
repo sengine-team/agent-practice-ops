@@ -20,14 +20,14 @@ from agent_ops.sprawl_exact_terms import module_index as _modules
 from agent_ops.sprawl_exact_terms import parent_charter as _parent
 from agent_ops.sprawl_exact_terms import parse_day as _day
 from agent_ops.sprawl_exact_terms import require as _require
+from agent_ops.sprawl_exact_terms import require_source as _source
 from agent_ops.sprawl_exact_terms import require_table as _table
 from agent_ops.sprawl_exact_terms import require_tables as _tables
 from agent_ops.sprawl_exact_terms import run_git_command as _git
 from agent_ops.sprawl_exact_terms import source_globs as _source_globs
 from agent_ops.sprawl_exact_terms import strings as _strings
 from agent_ops.sprawl_exact_terms import target_problem as target_problem
-from agent_ops.sprawl_exact_terms import tracked_files as _tracked
-from agent_ops.sprawl_repo_config import locate, source_commit
+from agent_ops.sprawl_repo_config import locate
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -227,6 +227,7 @@ def exact_keys(row: Row, main: Path, tree: Path) -> str:
         if found is None:
             return ""
         state, path, root = found
+        _source(row, root)
         parent, target = str(row["parent_commit"]), str(row["target"])
         _ = _git(state, "merge-base", "--is-ancestor", parent, "HEAD")
         head = _table(tomllib.loads(_git(state, "show", f"HEAD:{path}")))
@@ -239,7 +240,11 @@ def exact_keys(row: Row, main: Path, tree: Path) -> str:
         elif _EXCEPTION.fullmatch(target):
             _exception((before, after), target, root, allowed, _day(row["review_by"]))
         else:
-            tracked = _tracked(root, source_commit(state, tree, parent))
+            tracked = set(
+                _git(root, "ls-tree", "-r", "-z", "--name-only", parent, ".").split(
+                    "\0"
+                )
+            )
             _carve((before, after), target, root, allowed, tracked)
         _require(before == after, "other charter changes")
         digest = hashlib.sha256(raw).hexdigest()

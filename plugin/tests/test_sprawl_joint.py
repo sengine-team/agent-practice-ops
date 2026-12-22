@@ -5,7 +5,6 @@ from __future__ import annotations
 import datetime
 import shutil
 import subprocess
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import pytest
@@ -15,7 +14,8 @@ from agent_ops import briefs, sprawl_approvals, sprawl_exact, sprawl_grant
 if TYPE_CHECKING:
     from pathlib import Path
 
-FINDING = "limit-weakening growth.tests"
+TESTS = "growth.tests"
+EXCEPTION = "module.tools.exceptions.helper"
 CHARTER = """[growth]
 mode = "observe"
 source = ["**/*.py"]
@@ -29,35 +29,25 @@ reason = "Command line tools and their smoke checks live together"
 """
 
 
-@dataclass(frozen=True)
-class _Case:
-    app: Path
-    charter: Path
+def today() -> str:
+    return datetime.datetime.now().astimezone().date().isoformat()
 
 
-@pytest.fixture(params=["root", "sidecar"])
-def case(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
-) -> _Case:
-    """A granted growth.tests change with its charter in the app or in its own repository."""
+def set_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, place: str) -> Path:
+    """A source repository whose committed charter is in it or in its sidecar, ``notes``."""
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    app = home = init_repo(tmp_path)
+    app = init_repo(tmp_path)
+    git(app, "branch", "-m", "master")
     (app / "tools").mkdir()
-    (app / "tools/smoke.py").write_text("print()\n")
-    if request.param == "sidecar":
-        home = tmp_path / "notes"
-        home.mkdir()
-        git(home, "init", "-b", "master")
-        git(home, "config", "user.name", "Test")
-        git(home, "config", "user.email", "test@example.test")
-    else:
-        git(app, "branch", "-m", "master")
-    charter = home / "agent-practice-sprawl.toml"
-    charter.write_text(CHARTER)
+    (app / "tools/smoke.py").write_text("import helper\n")
+    home = tmp_path / "notes" if place == "sidecar" else app
+    if home != app:
+        git(tmp_path, "clone", "-q", str(app), str(home))
+    (home / "agent-practice-sprawl.toml").write_text(CHARTER)
     for repo in {app, home}:
         git(repo, "add", ".")
-        git(repo, "commit", "-m", "fixture")
+        author = ("-c", "user.name=Test", "-c", "user.email=test@example.test")
+        git(repo, *author, "commit", "-m", "fixture")
     owner = briefs.add_brief(briefs.BriefInput("practice", "Owner", "Review", "info"))
     config = tmp_path / "config/agent-ops/config.toml"
     config.parent.mkdir(parents=True)
@@ -66,68 +56,65 @@ def case(
         f'repo = "{app}"\nkinds = ["exact"]\nevidence = "{owner.id}"\n'
         + (f'[sidecars.app]\nrepo = "{app}"\ndir = "{home}"\n' if home != app else "")
     )
+    return home
+
+
+def record(app: Path, home: Path, target: str, *, pin: bool = True) -> str:
+    """File both briefs and record the grant."""
     parent, files = git(home, "rev-parse", "HEAD"), ("tools/smoke.py",)
-    day = datetime.datetime.now().astimezone().date().isoformat()
-    terms = sprawl_exact.metadata(app, parent, files, day)
-    scope = sprawl_exact.evidence_line(dict(terms, target="growth.tests"))
+    terms = sprawl_exact.metadata(app, parent, files, today())
+    scope = sprawl_exact.evidence_line(dict(terms, target=target))
+    if pin and "source_commit" in terms:
+        scope += f"\nsource-commit={terms['source_commit']}"
     attest = "independent-reviewer=expert independent-of-lead-and-work=true"
-    notes: tuple[tuple[briefs.Severity, str], ...] = (
-        ("decision", f"{scope}\n{attest}"),
-        ("info", scope),
-    )
-    decision, expert = (
+    ids = [
         briefs.add_brief(
             briefs.BriefInput("practice", "Review", text, kind, repo=str(app))
         ).id
-        for kind, text in notes
+        for kind, text in (("decision", f"{scope}\n{attest}"), ("info", scope))
+    ]
+    pair, day = (ids[0], ids[1]), today()
+    return sprawl_grant.grant(
+        "exact", target, pair, app, parent=parent, review_by=day, importers=files
     )
-    _ = sprawl_grant.grant(
-        "exact",
-        "growth.tests",
-        (decision, expert),
-        app,
-        parent=parent,
-        review_by=day,
-        importers=files,
-    )
-    charter.write_text(
+
+
+def edit(home: Path, target: str) -> None:
+    """Make the granted charter change without committing it."""
+    entry = f'exceptions = [{{ import = "helper", reason = "smoke checks need the helper", expires = {today()} }}]\n'
+    (home / "agent-practice-sprawl.toml").write_text(
         CHARTER.replace('["tests/**"]', '["tests/**", "tools/smoke.py"]')
+        if target == TESTS
+        else CHARTER + entry
     )
-    return _Case(app, charter)
-
-
-def test_export_binds_the_committed_charter(case: _Case) -> None:
-    exported = dict(sprawl_approvals.env_pairs(case.app, case.app))
-    assert exported[sprawl_approvals.ROOT_ENV] == str(case.app)
-    assert exported[sprawl_approvals.CONTEXT_ENV].startswith("exact:growth.tests ")
-    case.charter.write_text(case.charter.read_text().replace("= 100", "= 101"))
-    assert not sprawl_approvals.env_pairs(case.app, case.app)
 
 
 @pytest.mark.skipif(
-    shutil.which("agent-practice-sprawl") is None, reason="Sprawl is not installed"
+    shutil.which("agent-practice-sprawl") is None,
+    reason="agent-practice-sprawl is not on PATH, so the two tools were NOT checked together",
 )
+@pytest.mark.parametrize("target", [TESTS, EXCEPTION])
+@pytest.mark.parametrize("place", ["root", "sidecar"])
 def test_sprawl_check_accepts_the_exported_grant(
-    case: _Case, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, place: str, target: str
 ) -> None:
-    def findings(env: dict[str, str]) -> list[str]:
-        done = subprocess.run(
-            ["agent-practice-sprawl", "check", "--no-update", "--all-warnings"],
-            cwd=case.app,
-            env=env,
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        return [line for line in done.stdout.splitlines() if FINDING in line]
+    home, app = set_up(tmp_path, monkeypatch, place), tmp_path / "repo"
+    record(app, home, target)
+    edit(home, target)
 
-    env = sprawl_approvals.check_env(case.app, case.app)
-    (granted,) = findings(env)
-    assert "approved by practice" in granted
+    def finding(env: dict[str, str]) -> str:
+        argv = ["agent-practice-sprawl", "check", "--no-update", "--all-warnings"]
+        done = subprocess.run(
+            argv, cwd=app, env=env, check=False, capture_output=True, text=True
+        )
+        lines = done.stdout.splitlines()
+        return next(s for s in lines if f"limit-weakening {target}:" in s)
+
+    env = sprawl_approvals.check_env(app, app)
+    assert "approved by practice" in finding(env)
     context = env[sprawl_approvals.CONTEXT_ENV]
-    parent = context.partition("parent=")[2][:40]
+    parent = git(home, "rev-parse", "HEAD")
     env[sprawl_approvals.CONTEXT_ENV] = context.replace(parent, "0" * 40)
-    (refused,) = findings(env)
-    assert "explicit approval required" in refused
-    monkeypatch.chdir(case.app)
+    assert "explicit approval required" in finding(env)
+    monkeypatch.chdir(app)
     assert sprawl_grant.check().startswith("Sprawl check passed.")

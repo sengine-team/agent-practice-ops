@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import tomllib
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, TypeGuard
@@ -10,6 +11,7 @@ from agent_ops.projects_root import main_checkout
 from agent_ops.sidecars import resolve_sidecar, xdg_path
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
 SPRAWL_TOML = "agent-practice-sprawl.toml"
@@ -105,18 +107,35 @@ def charter_home(main: Path) -> tuple[Path, PurePosixPath] | None:
     return (home, direct) if valid else None
 
 
-def charter_repo(main: Path) -> Path:
-    """The repository whose commits hold ``main``'s charter."""
-    home = charter_home(main)
-    return main if home is None else home[0]
+def require_home(main: Path) -> tuple[Path, PurePosixPath]:
+    """``charter_home``, or a ValueError when no committed charter can be selected."""
+    if (home := charter_home(main)) is None:
+        raise ValueError(
+            "missing charter: no readable agent-practice-sprawl.toml in the repository "
+            "or in the Git checkout its [sidecars] entry names"
+        )
+    return home
 
 
-def source_commit(state: Path, tree: Path, parent: str) -> str:
-    """The commit to list source files at for a charter reviewed at ``parent``.
+def pinned_files(row: Mapping[str, object]) -> list[tuple[str, str]]:
+    """Each listed file with its object name at a sidecar grant's source commit."""
+    commit, files = row.get("source_commit"), row.get("importers")
+    if commit is None or not _is_list(files):
+        return []
+    return [(str(path), f"{commit}:{path}") for path in files]
 
-    A separate charter repository's commit does not exist in ``tree``, so its HEAD stands in.
-    """
-    return parent if state == tree else "HEAD"
+
+def sidecar_problem(row: Mapping[str, object], main: Path) -> str:
+    """Why a sidecar charter's grant rests on source files no commit pins, or ""."""
+    if require_home(main)[0] == main:
+        return ""
+    if str(row["target"]).endswith((".budget_lines", ".paths")):
+        return (
+            "a carved tests child needs a charter inside the source repository; "
+            "a sidecar charter's parent commit does not record the source files"
+        )
+    pinned = re.fullmatch("[0-9a-f]{40}", str(row.get("source_commit")))
+    return "" if pinned else "a sidecar charter's grant needs its source_commit"
 
 
 def locate(tree: Path, main: Path) -> tuple[Path, PurePosixPath, Path] | None:
