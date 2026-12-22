@@ -86,6 +86,7 @@ def test_flag():
 _SCRIPT = """#!/bin/sh
 echo "home=$HOME"
 echo "state=${AGENT_OPS_STATE_DIR:-unset}"
+echo "temp=$TMPDIR"
 touch "$HOME/marker"
 echo "$1"
 """
@@ -253,6 +254,10 @@ def test_checks_write_only_inside_scratch_home(
     home = next(line for line in cli["output"].splitlines() if line.startswith("home="))
     assert home.startswith(f"home={scratch}/agent-ops-verify-")
     assert "state=unset" in cli["output"]
+    # A temp folder shared with another pytest run loses files while in use.
+    assert (
+        f"temp={home.removeprefix('home=').removesuffix('/home')}/t\n" in cli["output"]
+    )
     assert not (Path.home() / "marker").exists()
     assert list(scratch.iterdir()) == []
     assert sorted(p.name for p in (tmp_path / "live-state").rglob("*.jsonl")) == [

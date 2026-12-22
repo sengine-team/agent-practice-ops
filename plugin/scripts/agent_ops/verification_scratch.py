@@ -45,6 +45,11 @@ class Scratch:
     checkout: Path
     home: Path
 
+    @property
+    def temp(self) -> Path:
+        """Return this run's own TMPDIR: pytest runs that share one delete each other's folders."""
+        return self.root / "t"
+
     def env(self) -> dict[str, str]:
         base = {
             key: value
@@ -55,6 +60,7 @@ class Scratch:
         return {
             **base,
             "HOME": str(self.home),
+            "TMPDIR": str(self.temp),
             "XDG_STATE_HOME": str(self.home / ".local" / "state"),
             "XDG_CONFIG_HOME": str(self.home / ".config"),
             "XDG_CACHE_HOME": str(self.home / ".cache"),
@@ -77,6 +83,7 @@ def scratch_checkout(repo: Path, sha: str) -> Generator[Scratch]:
     try:
         for sub in (".local/state", ".config", ".cache"):
             (scratch.home / sub).mkdir(parents=True)
+        scratch.temp.mkdir()
         added = _git(repo, "worktree", "add", "--detach", str(scratch.checkout), sha)
         if added.returncode != 0:
             raise ValueError(f"cannot check out {sha}: {added.stderr.strip()}")
