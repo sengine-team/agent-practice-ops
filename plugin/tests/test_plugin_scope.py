@@ -295,6 +295,24 @@ def test_claude_listing_retries_a_slow_first_answer(
     assert calls.read_text(encoding="utf-8").count("x") == 2
 
 
+@pytest.mark.parametrize(
+    ("body", "cause"),
+    [
+        ("echo broken >&2\nexit 3", r"exit 3: broken"),
+        ("exec sleep 30", r"exit 124: claude: no answer in 0\.5s"),
+    ],
+)
+def test_claude_listing_error_names_the_cause(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str, cause: str
+) -> None:
+    _ = _claude_stub(tmp_path, monkeypatch, body)
+    monkeypatch.setattr(plugin_scope_catalog, "CLAUDE_LIST_TIMEOUTS", (0.5,))
+    with pytest.raises(plugin_scope_launch.CatalogError, match=cause):
+        _ = plugin_scope_catalog.live_claude_catalog(
+            {"HOME": str(tmp_path), "PATH": os.environ["PATH"]}
+        )
+
+
 def test_claude_listing_gives_up_after_its_attempts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

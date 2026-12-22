@@ -88,11 +88,12 @@ def _claude_plugin_rows(env: Mapping[str, str]) -> list[object]:
             raw = None
         if done.returncode == 0 and is_list(raw):
             return raw
-        detail = done.stderr.strip() or f"exit {done.returncode}, no plugin list"
+        said = done.stderr.strip()[-300:] or "no plugin list"
+        detail = f"exit {done.returncode}: {said}"
         if done.returncode == NOT_FOUND:
             break
     raise CatalogError(
-        f"cannot list Claude plugins after {attempts} attempts: {detail[-300:]}"
+        f"cannot list Claude plugins after {attempts} attempts: {detail}"
     )
 
 
