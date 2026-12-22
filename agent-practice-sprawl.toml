@@ -189,6 +189,7 @@ owns = "Decode JSON objects and narrow JSON array types."
 capabilities = []
 may_import = []
 consumers = [
+    "agent_ops.release_drift",
     "agent_ops.adhoc",
     "agent_ops.artifact_store",
     "agent_ops.auth_status",
@@ -3104,6 +3105,7 @@ reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); 
 owns = "Parse commands and dispatch them to their owning module."
 capabilities = ["subprocess"]
 may_import = [
+    "agent_ops.release_drift",
     "agent_ops.artifact_store",
     "agent_ops.auth_status",
     "agent_ops.authority",
@@ -3470,6 +3472,7 @@ reason = "Portable [[offload]] host.toml parsing, enable/disable, SSH headroom p
 owns = "Load host policy, estimate demand and schedule workers using measured capacity and plugin scope."
 capabilities = ["subprocess"]
 may_import = [
+    "agent_ops.release_drift",
     "agent_ops.base",
     "agent_ops.codex_launch",
     "agent_ops.commands",
@@ -6113,6 +6116,7 @@ may_import = [
     "agent_ops.tools",
 ]
 consumers = [
+    "agent_ops.release_drift",
     "agent_ops.fleet_transport",
     "agent_ops.release_host",
     "agent_ops.release_rollout",
@@ -6180,7 +6184,7 @@ paths = [
     "plugin/scripts/agent_ops/release_transport.py",
     "plugin/scripts/agent_ops/release_transport_identity.py",
 ]
-public = ["plugin/scripts/agent_ops/release_fleet.py"]
+public = ["plugin/scripts/agent_ops/release_inspect.py", "plugin/scripts/agent_ops/release_fleet.py"]
 tests = [
     "plugin/tests/test_release_fleet.py",
     "plugin/tests/test_release_inspect.py",
@@ -6198,7 +6202,27 @@ may_import = [
     "agent_ops.tools",
     "agent_ops.verification_batch",
 ]
-consumers = ["agent_ops.cli"]
+consumers = ["agent_ops.release_drift", "agent_ops.cli"]
+
+[[module]]
+name = "agent_ops.release_drift"
+paths = ["plugin/scripts/agent_ops/release_drift.py"]
+tests = ["plugin/tests/test_release_drift.py"]
+budget_lines = 259
+reason = "Dispatch and the nightly run both read drift, and offload and the fleet probes are at the file-complexity limit; budget is the measured size, source plus tests, plus 15%."
+owns = "Deciding from a read-only drift check which release hosts dispatch may use and which raise a nightly alert."
+capabilities = []
+may_import = [
+    "agent_ops.fleet_release",
+    "agent_ops.fleet_transport",
+    "agent_ops.runtime_paths",
+    "agent_ops.tools",
+]
+consumers = [
+    "agent_ops.cli",
+    "agent_ops.offload",
+]
+public = ["plugin/scripts/agent_ops/release_drift.py"]
 
 [[module]]
 name = "agent_ops.usage_filter"
@@ -7618,6 +7642,7 @@ owns = "Locate configuration, session and state directories."
 capabilities = []
 may_import = []
 consumers = [
+    "agent_ops.release_drift",
     "agent_ops.adhoc",
     "agent_ops.auth_status",
     "agent_ops.base",

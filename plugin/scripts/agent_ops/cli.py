@@ -53,6 +53,7 @@ from agent_ops import (
     pipeline_cli,
     preempt_cli,
     recipe_exec,
+    release_drift,
     release_fleet,
     routing_trial,
     scope_publish,
@@ -484,6 +485,18 @@ def _file_dispatch_archive_evidence(
     return filed.id
 
 
+def _maintenance(args: argparse.Namespace) -> int:
+    """Run maintenance; the nightly all-repo run also reports release drift."""
+    code = maintenance_cmd(args)
+    if getattr(args, "all_repos", False) and not getattr(args, "dry_run", False):
+        for title, summary in release_drift.nightly_alerts():
+            _ = briefs.add_brief(
+                briefs.BriefInput("agent-practice", title, summary, "info", "", ""),
+                reuse_open=True,
+            )
+    return code
+
+
 def _dispatch_archive(args: argparse.Namespace) -> int:
     if denied := divisions.require_orchestrator(os.environ):
         _err(f"agent-ops: {denied}")
@@ -602,7 +615,7 @@ _COMMANDS: Mapping[str, _Handler] = {
     "hold": lambda a, _m, _c: merge_holds_cli.cmd_args(a),
     "chat": lambda a, _m, _c: chat_cli.cmd_args(a, par.perm_spec),
     "message": lambda a, m, _c: desk_cli.message(msg.cmd_message, a, m),
-    "maintenance": lambda a, _m, _c: maintenance_cmd(a),
+    "maintenance": lambda a, _m, _c: _maintenance(a),
     "recipe": lambda a, _m, _c: recipe_exec.cmd_args(a),
     "desks": lambda a, _m, _c: desk_cli.cmd_args(a),
     "transcript-archive": lambda a, m, _c: transcript_archive_cli.cmd_args(

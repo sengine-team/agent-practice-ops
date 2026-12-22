@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import offload_host, offload_return
+from agent_ops import offload_host, offload_return, release_drift
 from agent_ops.host_spread import gpu_need as gpu_need
 from agent_ops.jsontypes import is_list
 from agent_ops.offload_estimate import WorkloadEstimate as WorkloadEstimate
@@ -211,7 +211,13 @@ def _place_auto(
     idle = ProbeResult(True, 0.0, 0.0, 0, "")
     probes = {
         host.name: (
-            idle if not probe else probe_local() if host.local else probe_host(host)
+            idle
+            if not probe
+            else probe_local()
+            if host.local
+            else probe_host(host).refused(
+                release_drift.dispatch_refusal((host.name, host.ssh_host))
+            )
         )
         for host in candidates
         if fits(host, workload, estimate)
@@ -238,11 +244,11 @@ def _place_named(
     estimate: WorkloadEstimate,
 ) -> Placement:
     if probe:
-        result = probe_host(host)
+        result = probe_host(host).refused(
+            release_drift.dispatch_refusal((host.name, host.ssh_host))
+        )
         if not result.reachable:
-            return Placement(
-                host, "", f"offload host {host.name!r} is unreachable", True
-            )
+            return Placement(host, "", result.down_reason(host.name), True)
         cap = over_cap(host, result)
         if cap:
             return Placement(host, "", cap, True)

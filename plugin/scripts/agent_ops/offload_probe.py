@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from agent_ops.commands import PEER_SSH, make_runner
@@ -82,6 +82,16 @@ class ProbeResult:
     workers_ok: bool = True
     gpu_pct: float | None = None
     agent_ops_error: str = ""
+
+    def refused(self, why: str) -> ProbeResult:
+        """Return this result, marked unusable when ``why`` names a reason."""
+        if not why:
+            return self
+        return replace(self, reachable=False, agent_ops_error=why)
+
+    def down_reason(self, name: str) -> str:
+        """Say why the named host cannot be used."""
+        return f"offload host {name!r}: {self.agent_ops_error or 'is unreachable'}"
 
 
 def probe_host(host: OffloadHost, ssh: Runner | None = None) -> ProbeResult:

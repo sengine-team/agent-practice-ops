@@ -14,9 +14,15 @@ from agent_ops import release_receipts as receipts
 from agent_ops import release_transport as transport
 from agent_ops.commands import PEER_SSH, make_runner
 from agent_ops.jsontypes import JsonObject, loads_object
+from agent_ops.release_fleet_cli import release_store
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
+
+# Public for the drift gate, which needs the same store and expected release.
+current_release = transport.expected
+default_store = release_store
 
 # Do not import the installed package until its entire provider matches the
 # controller's manifest. Mismatches retain observed identity for diagnosis.
@@ -119,14 +125,9 @@ def observe(host: str, commit: str, digest: str, tree: str) -> JsonObject | None
 
 
 def _trusted(e: JsonObject, host: str, sequence: object) -> bool:
-    return bool(
-        e.get("transport") == "live"
-        and e.get("host") == host
-        and e.get("seq") == sequence
-        and e.get("result") == "verified"
-        and e.get("approval")
-        and e.get("approval") != "fixture-only"
-    )
+    seen = (e.get("transport"), e.get("host"), e.get("seq"), e.get("result"))
+    wanted = ("live", host, sequence, "verified")
+    return seen == wanted and e.get("approval") not in (None, "", "fixture-only")
 
 
 def _row(
@@ -169,19 +170,15 @@ def _row(
     return row
 
 
-def report(
-    state: Path, store: Path, action: str, names: tuple[str, ...], requested: str
-) -> int:
-    events = (
-        receipts.snapshot(state)
-        if action == "drift"
-        else receipts.read(state, sync=True)
-    )
-    commit = requested or transport.expected(events)
-    if commit:
-        commit = bundle.sha(commit)
+def live_rows(
+    state: Path,
+    store: Path,
+    events: list[JsonObject],
+    commit: str,
+    names: tuple[str, ...],
+) -> Iterator[JsonObject]:
+    """Yield each host's verdict against ``commit`` from a live probe."""
     digest, tree = _pin(store, commit)
-    rows: list[JsonObject] = []
     for host in names:
         row = _row(host, events, commit, digest, tree)
         latest = receipts.snapshot(state)
@@ -191,6 +188,23 @@ def report(
             row.update(
                 eligible=False, verdict="unknown", reason="receipt changed during probe"
             )
+        yield row
+
+
+def report(
+    state: Path, store: Path, action: str, names: tuple[str, ...], requested: str
+) -> int:
+    events = (
+        receipts.snapshot(state)
+        if action == "drift"
+        else receipts.read(state, sync=True)
+    )
+    commit = requested or current_release(events)
+    if commit:
+        commit = bundle.sha(commit)
+    digest = _pin(store, commit)[0]
+    rows: list[JsonObject] = []
+    for row in live_rows(state, store, events, commit, names):
         rows.append(row)
         if action == "verify":
             details = JsonObject(
@@ -199,7 +213,7 @@ def report(
             _ = receipts.record(
                 state,
                 receipts.Receipt(
-                    host,
+                    str(row["host"]),
                     action,
                     "pass" if row["eligible"] else "failed",
                     uuid.uuid4().hex,

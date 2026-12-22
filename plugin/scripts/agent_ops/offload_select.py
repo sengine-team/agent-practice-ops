@@ -49,7 +49,7 @@ def _no_host_reason(
     blocked = [
         f"{name}: {probe.agent_ops_error}"
         for name in names
-        if (probe := probes.get(name)) and probe.reachable and probe.agent_ops_error
+        if (probe := probes.get(name)) and probe.agent_ops_error
     ]
     if blocked:
         return f"Agent Ops preflight blocked dispatch ({', '.join(blocked)})"
