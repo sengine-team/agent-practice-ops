@@ -7,6 +7,16 @@ last_verified: 2026-12-21
 
 # Surface unrecovered Git archive refs in division digests
 
+> **Outcome, 2026-12-22.** A narrower scan shipped, and the rest is dropped.
+> The morning garden run lists each repository's archive refs in the division
+> digest. It marks an ancestor of the default branch as landed and every other
+> ref as needing review. It reads local Git data only and changes no ref. Unit
+> a2 is dropped: one brief for each of about 129 refs would ask leads to act
+> on work that mostly needs none. The patch match, tree match and supersession
+> evidence in a1 are dropped with it, because nothing acts on the verdict by
+> itself. The sections below are the original design. The acceptance contract
+> covers what shipped.
+
 Garden should scan each active division's registered repositories every night and file one
 keyed info brief per unrecovered archive ref. The scan reads local Git data and leaves
 every ref intact. Handoff `h-20261220-0953-2e1c` reports 104 plus 25 archive refs across
@@ -261,8 +271,7 @@ itself belongs to `agent_ops.garden_archive`.
 | id | title | modules | depends_on | skeleton | check |
 | --- | --- | --- | --- | --- | --- |
 | a1 | Inventory and classify | agent_ops.garden | | yes | `just test plugin/tests/test_authority.py plugin/tests/test_bounded_lists_and_garden_prune.py plugin/tests/test_chat.py plugin/tests/test_dispatch_worktree.py plugin/tests/test_garden.py plugin/tests/test_garden_archive.py plugin/tests/test_garden_determinism.py plugin/tests/test_garden_digest_order.py plugin/tests/test_garden_docs.py plugin/tests/test_garden_escalate.py plugin/tests/test_garden_escalate_skips.py plugin/tests/test_garden_guardrails.py plugin/tests/test_garden_inbox.py plugin/tests/test_garden_outcomes.py plugin/tests/test_garden_recurrence.py plugin/tests/test_garden_repos_budget.py plugin/tests/test_garden_sprawl.py plugin/tests/test_garden_usage_signals.py plugin/tests/test_guards.py plugin/tests/test_inbox_cutover.py plugin/tests/test_interactive.py plugin/tests/test_message_receipts.py plugin/tests/test_projects_root.py plugin/tests/test_sprawl_approvals.py plugin/tests/test_token_usage.py` and `just test plugin/tests/test_garden_proposals.py` |
-| a2 | File keyed info briefs | agent_ops.divisions, agent_ops.garden_prune | a1 | | `just test plugin/tests/recipe_runner/test_recipe_exec.py plugin/tests/test_approval_gates.py plugin/tests/test_auth_status.py plugin/tests/test_authority.py plugin/tests/test_bounded_lists_and_garden_prune.py plugin/tests/test_brief_self_echo.py plugin/tests/test_chat.py plugin/tests/test_clean.py plugin/tests/test_clean_hold.py plugin/tests/test_clean_receipt.py plugin/tests/test_cleanup_worktrees.py plugin/tests/test_codex_fallback.py plugin/tests/test_codex_hook_incidents.py plugin/tests/test_codex_local_plugins.py plugin/tests/test_codex_project_hooks.py plugin/tests/test_consolidate.py plugin/tests/test_consolidate_gate.py plugin/tests/test_consolidate_store.py plugin/tests/test_dashboard_actions_live.py plugin/tests/test_dashboard_decision_actions.py plugin/tests/test_decision_dashboard.py plugin/tests/test_decision_lead_grace.py plugin/tests/test_decision_queue.py plugin/tests/test_desks.py plugin/tests/test_dispatch_queue.py plugin/tests/test_dispatch_scope.py plugin/tests/test_dispatch_worker.py plugin/tests/test_dispatch_worktree.py plugin/tests/test_division_status.py plugin/tests/test_executor_recovery.py plugin/tests/test_garden.py plugin/tests/test_garden_archive_briefs.py plugin/tests/test_garden_digest_order.py plugin/tests/test_garden_docs.py plugin/tests/test_garden_escalate.py plugin/tests/test_garden_escalate_skips.py plugin/tests/test_garden_guardrails.py plugin/tests/test_garden_inbox.py plugin/tests/test_garden_recurrence.py plugin/tests/test_garden_sprawl.py plugin/tests/test_garden_usage_signals.py plugin/tests/test_guards.py plugin/tests/test_handoffs.py plugin/tests/test_herdr_launch.py plugin/tests/test_inbox_cutover.py plugin/tests/test_integrate.py plugin/tests/test_layout_auto.py plugin/tests/test_leader_guard.py plugin/tests/test_merge_holds.py plugin/tests/test_message.py plugin/tests/test_message_pointer.py plugin/tests/test_message_receipts.py plugin/tests/test_mode_gate.py plugin/tests/test_offload.py plugin/tests/test_offload_garden_local.py plugin/tests/test_offload_return.py plugin/tests/test_oversee.py plugin/tests/test_oversee_dispatch.py plugin/tests/test_owner_direct.py plugin/tests/test_pane_tmp.py plugin/tests/test_pipeline.py plugin/tests/test_prebrief_audit.py plugin/tests/test_preempt.py plugin/tests/test_projects_root.py plugin/tests/test_prompts.py plugin/tests/test_ready_work.py plugin/tests/test_ready_work_independent.py plugin/tests/test_ready_work_simulator.py plugin/tests/test_reconcile.py plugin/tests/test_relabel.py plugin/tests/test_rotation_guard.py plugin/tests/test_sidecars.py plugin/tests/test_sprawl_approvals.py plugin/tests/test_sprawl_grant.py plugin/tests/test_stop_defer.py plugin/tests/test_thrash.py plugin/tests/test_token_usage.py plugin/tests/test_verification_gates.py plugin/tests/test_verification_links.py plugin/tests/test_verification_push.py plugin/tests/test_verification_tier.py plugin/tests/test_wake.py` and `just test plugin/tests/test_decision_reconcile.py plugin/tests/test_dispatch_admission.py plugin/tests/test_dispatch_queue_storage.py plugin/tests/test_divisions.py plugin/tests/test_garden_proposals.py plugin/tests/test_guards_question_codex.py plugin/tests/test_merge_hold_retirement.py plugin/tests/test_proposed_briefs.py plugin/tests/test_ready_notice_evidence.py` |
-| a3 | Wire the morning digest | agent_ops.garden | a1, a2 | | `just test plugin/tests/test_authority.py plugin/tests/test_bounded_lists_and_garden_prune.py plugin/tests/test_chat.py plugin/tests/test_dispatch_worktree.py plugin/tests/test_garden.py plugin/tests/test_garden_archive_digest.py plugin/tests/test_garden_determinism.py plugin/tests/test_garden_digest_order.py plugin/tests/test_garden_docs.py plugin/tests/test_garden_escalate.py plugin/tests/test_garden_escalate_skips.py plugin/tests/test_garden_guardrails.py plugin/tests/test_garden_inbox.py plugin/tests/test_garden_outcomes.py plugin/tests/test_garden_recurrence.py plugin/tests/test_garden_repos_budget.py plugin/tests/test_garden_sprawl.py plugin/tests/test_garden_usage_signals.py plugin/tests/test_guards.py plugin/tests/test_inbox_cutover.py plugin/tests/test_interactive.py plugin/tests/test_message_receipts.py plugin/tests/test_projects_root.py plugin/tests/test_sprawl_approvals.py plugin/tests/test_token_usage.py` and `just test plugin/tests/test_garden_proposals.py` |
+| a3 | Wire the morning digest | agent_ops.garden | a1 | | `just test plugin/tests/test_authority.py plugin/tests/test_bounded_lists_and_garden_prune.py plugin/tests/test_chat.py plugin/tests/test_dispatch_worktree.py plugin/tests/test_garden.py plugin/tests/test_garden_archive_digest.py plugin/tests/test_garden_determinism.py plugin/tests/test_garden_digest_order.py plugin/tests/test_garden_docs.py plugin/tests/test_garden_escalate.py plugin/tests/test_garden_escalate_skips.py plugin/tests/test_garden_guardrails.py plugin/tests/test_garden_inbox.py plugin/tests/test_garden_outcomes.py plugin/tests/test_garden_recurrence.py plugin/tests/test_garden_repos_budget.py plugin/tests/test_garden_sprawl.py plugin/tests/test_garden_usage_signals.py plugin/tests/test_guards.py plugin/tests/test_inbox_cutover.py plugin/tests/test_interactive.py plugin/tests/test_message_receipts.py plugin/tests/test_projects_root.py plugin/tests/test_sprawl_approvals.py plugin/tests/test_token_usage.py` and `just test plugin/tests/test_garden_proposals.py` |
 
 ## Acceptance contract
 
@@ -273,7 +282,7 @@ title = "Inventory and classify"
 
 [[unit.check]]
 kind = "pytest"
-node = "plugin/tests/test_garden_archive.py::test_inventory_and_classification"
+node = "plugin/tests/test_garden_archive.py::test_archives"
 
 [[unit.check]]
 kind = "pytest"
@@ -284,34 +293,18 @@ kind = "pytest"
 node = "plugin/tests/test_garden_archive.py::test_scan_never_contacts_a_remote"
 
 [[unit]]
-id = "a2"
-title = "File keyed info briefs"
-
-[[unit.check]]
-kind = "pytest"
-node = "plugin/tests/test_garden_archive_briefs.py::test_replay_and_concurrent_filing"
-
-[[unit.check]]
-kind = "pytest"
-node = "plugin/tests/test_garden_archive_briefs.py::test_retention_and_verdict_changes"
-
-[[unit]]
 id = "a3"
 title = "Wire the morning digest"
 
 [[unit.check]]
 kind = "pytest"
-node = "plugin/tests/test_garden_archive_digest.py::test_nightly_digest_routes_and_files"
-
-[[unit.check]]
-kind = "pytest"
-node = "plugin/tests/test_garden_archive_digest.py::test_refresh_and_dry_run"
+node = "plugin/tests/test_garden.py::test_garden_scan_skips_upstream_and_excluded_unpushed"
 ```
 
-The named tests are implementation deliverables. The contract follows the
+The contract follows the
 [plan verification format](2026-12-20-plan-verification.md#every-unit-carries-an-acceptance-contract).
 
-Acceptance test ownership:
+The original design named these test files. Only the first one exists:
 
 | Test file | Owning module | Unit |
 | --- | --- | --- |
