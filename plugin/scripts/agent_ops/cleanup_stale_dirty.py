@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import math
 import os
-import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops.commands import COMMAND_SECONDS, COMMAND_TIMEOUT
+from agent_ops.commands import RawOutputArgs
 
 if TYPE_CHECKING:
     from agent_ops.commands import Runner
@@ -78,11 +77,10 @@ def _index_after(git: Runner, worktree: Path, max_ts: float) -> bool:
         return True
 
 
-def _dirty_entries(worktree: Path) -> list[tuple[str, str]] | None:
-    try:
-        status = subprocess.run(
-            [
-                "git",
+def _dirty_entries(git: Runner, worktree: Path) -> list[tuple[str, str]] | None:
+    status = git(
+        RawOutputArgs(
+            (
                 "--no-optional-locks",
                 "-C",
                 str(worktree),
@@ -91,15 +89,13 @@ def _dirty_entries(worktree: Path) -> list[tuple[str, str]] | None:
                 "-z",
                 "--untracked-files=all",
                 "--ignored=matching",
-            ],
-            capture_output=True,
-            text=False,
-            timeout=min(COMMAND_SECONDS, COMMAND_TIMEOUT.get()),
-            check=True,
+            )
         )
-    except (OSError, subprocess.SubprocessError):
+    )
+    if status.returncode != 0:
         return None
-    return _parse_porcelain_z(status.stdout)
+    raw = status.stdout_bytes
+    return _parse_porcelain_z(os.fsencode(status.stdout) if raw is None else raw)
 
 
 def _tree_touched_after(
@@ -119,7 +115,7 @@ def has_newer_dirty_edits(git: Runner, worktree: Path, max_ts: float) -> bool:
     """True when ``worktree`` has dirty edits newer than ``max_ts``, or fails inspection."""
     if not math.isfinite(max_ts):
         return True
-    entries = _dirty_entries(worktree)
+    entries = _dirty_entries(git, worktree)
     if entries is None:
         return True
     if not entries:
@@ -144,7 +140,7 @@ def is_stale_dirty(
     )
     if not valid_ts:
         return False
-    entries = _dirty_entries(worktree)
+    entries = _dirty_entries(git, worktree)
     return (
         entries is not None
         and any(xy != "!!" for xy, _ in entries)

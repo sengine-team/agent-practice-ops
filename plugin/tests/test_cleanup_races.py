@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import (
     cleanup,
+    cleanup_stale_dirty,
     cleanup_worktrees,
     dispatch_worktree,
     dispatch_worktree_store,
@@ -53,6 +54,19 @@ def _racing_git_runner(
         return res
 
     return run
+
+
+def test_dirty_check_reads_status_through_the_supplied_runner(tmp_path: Path) -> None:
+    repo = tmp_path / "demo"
+    _ = _init_repo(repo)
+    calls: list[Sequence[str]] = []
+
+    def refusing(args: Sequence[str]) -> CommandResult:
+        calls.append(args)
+        return CommandResult(1, "", "no status")
+
+    assert cleanup_stale_dirty.has_newer_dirty_edits(refusing, repo, time.time())
+    assert any("status" in args for args in calls)
 
 
 def test_pre_delete_rechecks_tip_holds_and_dirty_edits(
@@ -109,8 +123,8 @@ def test_pre_delete_rechecks_tip_holds_and_dirty_edits(
         ),
         (
             "dirty",
-            ("rev-parse", "--git-path", "index", str(dirty_wt)),
-            lambda: _touch_dirty(dirty_wt, "old.txt", sup_ts + 5.0),
+            ("status", "--untracked-files=all", str(dirty_wt)),
+            lambda: _touch_dirty(dirty_wt, "late-edit.txt", sup_ts + 5.0),
         ),
         (
             "left",
