@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
+import time
 from typing import TYPE_CHECKING
 
 from agent_ops import garden_archive
@@ -40,6 +42,36 @@ def test_archives(tmp_path: Path) -> None:
     _ = git("update-ref", "-d", "refs/remotes/origin/master")
     rows = garden_archive.inventory({tmp_path: "division"}, {})
     assert "archive unknown" in rows[1]
+
+
+def test_repo_ahead_of_origin_for_an_interval_is_reported(tmp_path: Path) -> None:
+    def git(*args: str, age: int = 0) -> str:
+        when = f"{int(time.time()) - age} +0000"
+        return subprocess.run(
+            ["git", "-C", str(tmp_path), *args],
+            env={**os.environ, "GIT_COMMITTER_DATE": when},
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    _ = git("init", "-b", "master")
+    _ = git("config", "user.name", "Test")
+    _ = git("config", "user.email", "test@example.invalid")
+    _ = git("commit", "--allow-empty", "-m", "pushed", age=900_000)
+    _ = git("update-ref", "refs/remotes/origin/master", "HEAD")
+    _ = git("commit", "--allow-empty", "-m", "fresh")
+    assert garden_archive.inventory({tmp_path: "division"}, {}) == []
+
+    _ = git("commit", "--amend", "--allow-empty", "-m", "old", age=90_000)
+    _ = git("commit", "--allow-empty", "-m", "newer")
+    grouped: dict[str, list[str]] = {}
+    [row] = garden_archive.inventory({tmp_path: "division"}, grouped)
+    assert row == f"unpushed ({tmp_path.name}) master is 2 commits ahead for over a day"
+    assert grouped == {"division": [row]}
+
+    _ = git("config", "agent-ops.localOnly", "true")
+    assert garden_archive.inventory({tmp_path: "division"}, {}) == []
 
 
 def test_scan_is_bounded_and_local(tmp_path: Path) -> None:
