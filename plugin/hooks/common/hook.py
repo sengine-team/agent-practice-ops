@@ -14,6 +14,9 @@ from pathlib import Path
 
 
 def _run() -> int:
+    if sys.version_info >= (3, 15):
+        # Load each module on first use: most calls need under half of them.
+        sys.set_lazy_imports("all")
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
     try:
         from agent_ops.hook import main

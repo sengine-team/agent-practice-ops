@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -65,14 +66,14 @@ _EVENT_PROBE = (
     "sys.stdout = out; "
     "print(json.dumps(sorted(m for m in sys.modules if m.startswith('agent_ops.'))))"
 )
-# Module ceilings for one event of a session with no run, about five above the
+# Module ceilings for one event of a session with no run, about three above the
 # measured count. Raise one only when the event's own path needs the modules.
 _CEILINGS = {
-    "PreToolUse": 62,
-    "PostToolUse": 48,
-    "UserPromptSubmit": 66,
+    "PreToolUse": 58,
+    "PostToolUse": 43,
+    "UserPromptSubmit": 64,
     "Stop": 75,
-    "SessionStart": 55,
+    "SessionStart": 52,
 }
 
 
@@ -106,6 +107,131 @@ def test_event_loads_only_what_it_needs(
     assert len(names) <= ceiling, names
     log = list((tmp_path / "state").rglob("*.jsonl"))
     assert not any("hook-error" in path.read_text() for path in log)
+
+
+ENTRY = Path("hooks/common/hook.py")
+_HAS_LAZY = "import sys; sys.exit(sys.version_info < (3, 15))"
+# Standard library modules no tool call needs, with what each brings along.
+_UNUSED_STDLIB = {
+    "tempfile",  # shutil, random and the archive codecs
+    "shutil",
+    "random",
+    "subprocess",  # threading, selectors, signal
+    "sqlite3",
+    "zoneinfo",
+    "logging",
+    "argparse",
+}
+# The same, once nothing loads before its first use.
+_UNUSED_WHEN_LAZY = _UNUSED_STDLIB | {"hashlib", "secrets", "inspect", "datetime"}
+# Agent Ops modules on Python 3.15, about three above the measured count.
+_LAZY_CEILINGS = {
+    "PreToolUse": 34,
+    "PostToolUse": 22,
+    "UserPromptSubmit": 25,
+    "Stop": 36,
+}
+
+
+@pytest.fixture(scope="module")
+def lazy_python() -> str:
+    """A Python that can put off imports, from the PATH the hosts also use."""
+    for name in (sys.executable, "python3.15", "python3"):
+        for folder in os.get_exec_path():
+            found = shutil.which(name, path=folder)
+            if found and not subprocess.run([found, "-c", _HAS_LAZY]).returncode:
+                return found
+    pytest.skip("needs Python 3.15 or later")
+
+
+def _run_entry(
+    python: str, plugin: Path, home: Path, event: str, *flags: str
+) -> subprocess.CompletedProcess[str]:
+    payload = {
+        "session_id": "s1",
+        "cwd": str(home),
+        "prompt": "hi",
+        "tool_name": "Bash",
+        "tool_input": {"command": "ls"},
+    }
+    return subprocess.run(
+        [python, *flags, str(plugin / ENTRY), event],
+        cwd=home,
+        env={
+            "PATH": os.environ["PATH"],
+            "HOME": str(home),
+            "AGENT_RUNS_HOOK_HOST": "claude",
+            "AGENT_RUNS_NO_TICK": "1",
+        },
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+
+def _loaded_by_entry(python: str, home: Path, event: str) -> set[str]:
+    """Every module the shipped entry file loads on a session's second call."""
+    _ = _run_entry(python, SCRIPTS.parent, home, event)
+    done = _run_entry(python, SCRIPTS.parent, home, event, "-X", "importtime")
+    lines = done.stderr.splitlines()
+    return {ln.rpartition("|")[2].strip() for ln in lines if "import time:" in ln}
+
+
+@pytest.mark.parametrize("event", ["PreToolUse", "PostToolUse"])
+def test_tool_call_skips_unused_stdlib(tmp_path: Path, event: str) -> None:
+    unused = _UNUSED_STDLIB
+    if event == "PreToolUse":
+        unused = unused - {"random"}  # secrets, in the preemption store
+    assert not _loaded_by_entry(sys.executable, tmp_path, event) & unused
+
+
+@pytest.mark.parametrize(("event", "ceiling"), _LAZY_CEILINGS.items())
+def test_entry_loads_modules_on_first_use(
+    tmp_path: Path, lazy_python: str, event: str, ceiling: int
+) -> None:
+    names = _loaded_by_entry(lazy_python, tmp_path, event)
+    ours = sorted(name for name in names if name.startswith("agent_ops."))
+    assert "agent_ops.hook" in ours
+    assert len(ours) <= ceiling, ours
+    assert not names & _UNUSED_WHEN_LAZY
+
+
+def _broken_copy(tmp_path: Path, module: str, text: str | None) -> Path:
+    plugin = tmp_path / "plugin"
+    skip = shutil.ignore_patterns("__pycache__")
+    for name in ("scripts", "hooks"):
+        _ = shutil.copytree(SCRIPTS.parent / name, plugin / name, ignore=skip)
+    target = plugin / "scripts/agent_ops" / f"{module}.py"
+    if text is None:
+        target.unlink()
+    else:
+        _ = target.write_text(text)
+    return plugin
+
+
+def _assert_fails_open(done: subprocess.CompletedProcess[str]) -> None:
+    assert done.returncode == 0
+    assert not done.stdout
+    assert done.stderr.startswith("agent-ops: cannot load the hook: ")
+
+
+@pytest.mark.parametrize("module", ["hook", "decide"])
+@pytest.mark.parametrize("text", [None, "def broken(:\n"], ids=["missing", "syntax"])
+def test_broken_install_fails_open(
+    tmp_path: Path, module: str, text: str | None
+) -> None:
+    plugin = _broken_copy(tmp_path, module, text)
+    _assert_fails_open(_run_entry(sys.executable, plugin, tmp_path, "PreToolUse"))
+
+
+@pytest.mark.parametrize("module", ["hook", "decide"])
+@pytest.mark.parametrize("text", [None, "def broken(:\n"], ids=["missing", "syntax"])
+def test_broken_install_fails_open_when_lazy(
+    tmp_path: Path, lazy_python: str, module: str, text: str | None
+) -> None:
+    plugin = _broken_copy(tmp_path, module, text)
+    _assert_fails_open(_run_entry(lazy_python, plugin, tmp_path, "PreToolUse"))
 
 
 def test_denial_stands_when_a_later_check_cannot_load(

@@ -28,14 +28,13 @@ import fcntl
 import hashlib
 import json
 import os
-import tempfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from agent_ops import paths
 from agent_ops.gitrun import run_git_result
-from agent_ops.runs import log_event
+from agent_ops.runs import atomic_write, log_event
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -182,15 +181,7 @@ def _save(mine: _Marks) -> None:
             },
             sort_keys=True,
         )
-        handle, temp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
-        try:
-            with os.fdopen(handle, "w") as out:
-                out.write(text)
-            Path(temp).chmod(FILE_MODE)
-            Path(temp).replace(path)
-        except BaseException:
-            Path(temp).unlink(missing_ok=True)
-            raise
+        atomic_write(path, text)
     finally:
         os.close(fd)  # closing releases the lock
 
