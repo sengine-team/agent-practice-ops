@@ -67,8 +67,9 @@ def questions(root: Path) -> None:
         "message_user__request_user_input",
     ):
         assert not hook(root, "codex", "PreToolUse", {"tool_name": tool})
-    # Antigravity has no packaged hook. Check synthetic translation only.
-    assert not hook(root, "agy", "PreToolUse", {"toolCall": {"name": "ask_question"}})
+    # test_hook_files.py runs the packaged agy command from plugin/hooks.json.
+    payload = json.loads((fixtures / "agy-1.6.2-pre-ask-question.json").read_text())
+    assert not hook(root, "agy", "PreToolUse", payload)
     reply = hook(root, "claude", "PreToolUse", {"tool_name": "AskUserQuestion"})
     assert json.loads(reply)["hookSpecificOutput"]["permissionDecision"] == "deny"
     events = root / ".local/state/agent-ops/events.jsonl"

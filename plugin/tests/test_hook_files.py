@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
 import tomllib
 from pathlib import Path
 from typing import cast
@@ -15,6 +17,8 @@ CLAUDE = ROOT / "hooks" / "hooks.json"
 CODEX = ROOT / "hooks" / "codex" / "hooks.json"
 CODEX_BLOCK = ROOT / "hooks" / "codex" / "managed_block.toml"
 GROK = ROOT / "hooks" / "grok" / "agent-ops-gate.json"
+AGY = ROOT / "hooks.json"  # agy reads hooks only from the plugin root
+AGY_QUESTION = ROOT / "tests" / "fixtures" / "agy-1.6.2-pre-ask-question.json"
 ENTRY = "hooks/common/hook.py"
 
 TOOL_EVENTS = {"PreToolUse", "PostToolUse", "PostToolUseFailure"}
@@ -117,3 +121,39 @@ def test_codex_managed_block_matches_the_plugin_hooks() -> None:
 def test_entry_file_exists() -> None:
     assert (ROOT / ENTRY).is_file()
     assert re.search(r"agent_ops\.hook", (ROOT / ENTRY).read_text())
+
+
+@pytest.mark.parametrize("mode", ["", "enforce"])
+def test_agy_package_guards_a_leader_question(tmp_path: Path, mode: str) -> None:
+    """Run the shipped agy command on the payload agy 1.6.2 sent in a scratch home."""
+    groups = cast("dict[str, dict[str, Groups]]", json.loads(AGY.read_text()))
+    (group,) = groups["agent-ops"]["PreToolUse"]
+    assert group["matcher"] == "*"
+    (handler,) = _handlers(group)
+    if mode:
+        config = tmp_path / ".config/agent-ops/config.toml"
+        config.parent.mkdir(parents=True)
+        _ = config.write_text(f'[guards]\nowner_question_route = "{mode}"\n')
+    env = {
+        "HOME": str(tmp_path),
+        "PATH": os.environ["PATH"],
+        "AGENT_RUNS_MODE": "route",
+        "AGENT_OPS_DIVISION": "ap",
+        "AGENT_RUNS_NO_TICK": "1",
+    }
+    reply = subprocess.run(
+        ["sh", "-c", str(handler["command"])],
+        cwd=ROOT,
+        env=env,
+        input=AGY_QUESTION.read_text(),
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    ).stdout
+    events = (tmp_path / ".local/state/agent-ops/events.jsonl").read_text()
+    kinds = [json.loads(line)["kind"] for line in events.splitlines()]
+    assert [k for k in kinds if k.startswith("guard-")] == [
+        "guard-deny" if mode else "guard-would-deny"
+    ]
+    assert (json.loads(reply)["decision"] if reply else "") == ("deny" if mode else "")
