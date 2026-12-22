@@ -2,22 +2,25 @@
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING
 
 from agent_ops import divisions, divisions_match, garden_loop_health, paths, runs, wake
+from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
 
     from agent_ops.garden_scan import GardenScope
-    from agent_ops.jsontypes import JsonObject
 
 
 from agent_ops.garden_worker_owners import closed_worker_owners as closed_worker_owners
 
 _INBOX_S = 7200.0
 _POINTER_S = 1800.0
+# message_screen.SEND_LIMIT; this module reads the state file it writes.
+_SEND_LIMIT = 3
 
 
 def _unacked(row: JsonObject, now: float) -> bool:
@@ -38,11 +41,29 @@ def _only_garden_notices(inbox: Path) -> bool:
     )
 
 
+def _unconfirmed(mark: Path, now: float) -> bool | None:
+    """Whether a typed pointer is due an alert; None when none was typed."""
+    try:
+        row: object = json.loads(
+            mark.with_suffix(".typing").read_text(encoding="utf-8"),
+            object_pairs_hook=JsonObject,
+        )
+    except (OSError, ValueError):
+        return None
+    if not isinstance(row, JsonObject):
+        return None
+    sends, first = row.get("sends"), row.get("first")
+    capped = isinstance(sends, int) and sends >= _SEND_LIMIT
+    return capped or (isinstance(first, float) and now - first > _POINTER_S)
+
+
 def pointer_finding(
     mark: Path, divs: Mapping[str, divisions.Division], now: float
 ) -> str | None:
     try:
-        if (now - mark.stat().st_mtime) <= _POINTER_S:
+        typed = _unconfirmed(mark, now)
+        due = now - mark.stat().st_mtime > _POINTER_S if typed is None else typed
+        if not due:
             return None
         target = mark.read_text(encoding="utf-8").strip()
     except OSError:
@@ -53,7 +74,8 @@ def pointer_finding(
     cands = (target, q, q.removeprefix("agent:"))
     desk = next((d for c in cands if c and (d := divisions.find_desk(c, divs))), None)
     tag = f"desk {divisions.agent_name(desk)}" if desk else "no desk"
-    return f"comms: stale pointer >30m [{q}] target={target or '?'} ({tag})"
+    state = "stale pointer >30m" if typed is None else "undelivered pointer"
+    return f"comms: {state} [{q}] target={target or '?'} ({tag})"
 
 
 def scan_inboxes(

@@ -89,6 +89,7 @@ def flush_oversee(
             inbox = handoffs.list_handoffs(queue, inbox=True)
             items = _orders.pending_inbox(inbox, ts)
             runner = herdr or make_runner("herdr", seconds=5.0)
+            _ptr.release(mark, queue, wake.forget_notified)
             batch = wake.unread_batch(queue, items, realert=realert)
             unread = tuple(
                 i.id for i in inbox if i.delivered is None and i.done is None
@@ -107,7 +108,7 @@ def _notify_oversee(
 ) -> list[_ptr.PointerResult]:
     queue = divisions.OVERSEE_DIVISION
     owed = bool(owed_token)
-    divisions.atomic_write(mark, owed_token or queue)
+    wake.keep_mark(mark, owed_token or queue)
     desks = _ptr.Desks[Runner](
         owed=lambda: {queue: queue},
         unread=lambda _: batch,
@@ -120,6 +121,10 @@ def _notify_oversee(
             unread_ids=unread_ids,
         ),
         herdr=herdr,
+        record=lambda _, ids: wake.prompt_with_watermark(
+            queue, ids, lambda: "", unread_ids=unread_ids
+        ),
+        forget=wake.forget_notified,
     )
     return _ptr.flush(desks, queue)
 
@@ -141,8 +146,7 @@ wake.register_pointer_flusher(_flush_queue)
 
 def _prompt_oversee(herdr: Runner, name: str, body: str, owed: bool) -> str:
     msg = "Oversee inbox pointer is disabled or fenced"
-    send = _ptr.confirmed(prompt_agent, _resolve_oversee)
-    return send(herdr, name, body) if _enabled(owed) else msg
+    return prompt_agent(herdr, name, body) if _enabled(owed) else msg
 
 
 def _resolve_oversee(

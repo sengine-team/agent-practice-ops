@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
+from agent_ops import message_screen as screens
 from agent_ops.message_focus_idle import (
     FOCUSED_IDLE_SECONDS as FOCUSED_IDLE_SECONDS,
 )
@@ -18,19 +20,10 @@ from agent_ops.message_focus_idle import (
     survey_hold,
     unreadable_hold,
 )
-from agent_ops.message_screen import (
-    clean_lines,
-    composer_index,
-)
-from agent_ops.message_screen import (
-    composer_known as composer_known,
-)
-from agent_ops.message_screen import (
-    confirmed as confirmed,
-)
-from agent_ops.message_screen import (
-    draft_in_composer as draft_in_composer,
-)
+from agent_ops.message_screen import claude_queued as claude_queued
+from agent_ops.message_screen import composer_known as composer_known
+from agent_ops.message_screen import draft_in_composer as draft_in_composer
+from agent_ops.message_screen import force_observed as force_observed
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -45,30 +38,6 @@ class Output(Protocol):
 
 
 type HerdrRun = Callable[[list[str]], Output]
-
-
-_CLAUDE_QUEUE = "Queued · ctrl+enter"
-
-
-def claude_queued(screen: str, payload: str = "") -> bool:
-    """Locate the visible queued entry, matching its text when supplied."""
-    lines = clean_lines(screen)
-    index = composer_index(lines)
-    if index < 0 or lines[index][:1] not in ("\u276f", "❭"):
-        return False
-    queued, marker, _ = "\n".join(lines[index:]).partition("\n" + _CLAUDE_QUEUE)
-    typed = "".join(queued[1:].split())
-    return bool(marker) and (not payload or typed == "".join(payload.split()))
-
-
-def force_observed(screen: Output, payload: str, *, retry: bool = False) -> bool:
-    if screen.returncode != 0:
-        return False
-    if claude_queued(screen.stdout):
-        return claude_queued(screen.stdout, payload)
-    return (
-        composer_known(screen.stdout) if retry else not draft_in_composer(screen.stdout)
-    )
 
 
 def idle_hold(
@@ -110,6 +79,8 @@ class Desks[R: HerdrRun]:
     resolve: Callable[[str, R], tuple[Mapping[str, object], R, str] | None]
     prompt: Callable[[R, str, str], str]
     herdr: R
+    record: Callable[[str, tuple[str, ...]], object]
+    forget: Callable[[str, tuple[str, ...]], object]
 
 
 @dataclass(frozen=True)
@@ -129,6 +100,77 @@ def pointer_text(queue: str, headline: str) -> str:
     )
 
 
+def release(
+    mark: Path, queue: str, forget: Callable[[str, tuple[str, ...]], object]
+) -> None:
+    """Undo the watermark of a pointer still unconfirmed, even after a kill."""
+    if typing := screens.load_typing(mark.with_suffix(".typing")):
+        _ = forget(queue, tuple(typing.ids.split()))
+
+
+def _read(herdr: HerdrRun, name: str) -> Output:
+    return herdr(["agent", "read", name, "--source", "visible"])
+
+
+def _sent[R: HerdrRun](
+    desks: Desks[R], queue: str, name: str, ids: tuple[str, ...]
+) -> PointerResult:
+    _ = desks.record(queue, ids)
+    mark = desks.mark(queue)
+    screens.save_typing(mark.with_suffix(".typing"), None)
+    # A late confirmation keeps the mark for notices that arrived since.
+    if set(desks.unread(queue)[0]) <= set(ids):
+        mark.unlink(missing_ok=True)
+    return PointerResult(queue, name, True, f"typed inbox pointer into {name}", ids)
+
+
+def _wait[R: HerdrRun](
+    desks: Desks[R], typing: screens.Typing, name: str, herdr: R
+) -> bool:
+    deadline = time.monotonic() + screens.WAIT_SECONDS
+    while True:
+        found = desks.resolve(name, herdr)
+        agent = found[0] if found else None
+        if screens.turn_started(typing, agent, _read(herdr, name)):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(screens.POLL_SECONDS)
+
+
+def _send[R: HerdrRun](
+    desks: Desks[R], queue: str, name: str, *, herdr: R, prior: screens.Typing | None
+) -> PointerResult | None:
+    batch = desks.unread(queue)
+    if not batch[0]:
+        return None
+    state = desks.mark(queue).with_suffix(".typing")
+    if prior and not set(prior.ids.split()) & set(batch[0]):
+        prior = None
+    if prior and prior.sends >= screens.SEND_LIMIT:
+        hold = f"gave up after {prior.sends} sends without a turn"
+        return PointerResult(queue, name, False, hold)
+    # The screen is read last, so nothing runs between this check and the send.
+    found = desks.resolve(name, herdr)
+    screen = _read(herdr, name)
+    draft = screen.returncode != 0 or draft_in_composer(screen.stdout)
+    if hold := survey_hold(name, screen.stdout, draft=draft):
+        return PointerResult(queue, name, False, hold)
+    text = pointer_text(queue, batch[1])
+    agent: Mapping[str, object] = found[0] if found else {}
+    pane = (agent, screen.stdout)
+    typing = screens.typing_before(batch[0], text, pane, prior=prior, now=time.time())
+    screens.save_typing(state, typing)
+    if error := desks.prompt(herdr, name, text):
+        screens.save_typing(state, prior)
+        return PointerResult(queue, name, False, error)
+    if _wait(desks, typing, name, herdr):
+        return _sent(desks, queue, name, batch[0])
+    _ = desks.forget(queue, batch[0])
+    hold = f"typed into {name} but no turn started; still owed"
+    return PointerResult(queue, name, False, hold)
+
+
 def _type_pointer[R: HerdrRun](
     desks: Desks[R], queue: str, desk: str
 ) -> PointerResult | None:
@@ -139,6 +181,9 @@ def _type_pointer[R: HerdrRun](
         return PointerResult(queue, desk, False, f"no Herdr agent matched {desk!r}")
     agent, target_herdr, _machine = found
     name = agent_text(agent, "name") or desk
+    prior = screens.load_typing(mark.with_suffix(".typing"))
+    if prior and screens.turn_started(prior, agent, _read(target_herdr, name)):
+        return _sent(desks, queue, name, tuple(prior.ids.split()))
     ready = agent.get("interactive_ready") is True
     focus_state = ready_focus_state(mark, ready=ready)
     hold = idle_hold(name, agent, target_herdr, focus_state=focus_state)
@@ -146,20 +191,7 @@ def _type_pointer[R: HerdrRun](
         hold = f"{name} is not interactive-ready; held until it is"
     if hold:
         return PointerResult(queue, name, False, hold)
-    batch = desks.unread(queue)
-    if not batch[0]:
-        return None
-    try:
-        owed = mark.read_text(encoding="utf-8")
-        mark.unlink()
-    except FileNotFoundError:
-        return PointerResult(queue, name, False, "another delivery typed it")
-    if error := desks.prompt(target_herdr, name, pointer_text(queue, batch[1])):
-        _ = mark.write_text(owed, encoding="utf-8")
-        return PointerResult(queue, name, False, error)
-    return PointerResult(
-        queue, name, True, f"typed inbox pointer into {name}", batch[0]
-    )
+    return _send(desks, queue, name, herdr=target_herdr, prior=prior)
 
 
 def flush[R: HerdrRun](desks: Desks[R], only: str = "") -> list[PointerResult]:
@@ -167,15 +199,17 @@ def flush[R: HerdrRun](desks: Desks[R], only: str = "") -> list[PointerResult]:
     for queue, desk in desks.owed().items():
         if only and queue != only:
             continue
+        mark = desks.mark(queue)
+        release(mark, queue, desks.forget)
         if (
             desks.unread(queue)[0]
             and (result := _type_pointer(desks, queue, desk or queue)) is not None
         ):
             results.append(result)
         else:
-            mark = desks.mark(queue)
             mark.unlink(missing_ok=True)
             mark.with_suffix(".focus-idle").unlink(missing_ok=True)
+            mark.with_suffix(".typing").unlink(missing_ok=True)
     return results
 
 

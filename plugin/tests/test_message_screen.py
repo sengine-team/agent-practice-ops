@@ -1,0 +1,60 @@
+"""Turn evidence for a typed pointer, and the state saved until it is confirmed."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from typing import TYPE_CHECKING
+
+import pytest
+from agent_ops import message_screen
+from agent_ops.commands import CommandResult
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+EMPTY, TEXT = "\u276f \n", "Agent Ops: check the mount."
+BEFORE = {"agent_status": "idle", "state_change_seq": 4, "completion_seq": 7}
+
+
+def _typing() -> message_screen.Typing:
+    return message_screen.typing_before(
+        ("h-1",), TEXT, (BEFORE, EMPTY), prior=None, now=10.0
+    )
+
+
+@pytest.mark.parametrize(
+    ("change", "screen", "started"),
+    [
+        ({}, EMPTY, False),
+        ({"agent_status": "working"}, EMPTY, True),
+        ({"agent_status": "working"}, f"\u276f {TEXT}\n", False),
+        ({"completion_seq": 8}, EMPTY, True),
+        ({"state_change_seq": 5}, EMPTY, True),
+        ({"state_change_seq": 5}, "\u276f half typed\n", False),
+        ({}, "\u276f Agent Ops: check\n  the mount.\n\u276f \n", True),
+    ],
+)
+def test_turn_evidence(change: dict[str, object], screen: str, started: bool) -> None:
+    result = CommandResult(0, screen)
+    agent = BEFORE | change
+    assert message_screen.turn_started(_typing(), agent, result) is started
+
+
+def test_saved_typing_survives_a_round_trip_and_counts_sends(tmp_path: Path) -> None:
+    path = tmp_path / "sys.typing"
+    message_screen.save_typing(path, _typing())
+    assert message_screen.load_typing(path) == _typing()
+    pane = (BEFORE, EMPTY)
+    again = message_screen.typing_before(
+        ("h-1",), TEXT, pane, prior=_typing(), now=99.0
+    )
+    assert again == replace(_typing(), sends=2)
+    message_screen.save_typing(path, None)
+    assert message_screen.load_typing(path) is None
+
+
+@pytest.mark.parametrize("content", ["", "{", "[]", "[1]", "{}"])
+def test_unreadable_typing_state_is_ignored(tmp_path: Path, content: str) -> None:
+    path = tmp_path / "sys.typing"
+    _ = path.write_text(content, encoding="utf-8")
+    assert message_screen.load_typing(path) is None

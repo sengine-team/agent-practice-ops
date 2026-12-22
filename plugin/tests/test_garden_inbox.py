@@ -7,7 +7,7 @@ import subprocess
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import divisions, garden, paths, wake
+from agent_ops import divisions, garden, message_screen, paths, wake
 from agent_ops.commands import CommandResult
 from agent_ops.dispatch_worktree_store import (
     DispatchWorktree,
@@ -218,3 +218,35 @@ def test_garden_keeps_a_clean_nudge_while_the_merged_worktree_is_dirty(
     assert scan_comms(state, {}, now=10_000) == [
         f"comms: unacked inbox >2h [{queue}] x{open_count}"
     ]
+
+
+@pytest.mark.parametrize("suffix", [".pointer", ".oversee-owed"])
+@pytest.mark.parametrize(
+    ("sends", "age", "due"),
+    [(1, 60.0, False), (1, 1860.0, True), (message_screen.SEND_LIMIT, 60.0, True)],
+)
+def test_unconfirmed_pointer_raises_one_alert_from_its_first_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    suffix: str,
+    sends: int,
+    age: float,
+    due: bool,
+) -> None:
+    monkeypatch.setenv("AGENT_OPS_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    mark = wake.pointer_mark("oversee").with_suffix(suffix)
+    _write(mark, "wake")
+    first = mark.stat().st_mtime
+    typing = message_screen.Typing("h-1", "text", sends, first, "idle", "", "", 0)
+    message_screen.save_typing(mark.with_suffix(".typing"), typing)
+
+    def alerts(now: float) -> list[str]:
+        found = scan_comms(paths.state_dir(), {}, now=now)
+        return [f for f in found if "pointer" in f]
+
+    assert bool(alerts(first + age)) is due
+    assert len(alerts(first + 3600)) == 1
+    if due:
+        assert alerts(first + age) == alerts(first + 3600)

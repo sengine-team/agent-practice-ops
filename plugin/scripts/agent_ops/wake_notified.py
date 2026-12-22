@@ -95,6 +95,23 @@ def rollback_notified(
         write_atomic(path, json.dumps(rows, indent=2) + "\n")
 
 
+def keep_mark(path: Path, text: str) -> None:
+    """Write a mark only when it changes, so its age shows how long it was owed."""
+    if not path.exists() or path.read_text(encoding="utf-8") != text:
+        write_atomic(path, text)
+
+
+def forget_notified(recipient: str, ids: Iterable[str]) -> None:
+    """Make ``ids`` unannounced again after a pointer that started no turn."""
+    canonical = handoffs.canonical_division(recipient, allow_desk=True)
+    path, gone = notified_mark(canonical), set(ids)
+    with _lock(path):
+        kept = notified_batches(canonical)
+        rows = [{"id": k, "batch": b} for k, b in kept.items() if k not in gone]
+        if len(rows) != len(kept):
+            write_atomic(path, json.dumps(rows, indent=2) + "\n")
+
+
 def prompt_with_watermark(
     recipient: str,
     new_ids: Sequence[str],

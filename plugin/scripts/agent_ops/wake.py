@@ -36,6 +36,7 @@ notified_mark, pointer_queues = _wn.notified_mark, _wn.pointer_queues
 pointer_lock, pointer_mark = _wn.pointer_lock, _wn.pointer_mark
 pointer_request = _wn.pointer_request
 prompt_with_watermark = _wn.prompt_with_watermark
+forget_notified, keep_mark = _wn.forget_notified, _wn.keep_mark
 
 type WakeOutcome = Literal[
     "queued", "prompted", "started", "deferred", "blocked", "sleeping", "failed"

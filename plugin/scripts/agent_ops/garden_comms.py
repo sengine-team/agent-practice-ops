@@ -62,7 +62,8 @@ def scan_comms(
     root = state_dir / "handoffs"
     marks = sorted((root / "pointers").glob("*.pointer"))
     splits = {m.stem for m in marks if m.stem.startswith("agent:")}
-    out = [f for m in marks if (f := pointer_finding(m, divs, now))]
+    owed = [*marks, *(root / "pointers").glob("*.oversee-owed")]
+    out = [f for m in owed if (f := pointer_finding(m, divs, now))]
     obs = garden_obsolete.obsolete_receipts(state_dir)
     owners = repo_inbox_owners(divs) | closed_worker_owners(
         state_dir, _live_panes(herdr)

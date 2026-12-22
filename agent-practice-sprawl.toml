@@ -3877,7 +3877,6 @@ name = "agent_ops.message_pointer"
 paths = [
     "plugin/scripts/agent_ops/message_focus_idle.py",
     "plugin/scripts/agent_ops/message_pointer.py",
-    "plugin/scripts/agent_ops/message_screen.py",
 ]
 tests = ["plugin/tests/test_message_pointer.py"]
 # Lead grant b-20261215-1514-0ad4 (expert b-20261215-1513-872f) charters message_focus_idle.py and raises budget_lines 137 -> 269 for focused-idle >= 60s inbox delivery (h-20261215-1442-5680).
@@ -3886,7 +3885,7 @@ budget_lines = 275
 reason = "Leaf split out of agent_ops.message for the idle-desk wake fix (d-20261213-1452-5013) instead of a redesign approval, per practice:ovr ruling b-20261213-1513-2825; budget at its measured 119 lines plus 15%. Coverage lives in tests.message-pointer and tests.message."
 owns = "The idle-desk typing gate and owed inbox pointers: reading a desk's visible composer, holding while the desk is busy, focused, drafting or unreadable, and typing one short inbox pointer into an idle, empty desk after a wake. Its caller supplies the pointer marks, Herdr lookup and prompt sender. Ordinary wakes exclude Oversee. The desk adapter uses the gate for Oversee only when its inbox pointer setting is enabled and the cutover fence is clear."
 capabilities = []
-may_import = []
+may_import = ["agent_ops.message_screen"]
 # practice:ovr ruling b-20261213-1513-2825: accepted edge agent_ops.message -> agent_ops.message_pointer
 consumers = [
     "agent_ops.desk_presence",
@@ -3894,6 +3893,18 @@ consumers = [
     "agent_ops.message",
 ]
 public = ["plugin/scripts/agent_ops/message_pointer.py"]
+
+[[module]]
+name = "agent_ops.message_screen"
+paths = ["plugin/scripts/agent_ops/message_screen.py"]
+tests = ["plugin/tests/test_message_screen.py"]
+budget_lines = 234
+reason = "Split from agent_ops.message_pointer so composer reading and turn evidence stay under the file-complexity limit; budget is the measured size, source plus tests, plus 15%."
+owns = "Reading a pane's composer, judging whether a typed pointer started a turn, and the state saved beside its mark until then."
+capabilities = []
+may_import = []
+consumers = ["agent_ops.message_pointer"]
+public = ["plugin/scripts/agent_ops/message_screen.py"]
 
 [[module]]
 name = "agent_ops.projects_root"
