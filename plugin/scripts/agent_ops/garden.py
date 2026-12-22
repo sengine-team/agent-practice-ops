@@ -32,11 +32,11 @@ from agent_ops import (
 from agent_ops.garden_cli import cmd_garden_args as cmd_garden_args
 from agent_ops.garden_cli import configure_parser as configure_parser
 from agent_ops.garden_comms import scan_nightly_review as scan_nightly_review
+from agent_ops.garden_inbox import Notices
 from agent_ops.garden_report import GardenOptions as GardenOptions
 from agent_ops.garden_repos import default_exec as default_exec
 from agent_ops.garden_scan import (
     GardenScope,
-    Notices,
     PriorFindings,
     collect_findings,
     recent_runs,
@@ -254,20 +254,33 @@ def _notify_divisions(
             if target_div is not None
             else by_div.get(div.name, [])
         )
-        notifiable = list(filter(garden_escalation_evidence.notifiable, raw))
-        items = notices.untold(div.name, notifiable)
         div_report = (
             report_path
             if target_div is not None
             else paths.state_dir() / "garden" / "divisions" / f"{div.name}.md"
         )
-        if not items:
-            continue
-        sent = _notify_division(div, items, scope.day, scope.now, div_report)
-        if sent is not False:
-            notices.record(div.name, items)
-            notified = notified or sent is True
+        if _tell_division(div, raw, scope=scope, report=div_report, notices=notices):
+            notified = True
     return notified
+
+
+def _tell_division(
+    div: divisions.Division,
+    raw: list[str],
+    *,
+    scope: GardenScope,
+    report: Path,
+    notices: Notices,
+) -> bool:
+    """Queue what ``div`` has not had yet, and remember it once queued."""
+    notifiable = list(filter(garden_escalation_evidence.notifiable, raw))
+    items = notices.untold(div.name, notifiable)
+    if not items:
+        return False
+    sent = _notify_division(div, items, scope.day, scope.now, report)
+    if sent is not False:
+        notices.record(div.name, items)
+    return sent is True
 
 
 def _persist_digests(

@@ -103,40 +103,6 @@ class PriorFindings(NamedTuple):
     stale_upkeep: Sequence[str] = ()
 
 
-class Notices:
-    """Which recipient has been told about which unpushed repository."""
-
-    def __init__(self, unpushed: Mapping[str, str | None]) -> None:
-        self._path: Path = paths.state_dir() / "garden" / "unpushed-told"
-        self._keys: dict[str, str] = {row: key for key, row in unpushed.items() if row}
-        text = self._path.read_text(encoding="utf-8") if self._path.exists() else ""
-        clean = {key for key, row in unpushed.items() if row is None}
-        pairs = (line.partition("\t") for line in text.splitlines())
-        self._told: set[tuple[str, str]] = {
-            (who, key) for who, _, key in pairs if key not in clean
-        }
-        self._save()
-
-    def untold(self, who: str, lines: Sequence[str]) -> list[str]:
-        """The lines, without the unpushed rows ``who`` has already had."""
-        return [
-            line
-            for line in lines
-            if line not in self._keys or (who, self._keys[line]) not in self._told
-        ]
-
-    def record(self, who: str, lines: Sequence[str]) -> None:
-        """Remember that ``who`` has had these lines."""
-        self._told.update(
-            (who, self._keys[line]) for line in lines if line in self._keys
-        )
-        self._save()
-
-    def _save(self) -> None:
-        text = "".join(f"{who}\t{key}\n" for who, key in sorted(self._told))
-        divisions.atomic_write(self._path, text)
-
-
 def _archive_rows(
     repos: Mapping[Path, str],
     grouped: dict[str, list[str]],

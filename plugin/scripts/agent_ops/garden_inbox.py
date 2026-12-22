@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from agent_ops import divisions, divisions_match, garden_loop_health, paths, runs, wake
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
     from agent_ops.garden_scan import GardenScope
@@ -18,6 +18,35 @@ from agent_ops.garden_worker_owners import closed_worker_owners as closed_worker
 
 _INBOX_S = 7200.0
 _POINTER_S = 1800.0
+
+
+class Notices:
+    """Which recipient has been told about which unpushed repository."""
+
+    def __init__(self, unpushed: Mapping[str, str | None]) -> None:
+        self._path: Path = paths.state_dir() / "garden" / "unpushed-told"
+        # A clean repository has no row; its None key matches no line.
+        self._keys: dict[str | None, str] = {row: key for key, row in unpushed.items()}
+        text = self._path.read_text(encoding="utf-8") if self._path.exists() else ""
+        clean = {key for key, row in unpushed.items() if row is None}
+        # One "recipient<tab>repository" per line; a clean repository starts over.
+        self._told: set[str] = {
+            line for line in text.splitlines() if line.partition("\t")[2] not in clean
+        }
+        self._save()
+
+    def untold(self, who: str, lines: Sequence[str]) -> list[str]:
+        """The lines, without the unpushed rows ``who`` has already had."""
+        return [x for x in lines if f"{who}\t{self._keys.get(x)}" not in self._told]
+
+    def record(self, who: str, lines: Sequence[str]) -> None:
+        """Remember that ``who`` has had these lines."""
+        self._told |= {f"{who}\t{self._keys[x]}" for x in lines if x in self._keys}
+        self._save()
+
+    def _save(self) -> None:
+        text = "".join(f"{line}\n" for line in sorted(self._told))
+        divisions.atomic_write(self._path, text)
 
 
 def _unacked(row: JsonObject, now: float) -> bool:
