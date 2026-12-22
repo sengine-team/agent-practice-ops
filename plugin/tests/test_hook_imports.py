@@ -111,7 +111,7 @@ def test_event_loads_only_what_it_needs(
 
 ENTRY = Path("hooks/common/hook.py")
 # CI names its Python 3.15 here, so the lazy cases fail there instead of skipping.
-LAZY_ENV = "AGENT_OPS_LAZY_PYTHON"
+LAZY_ENV = "TEST_LAZY_PYTHON"
 _HAS_LAZY = "import sys; sys.exit(sys.version_info < (3, 15))"
 # Standard library modules no tool call needs, with what each brings along.
 _UNUSED_STDLIB = {
@@ -166,6 +166,28 @@ def lazy_python() -> str:
 def test_a_required_lazy_python_is_never_skipped(required: str) -> None:
     with pytest.raises(pytest.fail.Exception):
         _ = _find_lazy_python(required)
+
+
+def test_the_required_lazy_python_reaches_the_tests(tmp_path: Path) -> None:
+    """The test setup clears Agent Ops variables; this one has to survive it."""
+    case = f"{Path(__file__)}::test_entry_denies_when_lazy"
+    ran = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            f"--basetemp={tmp_path / 'inner'}",
+            case,
+        ],
+        cwd=SCRIPTS.parents[1],
+        env={**os.environ, LAZY_ENV: "/missing/python3.15"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ran.returncode == 1, ran.stdout
+    assert "is not Python 3.15 or later" in ran.stdout
 
 
 def test_linux_ci_requires_a_lazy_python() -> None:
