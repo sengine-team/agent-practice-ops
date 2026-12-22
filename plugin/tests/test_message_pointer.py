@@ -198,7 +198,9 @@ def test_unconfirmed_pointer_stays_owed_and_is_sent_again(
     assert wake.pointer_mark("sysadmin").exists()
     (notice,) = handoffs.list_handoffs("sysadmin", inbox=True)
     watermark = wake.notified_mark("sysadmin")
-    assert not watermark.exists() or notice.id not in watermark.read_text()
+    assert not watermark.exists() or notice.id not in watermark.read_text(
+        encoding="utf-8"
+    )
     desk.set(screen=DRAFT)
     assert "draft in the composer" in _deliver(capsys)
     assert len(desk.prompts()) == 1
