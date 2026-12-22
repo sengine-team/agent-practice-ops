@@ -575,7 +575,7 @@ def test_failed_history_edit_still_files_the_blocker(host: Host) -> None:
 def test_uninstall_clears_the_unfinished_marker(host: Host) -> None:
     _ = host.publish({_PLAN: _contract(_LIVE)})
     assert host.install("--delivers", _PLAN).returncode == 0
-    _ = _unfinished(host).write_text("0" * 40 + "\n", encoding="utf-8")
+    _ = _unfinished(host).write_text(f"{'0' * 40} command\n", encoding="utf-8")
 
     done = host.install("--uninstall")
 
@@ -678,3 +678,43 @@ def test_hanging_installed_command_rolls_back_even_when_nothing_is_delivered(
 
     blocker = _assert_rolled_back(host, done, second, first)
     assert "could not check" in blocker.summary
+
+
+_KILL_AT_AGY = 'if [[ $* == "plugin install"* ]]; then kill -KILL $PPID; fi'
+
+
+def test_hosts_only_install_keeps_the_killed_command_unproven(host: Host) -> None:
+    _, second = _good_then_bad(host)
+    host.shim(
+        "python3",
+        'if [[ $* == *post-gate.json* ]]; then kill -KILL $PPID; exit 0; fi\nexec "$real" "$@"',
+    )
+    assert host.install("--delivers", "none").returncode == -9
+    (host.root / "b/python3").unlink()
+    _ = host.publish({_PLAN: _contract(_LIVE)})
+
+    hosts_only = host.install("--host", "agy", "--skip-cli", "--delivers", _PLAN)
+
+    assert hosts_only.returncode == 0, hosts_only.stderr
+    assert host.installed() == second
+    _ = host.publish({"note.txt": "x\n"})
+    host.shim("agy", 'if [[ $* == "plugin install"* ]]; then exit 3; fi')
+    done = host.install("--host", "agy", "--delivers", _PLAN)
+    assert f"install of {second} did not finish" in done.stderr
+    assert host.installed() != second
+
+
+def test_command_only_install_keeps_the_killed_host_unproven(host: Host) -> None:
+    _ = host.publish({_PLAN: _contract(_LIVE)})
+    assert host.install("--delivers", _PLAN).returncode == 0
+    killed = host.publish({"note.txt": "x\n"})
+    host.shim("agy", _KILL_AT_AGY)
+    assert host.install("--host", "agy", "--delivers", _PLAN).returncode == -9
+    host.shim("agy", "exit 0")
+
+    assert host.install("--delivers", _PLAN).returncode == 0
+
+    again = host.install("--delivers", _PLAN)
+    assert f"install of {killed} did not finish" in again.stderr
+    assert host.install("--host", "agy", "--delivers", _PLAN).returncode == 0
+    assert "did not finish" not in host.install("--delivers", _PLAN).stderr

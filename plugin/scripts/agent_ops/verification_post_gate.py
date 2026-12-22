@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Literal
 
 from agent_ops.verification_link_git import resolve_commit
 from agent_ops.verification_live import resolve_live_binary, verify_live
-from agent_ops.verification_receipt import rows_of
+from agent_ops.verification_receipt import rows_of, shipped_units
 from agent_ops.verification_verify import VerifyRequest
 
 if TYPE_CHECKING:
@@ -83,20 +83,21 @@ def _stopped_checks(unit: dict[str, object]) -> dict[tuple[str, str], str]:
 
 def _set_aside(
     name: str, pre: dict[str, object], post: dict[str, object]
-) -> tuple[list[str], list[str], set[tuple[str, str]]]:
-    """Warn about checks a time limit stopped; a regression among them still counts."""
-    before, after = _stopped_checks(pre), _stopped_checks(post)
-    stopped = before | after
+) -> tuple[list[str], set[tuple[str, str]]]:
+    """Warn about the checks a time limit stopped, and say which they were."""
+    stopped = _stopped_checks(pre) | _stopped_checks(post)
     warnings = [
         f"could not check {name}: {output} ({target})"
         for (_, target), output in stopped.items()
     ]
-    reasons = [
-        f"regressed unit {name}: {target} fails after install"
-        for _, target, outcome in _shared_outcomes(post, set(before) - set(after))
-        if outcome == "fail" and post.get("verdict") == "regressed"
-    ]
-    return reasons, warnings, set(stopped)
+    return warnings, set(stopped)
+
+
+def _regressed(name: str, post: dict[str, object], shipped: bool) -> list[str]:
+    said = post.get("verdict")
+    if not shipped or said in ("shipped", "not-run", "unchecked"):
+        return []
+    return [f"regressed unit {name}: was shipped on the installed commit, now {said}"]
 
 
 def _compare_unit(
@@ -109,7 +110,7 @@ def _compare_unit(
     warnings: list[str] = []
     aside: set[tuple[str, str]] = set()
     if not delivered:
-        reasons, warnings, aside = _set_aside(name, pre_u or {}, post_u)
+        warnings, aside = _set_aside(name, pre_u or {}, post_u)
     reasons.extend(
         f"could not check {name}: {check.get('output')} ({check.get('target')})"
         if check.get("incomplete")
@@ -144,7 +145,9 @@ def _compare_plan(
         if uid not in post_units
     ]
     warnings: list[str] = []
+    shipped = shipped_units(pre.get("live_verdicts"))
     for uid, post_u in post_units.items():
+        reasons.extend(_regressed(f"{plan}#{uid}", post_u, uid in shipped))
         found, said = _compare_unit(
             f"{plan}#{uid}", pre_units.get(uid), post_u, delivered
         )

@@ -331,7 +331,8 @@ Before an install writes anything, the install path runs `plan verify --sha
 <candidate>` for every plan in the repo that has a contract. It refuses when:
 
 - the candidate is not reachable from `origin`'s default branch after a fetch;
-- any unit that the latest live receipt marked `shipped` now fails;
+- any unit that was `shipped` on the installed commit now fails. The unit stays
+  `regressed`, and is refused on every try, until it ships again;
 - the receipts file is damaged, or a time limit stopped a check of a plan the
   install is meant to deliver. The reason says it could not check. A time limit
   on any other plan prints a warning and does not refuse;
@@ -358,7 +359,9 @@ does a gate that gives no result while the rule is set to enforce. A `live`
 check that times out after install always refuses: a hanging installed command
 is a broken install. Any other check that a time limit stopped refuses only for
 a delivered plan. For other plans it prints a warning, unless the live receipt
-shows the unit regressed.
+shows the unit regressed. The pre-install result carries the installed commit's
+live verdicts, and the post-install run compares with those. A refused try's
+receipt never becomes that baseline.
 
 `scripts/install.bash` runs this gate right after it links the command, before
 it touches any agent host, timer or service. A refusal therefore only has to put
@@ -370,9 +373,11 @@ command could not be restored.
 
 An install that is interrupted or fails at an agent host also puts the previous
 command back, unless that is the build of an unfinished install, and files a
-blocker that names the hosts that may have moved. A marker file covers an install
-that is killed: each later install reports it and never rolls back to the
-unproven build, until an install completes or the command is uninstalled.
+blocker that names the hosts that may have moved. A marker file covers an
+install that is killed, and records whether it may have changed the command and
+which agent hosts. An item stays unproven until a later install or uninstall
+covers it: each later install reports it and never rolls back to the unproven
+build, until then.
 
 ## The tool sets `implemented`; people do not
 
@@ -409,10 +414,11 @@ from expert review `b-20261214-1056-395d`. This module closes all three.
   brief and holds further merges to that target until a later push succeeds.
   Garden reports a repo whose local default branch, taken from `origin/HEAD` or
   else `master`, is ahead of origin and whose oldest unpushed commit is over one
-  garden interval, one day, old. It notifies once, counted when the notice is
-  delivered, and again only after the repo has been clean. It skips upstream
-  clones and `recurrence_excluded_paths`. The pre-install gate's on-origin check
-  is the backstop. Push stays inside the owner's standing grant for fast-forward
+  garden interval, one day, old. Each digest lists it. A message names it to
+  each recipient once, counted when that recipient's notice is queued, and again
+  only after the repo has been clean. It skips upstream clones and
+  `recurrence_excluded_paths`. The pre-install gate's on-origin check is the
+  backstop. Push stays inside the owner's standing grant for fast-forward
   pushes.
 - **G2, post-merge Sprawl on run integration.** When a run's last unit lands on
   `run/<id>/integration`, the integrator runs `agent-practice-sprawl check

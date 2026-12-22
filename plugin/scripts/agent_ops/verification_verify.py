@@ -22,6 +22,7 @@ from agent_ops.verification_links import active_links, merged_record_links
 from agent_ops.verification_markdown import contract_section
 from agent_ops.verification_receipt import (
     FAILING,
+    SHIPPED_BEFORE,
     append_receipt,
     check_row,
     last_verdicts,
@@ -203,7 +204,7 @@ def verify_commit(
         said = verdict(
             results[unit.id],
             linked=linked,
-            previously_shipped=previous.get(unit.id) == "shipped",
+            previously_shipped=previous.get(unit.id) in SHIPPED_BEFORE,
         )
         rows.append(
             {

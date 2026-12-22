@@ -94,7 +94,7 @@ class GardenFindings(NamedTuple):
     markdown: str
     loop_health: garden_loop_health.LoopHealthReport | None = None
     usage_signals: garden_usage_signals.Report | None = None
-    unsent: frozenset[str] = frozenset()  # Unpushed notices not yet delivered.
+    unpushed: tuple[tuple[str, str | None], ...] = ()  # Repository and its row.
 
 
 class PriorFindings(NamedTuple):
@@ -103,52 +103,62 @@ class PriorFindings(NamedTuple):
     stale_upkeep: Sequence[str] = ()
 
 
-def _unpushed_state() -> Path:
-    return paths.state_dir() / "garden" / "unpushed"
+class Notices:
+    """Which recipient has been told about which unpushed repository."""
 
+    def __init__(self, unpushed: Mapping[str, str | None]) -> None:
+        self._path: Path = paths.state_dir() / "garden" / "unpushed-told"
+        self._keys: dict[str, str] = {row: key for key, row in unpushed.items() if row}
+        text = self._path.read_text(encoding="utf-8") if self._path.exists() else ""
+        clean = {key for key, row in unpushed.items() if row is None}
+        pairs = (line.partition("\t") for line in text.splitlines())
+        self._told: set[tuple[str, str]] = {
+            (who, key) for who, _, key in pairs if key not in clean
+        }
+        self._save()
 
-def _save_unpushed(keys: set[str]) -> None:
-    text = "".join(f"{key}\n" for key in sorted(keys))
-    divisions.atomic_write(_unpushed_state(), text)
+    def untold(self, who: str, lines: Sequence[str]) -> list[str]:
+        """The lines, without the unpushed rows ``who`` has already had."""
+        return [
+            line
+            for line in lines
+            if line not in self._keys or (who, self._keys[line]) not in self._told
+        ]
 
+    def record(self, who: str, lines: Sequence[str]) -> None:
+        """Remember that ``who`` has had these lines."""
+        self._told.update(
+            (who, self._keys[line]) for line in lines if line in self._keys
+        )
+        self._save()
 
-def record_sent(keys: frozenset[str]) -> None:
-    """Remember delivered notices, so that each repository is reported only once."""
-    if keys:
-        state = _unpushed_state()
-        _save_unpushed(set(state.read_text(encoding="utf-8").splitlines()) | keys)
+    def _save(self) -> None:
+        text = "".join(f"{who}\t{key}\n" for who, key in sorted(self._told))
+        divisions.atomic_write(self._path, text)
 
 
 def _archive_rows(
-    repos: Mapping[Path, str], grouped: dict[str, list[str]], unsent: set[str] | None
+    repos: Mapping[Path, str],
+    grouped: dict[str, list[str]],
+    unpushed: dict[str, str | None],
 ) -> list[str]:
-    """Scan; a notifying run passes ``unsent`` to collect notices awaiting delivery."""
     try:
         excluded = garden_report.recurrence_exclusions()
     except (OSError, ValueError):
         excluded = set[Path]()  # The repair scan reports the bad setting.
-    state = _unpushed_state()
-    sent = set[str]()
-    if unsent is not None and state.exists():
-        sent = set(state.read_text(encoding="utf-8").splitlines())
-    behind = set(sent)
-    rows = garden_archive.inventory(
+    return garden_archive.inventory(
         repos,
         grouped,
-        behind,
+        unpushed,
         lambda repo: repo in excluded or garden_report.is_upstream(repo),
     )
-    if unsent is not None:
-        unsent.update(behind - sent)
-        _save_unpushed(behind & sent)  # Forget clean ones now; add after delivery.
-    return rows
 
 
 def _inventory(
     scope: GardenScope,
     grouped: dict[str, list[str]],
     cfg: garden_report.GardenOptions,
-    unsent: set[str],
+    unpushed: dict[str, str | None],
 ) -> list[str]:
     loaded = scope.loaded
     inventory: list[str] = []
@@ -161,8 +171,7 @@ def _inventory(
                 scope.allowed is None or owner in scope.allowed
             ):
                 repos[repo] = owner
-        record = cfg.notify and not cfg.dry_run
-        inventory = _archive_rows(repos, grouped, unsent if record else None)
+        inventory = _archive_rows(repos, grouped, unpushed)
     for worktree, line in build_monitor.stalls(
         paths.state_dir(), dispatch_worktree_store.build_lifecycles()
     ):
@@ -224,8 +233,8 @@ def collect_findings(
         explicit=bool(cfg.repos),
         native=garden_loop_health.native_turns(usage.sessions, _codex_lines),
     )
-    unsent: set[str] = set()
-    inventory = _inventory(scope, grouped, cfg, unsent)
+    unpushed: dict[str, str | None] = {}
+    inventory = _inventory(scope, grouped, cfg, unpushed)
     system = [
         *inventory,
         *host,
@@ -270,7 +279,7 @@ def collect_findings(
         garden_usage_signals_render.append_markdown(markdown, signals),
         loop_health,
         signals,
-        frozenset(unsent),
+        tuple(unpushed.items()),
     )
 
 

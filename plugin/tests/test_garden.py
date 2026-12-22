@@ -884,7 +884,7 @@ def test_sprawl_intake_keyed_by_rule_and_division(
     assert (again.id, again.message) == (item.id, item.message)
 
 
-def test_garden_scan_skips_upstream_and_excluded_unpushed_and_remembers(
+def test_garden_scan_skips_upstream_and_excluded_unpushed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
@@ -894,21 +894,11 @@ def test_garden_scan_skips_upstream_and_excluded_unpushed_and_remembers(
     monkeypatch.setattr(garden_report, "is_upstream", lambda path: path == vendor)
     monkeypatch.setattr(garden_report, "recurrence_exclusions", lambda: {quiet})
     scope = GardenScope("d", 0, 0, {}, None, (mine, vendor, quiet), None)
+    cfg = garden_report.GardenOptions(archive_scan=True)
 
-    def scan(*, notify: bool, dry_run: bool = False) -> list[str]:
-        cfg = garden_report.GardenOptions(
-            archive_scan=True, notify=notify, dry_run=dry_run
-        )
-        unsent: set[str] = set()
-        rows = garden_scan._inventory(scope, {}, cfg, unsent)
-        garden_scan.record_sent(frozenset(unsent))
-        return [r.split(" ")[1] for r in rows]
+    [row] = garden_scan._inventory(scope, {}, cfg, {})
 
-    # A preview or a manual run shows the state and uses up no notice.
-    assert scan(notify=True, dry_run=True) == ["(mine)"]
-    assert scan(notify=False) == ["(mine)"]
-    assert scan(notify=True) == ["(mine)"]
-    assert scan(notify=True) == []
+    assert row.startswith("unpushed (mine)")
 
 
 def _old_unpushed_repo(repo: Path) -> None:
@@ -924,37 +914,62 @@ def _old_unpushed_repo(repo: Path) -> None:
         _ = subprocess.run([*base, *args], env=env, check=True)
 
 
-@pytest.mark.parametrize("failing", ["oversee", "division"])
-def test_unpushed_notice_is_recorded_only_once_delivered(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failing: str
+def test_each_recipient_is_told_of_an_unpushed_repo_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     for name in ("STATE", "CONFIG", "DATA"):
         monkeypatch.setenv(f"XDG_{name}_HOME", str(tmp_path / name))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     _write(
         paths.config_file(),
-        '[divisions.alpha]\nshort = "a"\nrepo_prefixes = ["alpha-"]\n',
+        '[divisions.alpha]\nshort = "a"\nrepo_prefixes = ["alpha-"]\n'
+        '[divisions.beta]\nshort = "b"\nrepo_prefixes = ["beta-"]\n',
     )
-    repo = tmp_path / "alpha-repo"
-    _old_unpushed_repo(repo)
-    broken = {failing}
+    alpha, beta = tmp_path / "alpha-repo", tmp_path / "beta-repo"
+    for repo in (alpha, beta):
+        _old_unpushed_repo(repo)
+    told: list[tuple[str, str]] = []
+    failing = {"beta"}
 
-    def notify_oversee(*_args: object, **_kwargs: object) -> bool:
-        return "oversee" not in broken
+    def notify_oversee(summary: str, *_args: object, **_kwargs: object) -> bool:
+        told.append(("oversee", summary))
+        return "oversee" not in failing
 
-    def wake_agent(target: str, *_args: object, **_kwargs: object) -> wake.WakeResult:
-        outcome = "failed" if "division" in broken else "queued"
-        return wake.WakeResult(outcome, target)
+    def wake_agent(
+        target: str, body: str, *, division: str, **_kwargs: object
+    ) -> wake.WakeResult:
+        told.append((division, body))
+        return wake.WakeResult("failed" if division in failing else "queued", target)
 
     monkeypatch.setattr(garden_host, "notify_oversee", notify_oversee)
     monkeypatch.setattr(wake, "wake_agent", wake_agent)
-    opts = garden.GardenOptions(repos=(repo,), archive_scan=True, notify=True)
+    opts = garden.GardenOptions(repos=(alpha, beta), archive_scan=True, notify=True)
 
-    def listed() -> bool:
+    def run() -> dict[str, list[str]]:
+        """Which repositories each recipient's message named on this run."""
+        told.clear()
         digest = garden.run_garden(opts, exec_fn=lambda *_a: CommandResult(0))
-        return any(line.startswith("unpushed (") for line in digest.findings)
+        assert any(line.startswith("unpushed (") for line in digest.findings)
+        return {
+            who: [r for r in ("alpha-repo", "beta-repo") if f"unpushed ({r})" in body]
+            for who, body in told
+            if "unpushed (" in body
+        }
 
-    assert listed()
-    broken.clear()
-    assert listed()
-    assert not listed()
+    both = ["alpha-repo", "beta-repo"]
+    assert run() == {"oversee": both, "alpha": ["alpha-repo"], "beta": ["beta-repo"]}
+    assert run() == {"beta": ["beta-repo"]}
+    assert run() == {"beta": ["beta-repo"]}
+    failing.clear()
+    assert run() == {"beta": ["beta-repo"]}
+    assert run() == {}
+
+    git = ["git", "-C", str(alpha)]
+    _ = subprocess.run(
+        [*git, "update-ref", "refs/remotes/origin/master", "HEAD"], check=True
+    )
+    _ = garden.run_garden(opts, exec_fn=lambda *_a: CommandResult(0))
+    _ = subprocess.run(
+        [*git, "update-ref", "refs/remotes/origin/master", "HEAD^"], check=True
+    )
+    assert run() == {"oversee": ["alpha-repo"], "alpha": ["alpha-repo"]}

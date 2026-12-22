@@ -65,4 +65,7 @@ def latest_live_verdicts(root: Path, plan: str) -> dict[str, str]:
         for row in receipts_for(str(root), plan, repository_ids)
         if row.get("mode") == "live"
     ]
-    return last_verdicts([r for r in live if r.get("commit") == installed] or live)
+    # Stop at the installed commit's last receipt: later ones are refused tries.
+    # Earlier ones still answer for a unit the installed commit could not check.
+    ran = [i for i, row in enumerate(live) if row.get("commit") == installed]
+    return last_verdicts(live[: ran[-1] + 1] if ran else live)

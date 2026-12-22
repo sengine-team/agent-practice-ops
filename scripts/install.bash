@@ -1107,7 +1107,7 @@ earlier_command() {
 	if [[ -f $history && ! -L $history ]]; then read -r last older <"$history" || :; fi
 	path=${previous%/plugin/scripts/agent-ops}
 	path=${path##*/}
-	if [[ $path == "$unfinished" ]]; then path=; fi
+	if [[ $path == "$unfinished_command" ]]; then path=; fi
 	local -a ids=("$last" "$older" "$path")
 	if [[ -z $refused ]]; then ids=("$path" "$last" "$older"); fi
 	for id in "${ids[@]}"; do
@@ -1119,13 +1119,22 @@ earlier_command() {
 	done
 }
 
-# Drop this run's marker. An earlier unfinished install stays reported.
+# Marker lines are "<revision> <command or host>": what an install that did not
+# finish may have changed. Print the lines that this run does not cover.
+uncovered() {
+	local id item
+	while read -r id item; do
+		if [[ -n $item && " ${scope[*]-} " != *" $item "* ]]; then printf '%s %s\n' "$id" "$item"; fi
+	done <<<"$unfinished"
+}
+
+save_marker() {
+	if [[ -n $1 ]]; then printf '%s\n' "$1" >"$marker"; else rm -f -- "$marker"; fi
+}
+
+# Drop this run's marker. Earlier unfinished installs stay reported.
 restore_marker() {
-	if [[ -n $unfinished ]]; then
-		printf '%s\n' "$unfinished" >"$marker"
-	else
-		rm -f -- "$marker"
-	fi
+	save_marker "$unfinished"
 }
 
 # Put the last completed command back, or remove the link, and set outcome.
@@ -1198,6 +1207,7 @@ untouched=0
 moved=()
 refused=
 unfinished=
+unfinished_command=
 history="$providers/.install-revisions"
 marker="$providers/.install-unfinished"
 trap finish_install EXIT
@@ -1219,13 +1229,19 @@ flock "$install_lock"
 if [[ -L $command_link ]]; then previous=$(readlink -- "$command_link"); fi
 if [[ -f $marker ]]; then
 	unfinished=$(<"$marker")
-	printf 'agent-practice-ops: the install of %s did not finish; its command or agent hosts may be unproven.\n' "$unfinished" >&2
+	while read -r id item; do
+		if [[ $item == command ]]; then unfinished_command=$id; fi
+		printf 'agent-practice-ops: the install of %s did not finish; %s may be unproven.\n' "$id" "$item" >&2
+	done <<<"$unfinished"
 fi
 if ((cli && ! remove)) && [[ -e $command_link || -L $command_link ]]; then
 	if [[ $previous != */plugin/scripts/agent-ops ]] || ! managed_snapshot "${previous%/plugin/scripts/agent-ops}"; then
 		die "Move the existing $command_link aside before installing this revision."
 	fi
 fi
+# What this run installs or removes.
+scope=(${hosts[@]+"${hosts[@]}"})
+if ((cli)); then scope+=(command); fi
 if ((! remove)); then
 	stage=$(mktemp -d "$providers/.staging.XXXXXXXX")
 	mkdir -m 755 -- "$stage/source"
@@ -1236,7 +1252,10 @@ if ((! remove)); then
 		rename_over "$stage/source" "$snapshot"
 	fi
 	[[ -x $target ]] || die "Incomplete snapshot at $snapshot."
-	printf '%s\n' "$revision" >"$marker"
+	{
+		uncovered
+		for item in ${scope[@]+"${scope[@]}"}; do printf '%s %s\n' "$revision" "$item"; done
+	} >"$marker"
 	# Without the command, nothing has changed until an agent host does.
 	untouched=$((! cli))
 	if ((cli)); then
@@ -1304,5 +1323,5 @@ if ((! remove)); then
 	manage_desk_timer
 	prune_providers
 fi
-# The install completed, or an uninstall left nothing unproven.
-rm -f -- "$marker"
+# This run proved or removed what it covers; the rest of an older one stays.
+save_marker "$(uncovered)"

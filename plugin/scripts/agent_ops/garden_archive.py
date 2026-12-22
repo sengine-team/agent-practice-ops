@@ -53,35 +53,37 @@ def _default_branch(repo: Path, deadline: float) -> str:
     return _git(repo, deadline, *head).removeprefix(_REMOTE) or "master"
 
 
-def _unpushed(repo: Path, deadline: float, key: str, behind: set[str]) -> list[str]:
-    """Report a default branch when it first falls a day behind origin."""
+def _unpushed(
+    repo: Path, deadline: float, key: str, found: dict[str, str | None]
+) -> list[str]:
+    """Report a default branch a day behind origin; record it, or that it is clean."""
     try:
         local = ("config", "--type=bool", "--default=false", "--get")
         if _git(repo, deadline, *local, "agent-ops.localOnly") == "true":
-            behind.discard(key)
+            found[key] = None
             return []
         branch = _default_branch(repo, deadline)
         ahead = f"{_REMOTE}{branch}..refs/heads/{branch}"
         times = _git(repo, deadline, "log", "--first-parent", "--format=%ct", ahead)
     except (OSError, subprocess.SubprocessError):
-        return []  # No branch, no origin or no answer: keep the earlier state.
+        return []  # No branch, no origin or no answer: neither behind nor clean.
     ages = [time.time() - int(line) for line in times.splitlines()]
     if max(ages, default=0) < _INTERVAL:
-        behind.discard(key)
-    elif key not in behind:
-        behind.add(key)
-        return [
-            f"unpushed ({repo.name}) {branch} is {len(ages)} commits ahead of origin; oldest unpushed commit is over a day old"
-        ]
-    return []
+        found[key] = None
+        return []
+    row = f"unpushed ({repo.name}) {branch} is {len(ages)} commits ahead of origin; oldest unpushed commit is over a day old"
+    found[key] = row
+    return [row]
 
 
 def _key(repo: Path, common: Path, skip: Callable[[Path], bool]) -> str | None:
     return None if skip(repo) or skip(common.parent) else str(common)
 
 
-def _scan(repo: Path, deadline: float, key: str | None, behind: set[str]) -> list[str]:
-    unpushed = _unpushed(repo, deadline, key, behind) if key else []
+def _scan(
+    repo: Path, deadline: float, key: str | None, found: dict[str, str | None]
+) -> list[str]:
+    unpushed = _unpushed(repo, deadline, key, found) if key else []
     return [*unpushed, *_archives(repo, deadline)]
 
 
@@ -125,11 +127,11 @@ def _archives(repo: Path, deadline: float) -> list[str]:
 def inventory(
     repos: Mapping[Path, str],
     grouped: dict[str, list[str]],
-    behind: set[str] | None = None,
+    unpushed: dict[str, str | None] | None = None,
     skip: Callable[[Path], bool] = lambda _: False,
 ) -> list[str]:
-    """Scan each Git directory once; ``behind`` remembers reported unpushed ones."""
-    seen: set[str] = set() if behind is None else behind
+    """Scan each Git directory once; ``unpushed`` maps each to its row, or None."""
+    found: dict[str, str | None] = {} if unpushed is None else unpushed
     deadline = time.monotonic() + 30
     groups: dict[Path, tuple[Path, set[str]]] = {}
     findings: list[str] = []
@@ -151,7 +153,7 @@ def inventory(
                     repo,
                     deadline,
                     _key(repo, common, skip),
-                    seen,
+                    found,
                 )
                 if len(owners) == 1
                 else None,

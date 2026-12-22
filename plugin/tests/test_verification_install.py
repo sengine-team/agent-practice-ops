@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import stat
 import subprocess
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from agent_ops import config, verification_post_gate
@@ -16,6 +18,9 @@ from agent_ops.verification_live import verify_live
 from agent_ops.verification_receipt import rows_of
 from agent_ops.verification_scratch import Limits
 from agent_ops.verification_verify import VerifyRequest, verify_sha
+
+if TYPE_CHECKING:
+    from agent_ops.verification_gates import GateMode
 
 PLAN_PATH = "docs/plans/sample.md"
 
@@ -643,3 +648,83 @@ def test_post_install_live_check_timeout_always_refuses(
 
     assert decision.verdict == "refuse", decision.warnings
     assert any("could not check" in r and "--help" in r for r in decision.reasons)
+
+
+def _regression_setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Regression:
+    """A shipped commit is installed and the next one breaks its command."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("AGENT_RUNS_BIN_DIR", str(tmp_path / "bin"))
+    repo, _, _ = _init_repo_with_origin(tmp_path)
+    flag = _slow_when_flagged(tmp_path, repo)
+    good = _with_contract(repo, _SLOW_CLI)
+    _ship_live(tmp_path, repo, good)
+    script = repo / "plugin" / "scripts" / "agent-ops"
+    text = script.read_text(encoding="utf-8").replace("echo usage", "echo broken")
+    _ = script.write_text(text, encoding="utf-8")
+    _git(repo, "commit", "-am", "broken")
+    _git(repo, "push", "origin", "master")
+    return Regression(tmp_path, repo, good, _git(repo, "rev-parse", "HEAD"), flag)
+
+
+@dataclass(frozen=True)
+class Regression:
+    root: Path
+    repo: Path
+    good: str
+    bad: str
+    flag: Path
+
+    def attempt(self, mode: GateMode, *, slow_pre: bool) -> list[str]:
+        """Run both gates as an install does; a refusal puts the good build back."""
+        _ = _make_live_binary(self.root, self.good if mode == "enforce" else self.now())
+        if slow_pre:
+            self.flag.touch()
+        pre = pre_install_gate(
+            self.repo, self.bad, (), mode=mode, limits=Limits(0.5, 30)
+        )
+        self.flag.unlink(missing_ok=True)
+        post = post_install_gate(
+            self.repo,
+            self.bad,
+            pre.receipts,
+            mode=mode,
+            live_binary=_make_live_binary(self.root, self.bad),
+        )
+        expected = "refuse" if mode == "enforce" else "would-refuse"
+        assert post.verdict == expected or pre.verdict == expected
+        return [*pre.reasons, *post.reasons]
+
+    def now(self) -> str:
+        link = self.root / "bin" / "agent-ops"
+        return link.resolve().parents[2].name
+
+
+@pytest.mark.parametrize("mode", ["enforce", "observe"])
+def test_a_regression_is_still_reported_on_a_retry_with_a_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: GateMode
+) -> None:
+    case = _regression_setup(tmp_path, monkeypatch)
+
+    for slow_pre in (False, True, False, True):
+        reasons = case.attempt(mode, slow_pre=slow_pre)
+
+        assert any("regressed unit" in r for r in reasons), (slow_pre, reasons)
+
+
+def test_an_install_that_could_not_be_checked_keeps_the_earlier_baseline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case = _regression_setup(tmp_path, monkeypatch)
+    _git(case.repo, "commit", "--allow-empty", "-m", "untimed")
+    _git(case.repo, "push", "origin", "master")
+    unchecked = _git(case.repo, "rev-parse", "HEAD")
+    case.flag.touch()
+    _ = verify_live(
+        VerifyRequest(case.repo, case.repo / PLAN_PATH, "", limits=Limits(0.5, 30)),
+        live_binary=_make_live_binary(tmp_path, unchecked),
+    )
+    case.flag.unlink()
+
+    decision = pre_install_gate(case.repo, unchecked, (), mode="enforce")
+
+    assert any("regressed unit" in r for r in decision.reasons), decision.reasons

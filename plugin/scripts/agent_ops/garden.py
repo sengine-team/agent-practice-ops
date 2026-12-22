@@ -36,10 +36,10 @@ from agent_ops.garden_report import GardenOptions as GardenOptions
 from agent_ops.garden_repos import default_exec as default_exec
 from agent_ops.garden_scan import (
     GardenScope,
+    Notices,
     PriorFindings,
     collect_findings,
     recent_runs,
-    record_sent,
 )
 from agent_ops.projects_root import main_checkout, projects_root
 from agent_ops.runs import atomic_write
@@ -216,20 +216,21 @@ def _notify_garden(
     collected: GardenFindings,
     exec_fn: garden_host.ExecFn,
 ) -> bool:
-    findings = garden_escalation_evidence.daily_findings(collected.findings)
-    queued = None
+    notices = Notices(dict(collected.unpushed))
+    daily = garden_escalation_evidence.daily_findings(collected.findings)
+    findings = notices.untold("oversee", daily)
+    notified = False
     if findings:
         alert = (
             f"Garden digest ({len(findings)} items) at {report_path} — "
             "run triage-alerts (read-only) to prepare the Morning Brief: "
             + "; ".join(findings[:3])
         )
-        queued = garden_host.notify_oversee(alert, exec_fn, wake=cfg.wake)
-    sent = [queued, *_notify_divisions(cfg, report_path, scope, collected.by_div)]
-    # A one-time notice counts as sent only when nothing carrying it failed.
-    if False not in sent:
-        record_sent(collected.unsent)
-    return True in sent
+        notified = garden_host.notify_oversee(alert, exec_fn, wake=cfg.wake)
+        if notified:
+            notices.record("oversee", findings)
+    told = _notify_divisions(cfg, report_path, scope, collected.by_div, notices)
+    return notified or told
 
 
 def _notify_divisions(
@@ -237,13 +238,14 @@ def _notify_divisions(
     report_path: Path,
     scope: GardenScope,
     by_div: dict[str, list[str]],
-) -> list[bool | None]:
+    notices: Notices,
+) -> bool:
     target_div, loaded = scope.target, scope.loaded
     if not loaded or (cfg.output is not None and target_div is None):
-        return []
+        return False
     held = wake.paused_divisions()
     targets = [target_div] if target_div is not None else list(loaded.values())
-    sent: list[bool | None] = []
+    notified = False
     for div in targets:
         if div.name in held:
             continue
@@ -252,15 +254,20 @@ def _notify_divisions(
             if target_div is not None
             else by_div.get(div.name, [])
         )
-        items = list(filter(garden_escalation_evidence.notifiable, raw))
+        notifiable = list(filter(garden_escalation_evidence.notifiable, raw))
+        items = notices.untold(div.name, notifiable)
         div_report = (
             report_path
             if target_div is not None
             else paths.state_dir() / "garden" / "divisions" / f"{div.name}.md"
         )
-        if items:
-            sent.append(_notify_division(div, items, scope.day, scope.now, div_report))
-    return sent
+        if not items:
+            continue
+        sent = _notify_division(div, items, scope.day, scope.now, div_report)
+        if sent is not False:
+            notices.record(div.name, items)
+            notified = notified or sent is True
+    return notified
 
 
 def _persist_digests(

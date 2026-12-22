@@ -25,6 +25,16 @@ FAILING: frozenset[str] = frozenset(
 )
 # Verdicts that say nothing about the unit, so they never replace an earlier one.
 _UNDECIDED = frozenset({"not-run", "unchecked"})
+# A regressed unit was shipped once and stays owed until it ships again.
+SHIPPED_BEFORE = frozenset({"shipped", "regressed"})
+
+
+def shipped_units(verdicts: object) -> set[str]:
+    """The unit ids that a stored ``{unit: verdict}`` object shows as shipped."""
+    rows = rows_of([verdicts])
+    return (
+        {u for u, said in rows[0].items() if said in SHIPPED_BEFORE} if rows else set()
+    )
 
 
 def verdict(

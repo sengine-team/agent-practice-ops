@@ -100,19 +100,21 @@ def test_repo_ahead_of_origin_for_an_interval_is_reported(tmp_path: Path) -> Non
     assert garden_archive.inventory({tmp_path: "division"}, {}) == []
 
 
-def test_repo_behind_is_reported_once_until_it_has_been_clean(tmp_path: Path) -> None:
+def test_scan_says_which_repositories_are_behind_and_which_are_clean(
+    tmp_path: Path,
+) -> None:
     repo = _Repo(tmp_path)
     repos = {tmp_path: "division"}
-    behind: set[str] = set()
+    key = str((tmp_path / ".git").resolve())
     repo.commit("old", age=90_000)
-    assert garden_archive.inventory(repos, {}, behind) == [_row(tmp_path.name)]
-    repo.commit("more")
-    assert garden_archive.inventory(repos, {}, behind) == []
+    unpushed: dict[str, str | None] = {}
+    rows = garden_archive.inventory(repos, {}, unpushed)
+    assert rows == [_row(tmp_path.name)]
+    assert unpushed == {key: rows[0]}
 
     repo.push()
-    assert garden_archive.inventory(repos, {}, behind) == []
-    repo.commit("old again", age=90_000)
-    assert garden_archive.inventory(repos, {}, behind) == [_row(tmp_path.name)]
+    assert garden_archive.inventory(repos, {}, unpushed) == []
+    assert unpushed == {key: None}
 
 
 def test_default_branch_comes_from_origin_head(tmp_path: Path) -> None:

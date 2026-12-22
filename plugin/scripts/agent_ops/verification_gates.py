@@ -25,7 +25,7 @@ from agent_ops.verification_post_gate import (
     post_install_gate,
     repo_root,
 )
-from agent_ops.verification_receipt import rows_of
+from agent_ops.verification_receipt import SHIPPED_BEFORE, rows_of
 from agent_ops.verification_scratch import Limits
 from agent_ops.verification_verify import VerifyRequest, origin_state, verify_sha
 
@@ -138,7 +138,7 @@ def _judge_units(
             incomplete = True
             on_timeout.append(f"could not check {plan}#{uid}: {_stopped(row)}")
             continue
-        if live_prev.get(uid) == "shipped" and said not in ("shipped", "not-run"):
+        if live_prev.get(uid) in SHIPPED_BEFORE and said not in ("shipped", "not-run"):
             reasons.append(
                 f"regressed unit {plan}#{uid}: was shipped on live, now {said}"
             )
@@ -150,8 +150,10 @@ def _judge_units(
         incomplete = True
         if delivered:
             reasons.append(f"delivered plan {plan} is incomplete (unit {uid}: {said})")
+    # The post-install gate compares with these, not with a refused try's receipt.
+    carried = {**receipt, "live_verdicts": live_prev}
     return _PlanCheck(
-        receipt, tuple(reasons), incomplete, tuple(deferred), tuple(warnings)
+        carried, tuple(reasons), incomplete, tuple(deferred), tuple(warnings)
     )
 
 
