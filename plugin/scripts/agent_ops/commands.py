@@ -36,6 +36,11 @@ class CommandResult:
     returncode: int
     stdout: str = ""
     stderr: str = ""
+    stdout_bytes: bytes | None = None
+
+
+class RawOutputArgs(tuple[str, ...]):
+    """Request byte-preserving stdout for this invocation."""
 
 
 type Runner = Callable[[Sequence[str]], CommandResult]
@@ -44,15 +49,16 @@ type Runner = Callable[[Sequence[str]], CommandResult]
 def _run_in_group(
     argv: Sequence[str],
     *,
+    text: bool,
     timeout: float,
     cwd: Path | None,
     env: Mapping[str, str] | None,
-) -> tuple[int, str, str]:
+) -> CommandResult:
     with subprocess.Popen(
         argv,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        text=True,
+        text=text,
         cwd=cwd,
         env=env,
         process_group=0,
@@ -64,7 +70,9 @@ def _run_in_group(
                 os.killpg(proc.pid, signal.SIGKILL)
             proc.communicate()
             raise
-        return proc.returncode, stdout, stderr
+    if isinstance(stdout, bytes):
+        return CommandResult(proc.returncode, "", os.fsdecode(stderr), stdout)
+    return CommandResult(proc.returncode, stdout, stderr)
 
 
 def make_runner(
@@ -81,8 +89,12 @@ def make_runner(
         timeout = min(seconds, COMMAND_TIMEOUT.get())
         run_env = {**os.environ, **env} if inherit_env and env is not None else env
         try:
-            code, stdout, stderr = _run_in_group(
-                [program, *args], timeout=timeout, cwd=cwd, env=run_env
+            return _run_in_group(
+                [program, *args],
+                text=not isinstance(args, RawOutputArgs),
+                timeout=timeout,
+                cwd=cwd,
+                env=run_env,
             )
         except FileNotFoundError:
             return CommandResult(NOT_FOUND, "", f"{program}: not found on PATH")
@@ -90,7 +102,6 @@ def make_runner(
             return CommandResult(TIMED_OUT, "", f"{program}: no answer in {timeout}s")
         except (OSError, UnicodeError) as exc:
             return CommandResult(NOT_FOUND, "", f"{program}: {exc}")
-        return CommandResult(code, stdout, stderr)
 
     return run
 

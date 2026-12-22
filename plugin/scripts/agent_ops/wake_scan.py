@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from agent_ops import handoffs
 from agent_ops.jsontypes import is_list
 from agent_ops.wake_notified import read_rows
 from agent_ops.wake_pending import spent_reminders
@@ -86,10 +87,11 @@ def _stuck_finding(
         if delivered is None:
             return div, f"handoff: stuck >30m [{div}] {hid} — {title}"
         # A directive never gets a run; name the clearing command so the finding
-        # cannot recur unanswered pass after pass.
+        # cannot recur unanswered pass after pass. `done` refuses an open rollout.
         return div, (
             f"handoff: delivered without action for 30m [{div}] {hid} — {title}"
-            f" (close: agent-ops handoff done {hid}, or link a run)"
+            f" ({handoffs.clearing_step(entry)}, or link a run:"
+            f" agent-ops start <length> <goal> --handoff {hid})"
         )
     return None
 

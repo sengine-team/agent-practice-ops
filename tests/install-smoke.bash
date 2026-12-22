@@ -208,7 +208,8 @@ set -euo pipefail
 printf '%s\n' agy "$@" >> "$AGENT_RUNS_INSTALL_LOG"
 installed="$HOME/agy-agent-ops"
 case $2 in
-	list) if [[ -d $installed ]]; then
+	list) [[ -z ${AGENT_RUNS_TEST_AGY_LIST_FAILS:-} ]] || exit 1
+	if [[ -d $installed ]]; then
 		jq -n --arg path "$installed" '[{name:"agent-ops",source:"antigravity",path:$path}]'
 	else
 		printf '[]\n'
@@ -305,6 +306,12 @@ grep -Fq "Agent Ops CLI uses $revision, but the Antigravity plugin at $HOME/agy-
 [[ $(tail -n 1 "$HOME/agy-agent-ops/hooks.json") == 'old copy' ]]
 "$root/install.sh" agy
 cmp "$snapshot/plugin/hooks.json" "$HOME/agy-agent-ops/hooks.json"
+unlisted=$(AGENT_RUNS_TEST_AGY_LIST_FAILS=1 "$root/install.sh" --cli-only 2>&1)
+grep -Fq 'Warning: could not check the installed Agent Ops Antigravity plugin.' <<<"$unlisted"
+mv -- "$HOME/agy-agent-ops" "$scratch/agy-plugin"
+absent=$("$root/install.sh" --cli-only 2>&1)
+[[ $absent != *'Warning:'*Antigravity* ]]
+mv -- "$scratch/agy-plugin" "$HOME/agy-agent-ops"
 jq --arg source "$previous/plugin" 'map(if .name=="agent-ops" then .source=$source else . end)' \
 	"$GROK_HOME/plugins.json" >"$scratch/old-grok"
 mv -- "$scratch/old-grok" "$GROK_HOME/plugins.json"

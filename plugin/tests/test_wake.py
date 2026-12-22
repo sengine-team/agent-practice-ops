@@ -12,6 +12,7 @@ from agent_ops import (
     clean_hold,
     cli,
     divisions,
+    handoff_store,
     handoffs,
     handoffs_deliver,
     message_receipts,
@@ -261,7 +262,8 @@ def test_scan_and_delivery_skip_obsolete_decision_handoffs(
     assert wake.scan_stuck_handoffs(state, now=5000.0) == [
         "handoff: stuck >30m [oversee] h-old — Stuck mirror",
         "handoff: delivered without action for 30m [oversee] h-delivered — No action"
-        " (close: agent-ops handoff done h-delivered, or link a run)",
+        " (close: agent-ops handoff done h-delivered, or link a run:"
+        " agent-ops start <length> <goal> --handoff h-delivered)",
         "handoff: stuck >30m [oversee] h-live-dialog — Visible dialog",
     ]
 
@@ -477,3 +479,68 @@ def test_the_receipt_send_nudge_writes_closes_with_its_dispatch(
     assert kept is not None
     assert (kept.state == "expired") is closed
     assert (report.escalated == 0) is closed
+
+
+_REV = "a" * 40
+
+
+@pytest.mark.parametrize(
+    ("receipts", "step"),
+    [
+        ((), "alpha merged <revision> <evidence>"),
+        (("alpha merged",), f"alpha installed {_REV} <evidence>"),
+        (("alpha merged", "alpha installed"), f"alpha verified {_REV} <evidence-json>"),
+    ],
+)
+def test_delivered_rollout_handoff_names_the_next_rollout_step(
+    tmp_path: Path, receipts: tuple[str, ...], step: str
+) -> None:
+    folder = tmp_path / "handoffs"
+    folder.mkdir()
+    entry = {
+        "id": "h-live",
+        "division": "oversee",
+        "title": "Ship",
+        "message": "m",
+        "created": 1.0,
+        "delivered": 1.0,
+        "live_hosts": ["alpha"],
+        "rollout": [f"{receipt} {_REV} receipt" for receipt in receipts],
+    }
+    (folder / "oversee.json").write_text(json.dumps([entry]))
+
+    assert wake.scan_stuck_handoffs(tmp_path, now=5000.0) == [
+        "handoff: delivered without action for 30m [oversee] h-live — Ship"
+        f" (next: agent-ops handoff rollout h-live {step}, or link a run:"
+        " agent-ops start <length> <goal> --handoff h-live)"
+    ]
+
+
+def test_rollout_step_names_the_first_host_that_is_not_verified() -> None:
+    proof = json.dumps({"host": "alpha", "revision": _REV, "checks": {"active": True}})
+    raw = {
+        "id": "h-two",
+        "division": "oversee",
+        "title": "Ship",
+        "message": "m",
+        "created": 1.0,
+        "delivered": 1.0,
+        "live_hosts": ["alpha", "beta"],
+        "live_checks": ["active"],
+        "rollout": [
+            f"alpha merged {_REV} receipt",
+            f"alpha installed {_REV} receipt",
+            f"alpha verified {_REV} {proof}",
+            f"beta merged {_REV} receipt",
+        ],
+    }
+
+    assert handoff_store.clearing_step(raw) == (
+        f"next: agent-ops handoff rollout h-two beta installed {_REV} <evidence>"
+    )
+
+
+def test_an_unreadable_handoff_asks_for_repair_not_done() -> None:
+    assert handoff_store.clearing_step({"id": "h-bad"}) == (
+        "next: repair the damaged handoff record"
+    )

@@ -363,13 +363,14 @@ def _time_out_local_only_reads(patches: pytest.MonkeyPatch) -> None:
     def slow(
         argv: Sequence[str],
         *,
+        text: bool,
         timeout: float,
         cwd: Path | None,
         env: Mapping[str, str] | None,
-    ) -> tuple[int, str, str]:
+    ) -> CommandResult:
         if "agent-ops.localOnly" in argv:
             raise subprocess.TimeoutExpired(list(argv), timeout)
-        return run(argv, timeout=timeout, cwd=cwd, env=env)
+        return run(argv, text=text, timeout=timeout, cwd=cwd, env=env)
 
     patches.setattr(commands, "_run_in_group", slow)
 

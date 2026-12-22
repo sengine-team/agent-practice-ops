@@ -2,7 +2,7 @@
 kind: architecture
 status: draft
 created: 2026-12-20
-last_verified: 2026-12-20
+last_verified: 2026-12-22
 ---
 
 # Full owner-question coverage for managed sessions
@@ -31,17 +31,18 @@ records the original probes. Its rollout order predates the Grok schema result.
 | Harness | Evidence at this checkout | Proposed path |
 | --- | --- | --- |
 | Claude | `AskUserQuestion` is the only fully guarded tool in the host table. It uses `metadata.source` for the decision ID. | Keep the existing guard and use this native dialog for routed presentation. |
-| Grok | The 1.0.100 probe captured `ask_user_question` and showed a deny was honored. The probe report records that `metadata.source` was dropped. Review `b-20261219-2018-9c4c` found that 2.0.25 also lacks a hidden field. | Keep worker observe coverage while validating a deny for every managed role. Route lead and staff questions through the queue. |
+| Grok | On 1.0.100 a deny was honored and `metadata.source` was dropped. On 2.0.25 a deny is honored and `questions[].id` reaches the hook, but whether it stays off screen is untested. | Keep the routed path, now in observe mode for every managed role, until that test passes. |
 | Codex | The 0.178.0 investigation identified `request_user_input` and candidate `questions[].id`. Shell denial was proven. Question interception, denial, and whether the ID stays off screen remain unproven. | Probe native qualification first. If the hook can deny but the carrier fails, use routed presentation. If the hook misses the tool, prove managed launch can disable it. |
-| Antigravity | The 1.6.1 investigation identified `ask_question` and pre-tool support. The installer removes the staged Antigravity hook file. Hook invocation, deny behavior, and the hidden carrier remain unproven. | Test question-only hook registration in scratch. Use native qualification only after all three proofs. Otherwise prove direct-tool denial or disablement and use the queue. |
+| Antigravity | On 1.6.2 the shipped root `hooks.json` fires for `ask_question` and a deny is honored. The tool rejects any extra field, so it cannot carry an ID. The installer removes only Claude's hook file. | Use the routed path, now in observe mode. Native qualification is not possible. |
 
 The [Grok fixture](../../plugin/tests/fixtures/grok-1.0.100-pre-ask-user-question.json)
-records the accepted payload. This checkout checks only dispatched Grok workers
-under `owner_question_grok`, which defaults to `observe`. In that mode, it records
-would-deny events and allows the call. Grok leads and staff bypass that check, and
-the coverage report still lists Grok as uncovered. The facts above come from the
-recorded probes and repository inspection. This design did not replay host
-binaries. [Guard code](../../plugin/scripts/agent_ops/guards_question.py) ·
+records the 1.0.100 payload. Leads and staff on Grok, Codex's async tools and
+Antigravity use `owner_question_route`, which defaults to `observe`. Grok workers
+use `owner_question_grok`, with the same default. In observe mode the guard
+records would-deny events and allows the call, so the coverage report still lists
+these hosts as uncovered. The plan holds the 2026-12-22 host evidence and its
+limits.
+[Guard code](../../plugin/scripts/agent_ops/guards_question.py) ·
 [Current coverage](../features/determinism-guards.md) ·
 [Installer](../../scripts/install.bash).
 

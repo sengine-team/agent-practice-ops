@@ -1,0 +1,29 @@
+{
+  "artifactDirectoryPath": "/tmp/proof/.gemini/antigravity-cli/brain/00000000-0000-4000-8000-000000000001",
+  "conversationId": "00000000-0000-4000-8000-000000000001",
+  "cwd": "/tmp/proof/ws",
+  "hookEventName": "PreToolUse",
+  "lastUserInput": "go",
+  "modelName": "gemini-4-neon-high",
+  "rootConversationId": "00000000-0000-4000-8000-000000000001",
+  "stepIdx": 2,
+  "toolCall": {
+    "args": {
+      "questions": [
+        {
+          "options": [
+            "OPT_ALPHA",
+            "OPT_BETA"
+          ],
+          "question": "PROBE_QUESTION pick one"
+        }
+      ]
+    },
+    "id": "00000000-0000-4000-8000-000000000002",
+    "name": "ask_question"
+  },
+  "transcriptPath": "/tmp/proof/.gemini/antigravity-cli/brain/00000000-0000-4000-8000-000000000001/.system_generated/logs/transcript_full.jsonl",
+  "workspacePaths": [
+    "/tmp/proof/ws"
+  ]
+}

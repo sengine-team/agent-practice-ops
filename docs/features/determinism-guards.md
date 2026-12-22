@@ -64,9 +64,11 @@ guard runs inside `agent-ops handoff ack`. Cleanup is
 - Codex's async and presenter-routed question calls cannot carry that hidden
   ID. They use the `owner_question_route` key, which defaults to `observe`, and
   direct the caller to route a current decision through an authorized
-  presenter. agy's `ask_question` follows the same routed path. Both hosts stay
+  presenter. agy's `ask_question` rejects extra fields, so it follows the same
+  routed path through the `hooks.json` at the plugin root. Both hosts stay
   listed as uncovered.
-- Grok's `ask_user_question` has no hidden field. Dispatched workers use
+- Grok 2.0.25 sends `questions[].id` to the hook, but no test shows it stays off
+  screen, so the guard does not accept it. Dispatched workers use
   `owner_question_grok`, which defaults to `observe`. Grok leaders and staff
   use the `owner_question_route` path. Grok stays listed as uncovered.
 - A dispatched worker is refused in enforce mode and files a decision brief for

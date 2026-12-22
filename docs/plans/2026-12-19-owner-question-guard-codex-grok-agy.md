@@ -2,12 +2,12 @@
 kind: plan
 status: partial
 created: 2026-12-19
-last_verified: 2026-12-21
+last_verified: 2026-12-22
 ---
 
 # Extend the owner question guard to Grok, Codex and agy
 
-The owner question guard already runs on every host, but it only acts on Claude's `AskUserQuestion`. Extending it is mostly a matter of adding each host's question tool to `QUESTION_TOOLS` and teaching the guard where that host hides the decision ID. Each host joins only after an isolated proof shows its hook fires, its deny is honored and the hidden ID survives. Add Grok first, then Codex, then agy. This plan is the design only; implementation is a separate dispatch.
+Grok, Codex and agy leaders, staff and workers are now checked in observe mode: a question outside the ledger is logged and still shown. Isolated proofs on 2026-12-22 showed that agy 1.6.2 and Grok 2.0.25 fire the shipped hook for their question tool and honor its refusal. Only Claude can present a question with its decision ID. The other hosts route to the decision queue. The plan stays partial because two checks need the owner and enforcement needs real observe traffic. See [what remains](#what-remains).
 
 ## Agent Index
 
@@ -16,31 +16,68 @@ The owner question guard already runs on every host, but it only acts on Claude'
 - **Read when:** adding a host to the owner question guard, changing `QUESTION_TOOLS` or `UNCOVERED_HOSTS`, or proving a host's question tool can be denied.
 - **Search terms:** owner question guard, QUESTION_TOOLS, UNCOVERED_HOSTS, ask_user_question, request_user_input, ask_question, metadata.source, decision ID carrier, PreToolUse deny, agy hooks.json, observe mode.
 
-## What limits the guard to Claude today
+## How the guard treats each host
 
-One table limits the guard. `plugin/scripts/agent_ops/guards_question.py` sets `QUESTION_TOOLS = {"claude": "AskUserQuestion"}` and lists `agy`, `codex` and `grok` in `UNCOVERED_HOSTS`. `owner_question_reason` returns early when the host's entry does not match the tool. Everything after that check is host-neutral: role lookup, the worker refusal, qualification checks and `guards_base.decide`.
+`plugin/scripts/agent_ops/guards_question.py` holds the tables. `QUESTION_TOOLS` lists tools that can carry a decision ID: Claude's `AskUserQuestion` and Codex's `request_user_input`. `_ROUTED` lists tools that cannot, or are not proven to: agy's `ask_question`, Grok's `ask_user_question` and Codex's async variants. A routed question from a leader or staff session is told to use `agent-ops decisions route-question`. A worker is told to file a brief.
 
-The decision ID is read from `tool_input.metadata.source` with the prefix `agent-ops-decision:`. That field is Claude's. Each new host needs its own hidden carrier, so the ID lookup must become per host.
+Routed checks use the `owner_question_route` mode key, Grok workers use `owner_question_grok`, and Codex's direct tool uses `owner_question_codex`. All three default to `observe`. `UNCOVERED_HOSTS` still names agy, Codex and Grok, because an observed question is not a refused one.
 
 ## What each host offers
 
-These findings come from read-only investigation `b-20261219-1655-c6dc` and were re-checked against this branch's code on 2026-12-19. Host binary facts were not re-run here.
+The agy and Grok rows were tested on 2026-12-22. The Codex row comes from the replayed 0.177.3 payload in `test_guards_question_codex.py`.
 
-| Host | Version | Question tool | Deny proven | Likely hidden ID carrier | Open question |
+| Host | Version | Question tool in the hook | Refusal honored | Decision ID in the hook payload | Path in use |
 | --- | --- | --- | --- | --- | --- |
-| Grok | 2.0.25, 1.0.106 and 1.0.100 across hosts | `ask_user_question`, confirmed in the 1.0.100 hook payload | Yes, for `ask_user_question` on 1.0.100 | None: the 2.0.25 schema has only `questions`, each with `question`, `header`, `options` and `multiSelect`, and no `metadata` field | No build can carry a hidden ID |
-| Codex | 0.178.0 | `request_user_input`, gated by `default_mode_request_user_input` | Yes, for shell via `permissionDecision` | `questions[].id` (there is no `metadata` field) | Whether PreToolUse fires for this tool at all |
-| agy | 1.6.1 | `ask_question` | No: agy has no Agent Ops hooks | Unknown | Whether its `pre_tool_hook` support works for this tool |
+| agy | 1.6.2 | `ask_question` | Yes | Impossible: agy rejects `metadata` and `questions[].id` before the hook runs | Routed, observe |
+| Grok | 2.0.25 | `ask_user_question` (the model sees `AskQuestion`) | Yes | Yes, in `questions[].id`; not proven to stay off screen | Routed, observe |
+| Grok | 1.0.100 | `ask_user_question` | Yes | No: `metadata.source` is dropped | Routed, observe |
+| Codex | 0.177.3 | `request_user_input` | Yes | Yes, in `questions[].id`; not proven to stay off screen | Direct, observe |
 
-Grok proof, 2026-12-19, dispatch `d-20261219-2011-4f60`: the test host runs Grok 1.0.100, not 2.0.25. In a scratch `GROK_HOME`, PreToolUse fired for `ask_user_question` and a `decision: deny` was honored. But the tool schema accepts only `questions`: when told to send `metadata.source`, Grok dropped it, so no hidden ID reached the hook. Grok stays uncovered until a build carries a hidden field. The captured payload is `plugin/tests/fixtures/grok-1.0.100-pre-ask-user-question.json`.
+### The installer removes Claude's hook file, not agy's
 
-Review `b-20261219-2018-9c4c` checked the 2.0.25 binary too: its `AskUserQuestionInput` has only `questions`, and every field inside is shown on screen, so upgrading does not help. Grok is therefore covered for dispatched workers only, which needs no ID. `WORKER_ONLY_TOOLS` in `guards_question.py` lists it. Its refusals use their own mode key, `owner_question_grok`, which defaults to `observe`, so the Claude `owner_question` mode never applies to Grok. Leader and staff questions on Grok pass with no event, and Grok stays in `UNCOVERED_HOSTS`, so the garden note still says leaders are not covered. Covering Grok leaders needs a new design, such as matching a pre-registered decision on session and question text.
+An earlier version of this plan said agy runs no Agent Ops hooks because `agy_host` in `scripts/install.bash` deletes `hooks/hooks.json`. That was wrong. `hooks/hooks.json` is Claude's file. agy reads only `hooks.json` at the plugin root, which the installer keeps and which registers PreToolUse with the matcher `*`. If Claude's file stays in the bundle, `agy plugin validate --strict` fails:
 
-agy needs more work than the others. The binary supports `pre_tool_hook`, but `scripts/install.bash` (`agy_host`) deletes `hooks/hooks.json` from the staged bundle, so agy runs no Agent Ops hooks. `hosts.render` already emits `decision: deny` for agy, so the output side is ready once hooks are installed.
+```text
+hooks/hooks.json: never loaded: plugin hooks are read only from hooks.json at the plugin root
+Error: validation failed in strict mode: 1 warning
+```
 
-## Order: Grok, then Codex, then agy
+The deletion therefore stays, and agy needs no reduced hook file.
 
-Grok goes first because it has the fewest unknowns: deny is proven and its likely carrier matches Claude's. Codex is second because deny is proven but the hook may not fire for `request_user_input`; if it does not, Codex stays uncovered and the plan says so. agy is last because it first needs hooks installed at all, which changes what runs in every agy session and must be proven on its own.
+### How the 2026-12-22 proof ran
+
+Each host binary ran in a `bwrap` sandbox with a scratch `HOME`, no network, no session bus and the real home hidden. A local server stood in for the model and returned one scripted tool call. The proof used no login, no credential and no model call.
+
+| Case | Result |
+| --- | --- |
+| agy, a hook file with only PreToolUse, `run_command` | Hook fired. A deny stopped the command. The same call without the deny ran it. |
+| agy, the same hook, `ask_question` | Hook fired. The deny came back as `tool call denied by pre-tool hook`. |
+| agy, `ask_question` with `metadata` or `questions[].id` | Rejected as `additional properties not allowed`. The hook did not run. |
+| agy, the bundle the installer builds, leader | Default logs `guard-would-deny`, code `route`. Enforce logs `guard-deny` and refuses. |
+| agy, the same bundle, worker | Enforce refuses with the worker message. |
+| agy, the same bundle, independent session | Allowed with no event. |
+| Grok, the shipped plugin and global hook, leader | Default logs `guard-would-deny`, code `route`. Enforce logs `guard-deny` and refuses. |
+| Grok, the same install, worker | With `owner_question_grok` set to enforce, refuses with the worker message. |
+
+The agy hook took a median of 130 ms per call on a question and 137 ms on a file read, over 40 calls each, at a load average near 50. Python start-up alone took 13 ms. agy already ran this hook on every tool call, so this change adds no cost.
+
+The payloads are `plugin/tests/fixtures/agy-1.6.2-pre-ask-question.json` and `plugin/tests/fixtures/grok-2.0.25-pre-ask-user-question.json`.
+
+### Earlier Grok findings, corrected
+
+Review `b-20261219-2018-9c4c` read the 2.0.25 binary and found no hidden field, so this plan said no Grok build could carry an ID. That is true of the tool Grok 1.0.100 offers. In 2.0.25, sessions run on Grok's background service, which offers a different tool, `AskQuestion`, whose `questions[].id` does reach the hook. Grok leaders stay on the routed path until a test shows that ID stays off screen.
+
+## What remains
+
+1. **On-screen check, needs the owner.** Both proofs ran in print mode, where no question is drawn. In the terminal interface, agy first asks the user to accept its terms of service and Grok asks whether to trust the folder. An agent must not answer either. Once the owner has, show that a denied question never appears and that Grok's `questions[].id` stays off screen.
+2. **Shared background services, untested.** The guard reads a session's role from the hook's environment. Several windows can share one agy server or one Grok service (`features.shared_daemon`). Hooks might then see the first window's role. Print mode cannot join either service.
+3. **Enforce mode, needs real traffic.** No agy or Grok question had been logged in live use by 2026-12-22. Review the observe log before setting `owner_question_route` or `owner_question_grok` to `enforce`.
+
+## Original order: Grok, then Codex, then agy
+
+This section and the next two are the original design, kept for the record. The sections above replace them where they differ.
+
+Grok goes first because it has the fewest unknowns: deny is proven and its likely carrier matches Claude's. Codex is second because deny is proven but the hook may not fire for `request_user_input`; if it does not, Codex stays uncovered and the plan says so. agy was placed last because the plan wrongly assumed it had no hooks installed.
 
 ## Change per host
 
@@ -51,7 +88,7 @@ For each host, once its proof passes:
 3. Update the refusal text that tells the asker where to put the ID, so it names the right field for that host.
 4. Ship the host in `observe` mode first, using the existing `GuardMode`. Switch to `enforce` only after the observe log shows correct decisions on real traffic.
 
-For agy only, step 0 is to stop deleting `hooks/hooks.json` in `install.bash`, or install a reduced hooks file that carries just the PreToolUse guard. That is a separate change with its own isolated install test, because it adds hooks to every agy session.
+agy needs no installer change. Its hook file already ships.
 
 ## Proof each host must pass before it joins
 
@@ -63,11 +100,23 @@ Run every proof in a scratch `HOME` with this branch installed, never in the own
 4. The ID is not shown to the person on screen.
 5. A dispatched worker's question is refused with the worker message.
 
+Status on 2026-12-22, for the versions tested above:
+
+| Proof | agy | Grok |
+| --- | --- | --- |
+| 1. Hook fires for the question tool | Met | Met |
+| 2. Refusal honored | Met in print mode; on screen untested | Met in print mode for 2.0.25; on screen for 1.0.100 |
+| 3. Hidden ID survives | Cannot be met | Met on 2.0.25 |
+| 4. ID stays off screen | Not applicable | Untested |
+| 5. Worker refused | Met | Met |
+
+A host that cannot meet proofs 3 and 4 uses the routed path, which needs only 1, 2 and 5.
+
 Save each captured payload as a test fixture. Unit tests replay these payloads through `owner_question_reason`, so they need no host binary.
 
 ## Complexity budget
 
-This plan commits no code, so its own rows are zero. The implementation budget per host is no new module, no service, no wire format, no new layer, and about 150 lines: 20 for the table entry and per-host ID reader in `guards_question.py`, 10 for refusal text, and 120 for fixture-replay tests. agy adds about 30 lines in `install.bash` for its hooks file.
+This plan commits no code, so its own rows are zero. The implementation budget per host is no new module, no service, no wire format, no new layer, and about 150 lines: 20 for the table entry and per-host ID reader in `guards_question.py`, 10 for refusal text, and 120 for fixture-replay tests. agy needed no installer code.
 
 | Item | Budget | Planned | Over by | Reason |
 | --- | --- | --- | --- | --- |
