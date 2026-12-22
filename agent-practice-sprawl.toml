@@ -5929,6 +5929,28 @@ may_import = []
 consumers = []
 
 [[module]]
+name = "tests.sprawl_joint"
+paths = []
+tests = ["plugin/tests/test_sprawl_joint.py"]
+budget_lines = 118
+reason = "Run the grant export and the installed Sprawl check together, which neither tool's own tests cover."
+owns = "Prove that Sprawl accepts the exact grants Agent Ops exports, for a charter in the repository and in a separate one."
+capabilities = []
+may_import = []
+consumers = []
+
+[[module]]
+name = "tests.sprawl_sidecar"
+paths = []
+tests = ["plugin/tests/test_sprawl_sidecar.py"]
+budget_lines = 81
+reason = "Keep the refusals for a charter in a separate repository apart from the cross-tool check."
+owns = "Exercise what drops or refuses an exact grant whose charter is in a sidecar."
+capabilities = []
+may_import = ["tests.sprawl_joint"]
+consumers = []
+
+[[module]]
 name = "agent_ops.landing_scope"
 paths = ["plugin/scripts/agent_ops/landing_scope.py"]
 tests = [
