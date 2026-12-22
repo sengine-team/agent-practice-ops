@@ -610,12 +610,21 @@ for scan_status in 0 1; do
 	cmp "$sprawl_result" <(printf '%s\n' '{"scan": "previous"}')
 done
 grep -Fxq 'OnCalendar=Sun *-*-* 03:30:00' "$sprawl_timer"
-grep -Fxq 'TimeoutStartSec=600' "$sprawl_service"
+grep -Fxq 'TimeoutStartSec=1380' "$sprawl_service"
 printf '%s\n' '# drift' >>"$sprawl_service"
 printf '%s\n' '# drift' >>"$sprawl_timer"
 "$root/install.sh" --systemd
 cmp "$snapshot/plugin/systemd/agent-sprawl-full-scan.service" "$sprawl_service"
 cmp "$snapshot/plugin/systemd/agent-sprawl-full-scan.timer" "$sprawl_timer"
+# An install refreshes copied, enabled units even when no other unit is linked.
+copied="$scratch/copied-only"
+mkdir -p "$copied/systemd/user/timers.target.wants"
+cp -- "$sprawl_service" "$sprawl_timer" "$copied/systemd/user/"
+printf '%s\n' '# drift' >>"$copied/systemd/user/agent-sprawl-full-scan.service"
+ln -s ../agent-sprawl-full-scan.timer "$copied/systemd/user/timers.target.wants/"
+XDG_CONFIG_HOME="$copied" "$root/install.sh" --host none
+cmp "$snapshot/plugin/systemd/agent-sprawl-full-scan.service" "$copied/systemd/user/agent-sprawl-full-scan.service"
+[[ $(readlink -- "$copied/systemd/user/timers.target.wants/agent-sprawl-full-scan.timer") == ../agent-sprawl-full-scan.timer ]]
 printf '%s\n' '# custom' >"$sprawl_service"
 "$root/install.sh" --uninstall --sprawl-full-scan-timer
 [[ -f $sprawl_service && ! -L $sprawl_service ]]
