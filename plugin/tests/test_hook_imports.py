@@ -110,6 +110,8 @@ def test_event_loads_only_what_it_needs(
 
 
 ENTRY = Path("hooks/common/hook.py")
+# CI names its Python 3.15 here, so the lazy cases fail there instead of skipping.
+LAZY_ENV = "AGENT_OPS_LAZY_PYTHON"
 _HAS_LAZY = "import sys; sys.exit(sys.version_info < (3, 15))"
 # Standard library modules no tool call needs, with what each brings along.
 _UNUSED_STDLIB = {
@@ -133,19 +135,54 @@ _LAZY_CEILINGS = {
 }
 
 
-@pytest.fixture(scope="module")
-def lazy_python() -> str:
-    """A Python that can put off imports, from the PATH the hosts also use."""
-    for name in (sys.executable, "python3.15", "python3"):
-        for folder in os.get_exec_path():
-            found = shutil.which(name, path=folder)
-            if found and not subprocess.run([found, "-c", _HAS_LAZY]).returncode:
-                return found
+def _is_lazy(python: str | None) -> bool:
+    found = shutil.which(python) if python else None
+    return bool(found) and not subprocess.run([found, "-c", _HAS_LAZY]).returncode
+
+
+def _find_lazy_python(required: str | None) -> str:
+    """A Python that can put off imports. ``required``, when set, must be one."""
+    if required is not None:
+        if not _is_lazy(required):
+            pytest.fail(f"{LAZY_ENV}={required!r} is not Python 3.15 or later")
+        return required
+    on_path = (
+        shutil.which(name, path=folder)
+        for name in ("python3.15", "python3")
+        for folder in os.get_exec_path()
+    )
+    for python in (sys.executable, *on_path):
+        if python and _is_lazy(python):
+            return python
     pytest.skip("needs Python 3.15 or later")
 
 
+@pytest.fixture(scope="module")
+def lazy_python() -> str:
+    return _find_lazy_python(os.environ.get(LAZY_ENV))
+
+
+@pytest.mark.parametrize("required", ["", "/missing/python3.15"])
+def test_a_required_lazy_python_is_never_skipped(required: str) -> None:
+    with pytest.raises(pytest.fail.Exception):
+        _ = _find_lazy_python(required)
+
+
+def test_linux_ci_requires_a_lazy_python() -> None:
+    workflow = SCRIPTS.parents[1] / ".github/workflows/ci.yml"
+    steps = workflow.read_text(encoding="utf-8").split("\n      - name: ")
+    (step,) = [text for text in steps if text.startswith("Pytest\n")]
+    assert f"{LAZY_ENV}=" in step
+
+
 def _run_entry(
-    python: str, plugin: Path, home: Path, event: str, *flags: str
+    python: str,
+    plugin: Path,
+    home: Path,
+    event: str,
+    *flags: str,
+    stdin: str | None = None,
+    **environ: str,
 ) -> subprocess.CompletedProcess[str]:
     payload = {
         "session_id": "s1",
@@ -162,11 +199,12 @@ def _run_entry(
             "HOME": str(home),
             "AGENT_RUNS_HOOK_HOST": "claude",
             "AGENT_RUNS_NO_TICK": "1",
+            **environ,
         },
-        input=json.dumps(payload),
+        input=json.dumps(payload) if stdin is None else stdin,
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
     )
 
 
@@ -210,14 +248,25 @@ def _broken_copy(tmp_path: Path, module: str, text: str | None) -> Path:
     return plugin
 
 
+_BROKEN_MODULES = pytest.mark.parametrize(
+    "module",
+    ["hook", "ops_telemetry", "decide", "config", "hosts", "isolation", "permissions"],
+)
+_BREAKAGES = pytest.mark.parametrize(
+    "text",
+    [None, "def broken(:\n", "raise NameError('x')\n"],
+    ids=["missing", "syntax", "raises"],
+)
+
+
 def _assert_fails_open(done: subprocess.CompletedProcess[str]) -> None:
     assert done.returncode == 0
     assert not done.stdout
     assert done.stderr.startswith("agent-ops: cannot load the hook: ")
 
 
-@pytest.mark.parametrize("module", ["hook", "decide"])
-@pytest.mark.parametrize("text", [None, "def broken(:\n"], ids=["missing", "syntax"])
+@_BROKEN_MODULES
+@_BREAKAGES
 def test_broken_install_fails_open(
     tmp_path: Path, module: str, text: str | None
 ) -> None:
@@ -225,13 +274,46 @@ def test_broken_install_fails_open(
     _assert_fails_open(_run_entry(sys.executable, plugin, tmp_path, "PreToolUse"))
 
 
-@pytest.mark.parametrize("module", ["hook", "decide"])
-@pytest.mark.parametrize("text", [None, "def broken(:\n"], ids=["missing", "syntax"])
+@_BROKEN_MODULES
+@_BREAKAGES
 def test_broken_install_fails_open_when_lazy(
     tmp_path: Path, lazy_python: str, module: str, text: str | None
 ) -> None:
     plugin = _broken_copy(tmp_path, module, text)
     _assert_fails_open(_run_entry(lazy_python, plugin, tmp_path, "PreToolUse"))
+
+
+@pytest.mark.parametrize("stdin", ["{", "[]"])
+def test_a_crash_says_why_on_stderr(tmp_path: Path, stdin: str) -> None:
+    done = _run_entry(
+        sys.executable, SCRIPTS.parent, tmp_path, "PreToolUse", stdin=stdin
+    )
+    assert done.returncode == 0
+    assert not done.stdout
+    assert done.stderr.startswith("agent-ops: the hook failed: ")
+
+
+def test_entry_denies_when_lazy(tmp_path: Path, lazy_python: str) -> None:
+    done = _run_entry(
+        lazy_python,
+        SCRIPTS.parent,
+        tmp_path,
+        "PreToolUse",
+        stdin=json.dumps(
+            {
+                "session_id": "s1",
+                "cwd": str(tmp_path),
+                "tool_name": "Write",
+                "tool_input": {"file_path": str(tmp_path / "x"), "content": "x"},
+            }
+        ),
+        AGENT_OPS_DISPATCH_ID="d1",
+        AGENT_OPS_MODE="investigate",
+    )
+    assert done.returncode == 0
+    assert not done.stderr
+    reply = json.loads(done.stdout)["hookSpecificOutput"]
+    assert reply["permissionDecision"] == "deny"
 
 
 def test_denial_stands_when_a_later_check_cannot_load(

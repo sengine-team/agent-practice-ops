@@ -20,11 +20,12 @@ def _run() -> int:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
     try:
         from agent_ops.hook import main
+
+        return main()  # inside the try: it may load modules of its own
     except Exception as exc:
         # A broken install must not block the agent; say why on stderr.
         _ = sys.stderr.write(f"agent-ops: cannot load the hook: {exc!r}\n")
         return 0
-    return main()
 
 
 if __name__ == "__main__":

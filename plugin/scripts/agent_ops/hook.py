@@ -1021,6 +1021,18 @@ def _payload(text: str) -> dict[str, object]:
     return {str(key): value for key, value in items.items()}
 
 
+def _while_loading(exc: Exception) -> bool:
+    """Whether a module loaded on first use raised this, not the call itself."""
+    if isinstance(exc, (ImportError, SyntaxError)):
+        return True
+    trace = exc.__traceback__
+    while trace is not None:
+        if trace.tb_frame.f_code.co_name == "<module>":
+            return True
+        trace = trace.tb_next
+    return False
+
+
 def _report_crash(exc: Exception) -> None:
     try:
         log_event("hook-error", type=type(exc).__name__, message=str(exc))
@@ -1061,8 +1073,7 @@ def _run_hook(args: list[str], sample: ops_telemetry.Result) -> int:
         )
         # A hook must never fail its host; the crash is logged as hook-error.
         sample.failed = True
-        if isinstance(exc, (ImportError, SyntaxError)):
-            # A module loaded on first use reports as one the entry file loads.
-            _ = sys.stderr.write(f"agent-ops: cannot load the hook: {exc!r}\n")
+        what = "cannot load the hook" if _while_loading(exc) else "the hook failed"
+        _ = sys.stderr.write(f"agent-ops: {what}: {exc!r}\n")
         _report_crash(exc)
     return 0
