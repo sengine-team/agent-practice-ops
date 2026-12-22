@@ -12,6 +12,7 @@ Starts the SimBox macOS guest if it is not running, copies this checkout in (com
 plus working-tree changes), then runs every ci.yml step that applies to macOS, in order, with
 GitHub's shell flags. It stops at the first failing step and exits with that step's status, so a
 pytest failure exits with pytest's status. The guest keeps running afterwards.
+First it installs node and zstd in the guest if they are missing, because GitHub's image has them.
 
   --stop        shut the guest down when done
   --print-plan  print the script the guest would run, and touch nothing
@@ -185,6 +186,27 @@ run_step() {
 		exit "$status"
 	fi
 }
+
+# GitHub's macos-latest image ships node and zstd; the SimBox guest does not.
+prepare_guest() {
+	bin=$(uv tool dir --bin) && mkdir -p "$bin" || return
+	PATH=$bin:$PATH
+	command -v node || uv tool install --python 3.13 nodejs-wheel==24.16.0 || return
+	command -v zstd && return
+	(
+		cd "$RUNNER_TEMP" || exit
+		curl -fsSLO https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz &&
+			echo "eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3  zstd-1.5.7.tar.gz" |
+			shasum -a 256 -c - &&
+			tar -xzf zstd-1.5.7.tar.gz &&
+			make -s -j4 -C zstd-1.5.7/programs zstd &&
+			install -m 755 zstd-1.5.7/programs/zstd "$bin/zstd"
+	)
+}
+if ! prepare_guest; then
+	echo "ci-macos: cannot install node and zstd in the guest"
+	exit 1
+fi
 
 EOF
 	printf '%s\n' "$steps"

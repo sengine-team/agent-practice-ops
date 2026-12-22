@@ -91,6 +91,13 @@ jobs:
           sudo install -m 755 /tmp/shfmt /usr/local/bin/shfmt
           shfmt --version
 
+      # The suite runs the ci recipe, so it needs just.
+      - name: Install just
+        if: runner.os != 'Windows'
+        run: |
+          uv tool install "rust-just==1.59.0"
+          uv tool dir --bin >> "$GITHUB_PATH"
+
       # Named-module tests call the installed command's own interpreter.
       # On Windows, uv installs an .exe trampoline. A one-line shebang .cmd
       # earlier on PATH is the readable wrapper command_python already accepts.

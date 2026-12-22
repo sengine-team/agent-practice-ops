@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from agent_ops import host_os
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -71,6 +73,9 @@ def tmp_eligible(
 
 
 def _mounts_clear(path: Path) -> bool:
+    if host_os.DARWIN:
+        points = host_os.mount_points()
+        return bool(points) and not any(p.is_relative_to(path) for p in points)
     table = Path("/proc/self/mountinfo").read_text(
         encoding="utf-8", errors="surrogateescape"
     )

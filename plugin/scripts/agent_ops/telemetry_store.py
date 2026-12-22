@@ -8,13 +8,14 @@ import json
 import os
 import stat
 import sys
-from pathlib import Path
 from typing import TYPE_CHECKING
 
+from agent_ops import host_os
 from agent_ops.paths import state_dir
 
 if TYPE_CHECKING:
     from collections.abc import Generator
+    from pathlib import Path
 
 from agent_ops.telemetry_files import LIMIT as _LIMIT
 from agent_ops.telemetry_files import current_volume as _volume
@@ -53,7 +54,7 @@ def _locked(*, create: bool = False) -> Generator[int]:
 
 
 def append(row: dict[str, object]) -> None:
-    row["boot_id"] = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    row["boot_id"] = host_os.boot_id()
     frame = b"\n" + json.dumps(row, separators=(",", ":")).encode() + b"\n"
     if len(frame) > 1024:
         return

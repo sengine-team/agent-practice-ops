@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from agent_ops import host_os
 from agent_ops.jsontypes import JsonObject, is_list
 from agent_ops.unit_scope import require
 
@@ -19,7 +20,9 @@ TOKEN = "AGENT_OPS_SLOT"
 
 
 def process_identity(pid: int) -> str:
-    boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    boot = host_os.boot_id()
+    if host_os.DARWIN:
+        return f"{boot}/{pid}/{host_os.process_facts(pid).start}"
     fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[-1].split()
     if len(fields) < 20 or not fields[19].isdigit():
         raise ValueError("unverified process")
@@ -29,7 +32,7 @@ def process_identity(pid: int) -> str:
 
 def exited(identity: str) -> bool:
     boot, pid, _ = identity.split("/")
-    if boot != Path("/proc/sys/kernel/random/boot_id").read_text().strip():
+    if boot != host_os.boot_id():
         return False
     try:
         return identity != process_identity(int(pid))

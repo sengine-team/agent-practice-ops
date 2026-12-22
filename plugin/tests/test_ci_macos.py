@@ -35,6 +35,7 @@ def test_real_workflow_runs_exactly_the_macos_steps() -> None:
     assert step_names(result.stdout) == [
         "Set up uv and Python 3.13",
         "Sync the locked environment",
+        "Install just",
         "Install Agent Practice Sprawl",
         "Pytest without Linux host tests",
         "CLI help",
@@ -43,6 +44,15 @@ def test_real_workflow_runs_exactly_the_macos_steps() -> None:
     workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     for selector in re.findall(r"--(?:ignore|deselect)=\S+", workflow):
         assert selector in result.stdout
+
+
+def test_guest_gets_the_tools_the_hosted_image_ships() -> None:
+    lines = plan().stdout.splitlines()
+    first_step = next(i for i, row in enumerate(lines) if row.startswith("run_step '"))
+    setup = "\n".join(lines[:first_step])
+    assert "command -v node" in setup
+    assert "command -v zstd" in setup
+    assert "shasum -a 256 -c" in setup
 
 
 WORKFLOW = """\

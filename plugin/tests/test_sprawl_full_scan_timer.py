@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -61,6 +62,11 @@ def test_full_scan_timeout_covers_queue_and_scan(tmp_path: Path) -> None:
         '#!/bin/sh\nprintf \'%s\\n\' "$FAKE_JSON"\nexit "${FAKE_SPRAWL_RC:-0}"\n',
         encoding="utf-8",
     )
+    if shutil.which("timeout") is None:
+        # The unit runs on Linux. macOS has no GNU timeout, and no case here expires.
+        timeout_bin = bin_dir / "timeout"
+        timeout_bin.write_text('#!/bin/sh\nshift 2\nexec "$@"\n', encoding="utf-8")
+        timeout_bin.chmod(0o755)
     wait_bin.chmod(0o755)
     sprawl_bin.chmod(0o755)
 
@@ -74,6 +80,7 @@ def test_full_scan_timeout_covers_queue_and_scan(tmp_path: Path) -> None:
         wait_rc: int, sprawl_rc: int, payload: str
     ) -> subprocess.CompletedProcess[str]:
         env = os.environ.copy()
+        env["PATH"] = f"{env['PATH']}:{bin_dir}"
         env["FAKE_WAIT_RC"] = str(wait_rc)
         env["FAKE_SPRAWL_RC"] = str(sprawl_rc)
         env["FAKE_JSON"] = payload

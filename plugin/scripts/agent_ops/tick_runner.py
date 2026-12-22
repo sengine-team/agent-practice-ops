@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from agent_ops import host_os
 from agent_ops.tick_memory import Memory
 
 if TYPE_CHECKING:
@@ -70,7 +71,7 @@ def _result(
         code if code >= 0 else 128 - code,
         _milliseconds(elapsed),
         _milliseconds(usage.ru_utime + usage.ru_stime),
-        usage.ru_maxrss,
+        host_os.peak_rss_kib(usage),
         memory.fields() if memory else "",
     )
 
@@ -146,7 +147,7 @@ def main(load: Callable[[], Callable[[Sequence[str]], int]]) -> int:
     command = None
     try:
         command = load()
-        if sum(1 for _ in Path("/proc/self/task").iterdir()) != 1:
+        if host_os.thread_count() != 1:
             command = None
     except Exception as exc:
         import logging
@@ -164,7 +165,7 @@ def main(load: Callable[[], Callable[[Sequence[str]], int]]) -> int:
         _milliseconds(
             after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime
         ),
-        after.ru_maxrss,
+        host_os.peak_rss_kib(after),
         memory.fields() if memory else "",
     )
     print(_line(preload), file=sys.stderr, flush=True)

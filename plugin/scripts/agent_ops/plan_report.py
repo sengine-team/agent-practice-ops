@@ -42,7 +42,8 @@ def _measure(repo: Path, approved: units.Approval, head: str) -> dict[str, objec
     base = approved.approval_commit
     git = ("-c", "core.hooksPath=/dev/null", "worktree")
     with tempfile.TemporaryDirectory(prefix="ops-reconcile-") as tmp:
-        tree = Path(tmp) / "tip"
+        # macOS reaches its temporary folder through the /var symlink.
+        tree = Path(tmp).resolve() / "tip"
         try:
             if (
                 gitrun.run_git(str(repo), *git, "add", "--detach", str(tree), head)
