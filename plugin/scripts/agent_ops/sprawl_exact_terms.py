@@ -11,7 +11,8 @@ from typing import TYPE_CHECKING
 from agent_ops.commands import make_runner
 from agent_ops.jsontypes import is_list
 from agent_ops.sprawl_repo_config import (
-    config_path,
+    charter_home,
+    charter_repo,
     is_table,
     read_toml,
 )
@@ -38,6 +39,11 @@ def run_git_command(repo: Path, *args: str) -> str:
     if result.returncode:
         raise ValueError(f"could not verify {args[0]} for exact grant")
     return result.stdout.rstrip("\n")
+
+
+def tracked_files(root: Path, commit: str) -> set[str]:
+    listed = run_git_command(root, "ls-tree", "-r", "-z", "--name-only", commit, ".")
+    return set(listed.split("\0"))
 
 
 def require(ok: bool, message: str) -> None:
@@ -94,10 +100,11 @@ def target_problem(_kind: str, target: str, modules: Collection[str]) -> str:
 
 
 def metadata(repo: Path, parent: str, importers: tuple[str, ...], review: str) -> Table:
-    path = config_path(repo)
-    if not path or not _safe(str(path)) or not _SHA.fullmatch(parent):
+    selected = charter_home(repo)
+    if not selected or not _safe(str(selected[1])) or not _SHA.fullmatch(parent):
         raise ValueError("missing charter or invalid parent commit")
-    blob = run_git_command(repo, "rev-parse", "--verify", f"{parent}:{path}")
+    home, path = selected
+    blob = run_git_command(home, "rev-parse", "--verify", f"{parent}:{path}")
     return {
         "parent_commit": parent,
         "charter": {"path": str(path), "blob": blob},
@@ -130,6 +137,7 @@ def parse_day(raw: object) -> datetime.date:
 
 
 def parent_charter(row: Row, repo: Path) -> Table:
+    """The reviewed charter, while the branch that holds it still has the same terms."""
     parent = str(row["parent_commit"])
     paths = strings(row["importers"])
     review = parse_day(row["review_by"])
@@ -143,6 +151,7 @@ def parent_charter(row: Row, repo: Path) -> Table:
     )
     expected = metadata(repo, parent, tuple(paths), str(review))
     require(row["charter"] == expected["charter"], "charter path or blob mismatch")
+    repo = charter_repo(repo)
     profile = repo / "agent-verify.toml"
     branch = (
         (read_toml(profile) or {}).get("base", "master")

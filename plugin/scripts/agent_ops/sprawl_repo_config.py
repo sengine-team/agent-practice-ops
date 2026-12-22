@@ -7,7 +7,7 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, TypeGuard
 
 from agent_ops.projects_root import main_checkout
-from agent_ops.sidecars import xdg_path
+from agent_ops.sidecars import resolve_sidecar, xdg_path
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -87,3 +87,41 @@ def checkout_config(tree: Path, *, main: Path | None = None) -> Path | None:
     if relative is None or not _config_file(tree, relative):
         return None
     return tree / relative
+
+
+def charter_home(main: Path) -> tuple[Path, PurePosixPath] | None:
+    """The repository that commits ``main``'s charter, and the charter's path in it.
+
+    An upstream repository can keep its charter in the separate repository that
+    ``[sidecars.<name>]`` names. A charter inside ``main`` wins.
+    """
+    if (inside := config_path(main)) is not None:
+        return main, inside
+    side, direct = resolve_sidecar(main), PurePosixPath(SPRAWL_TOML)
+    if side is None or (main / direct).exists(follow_symlinks=False):
+        return None
+    home = side.dir.resolve()
+    valid = main_checkout(home) == home and _config_file(home, direct)
+    return (home, direct) if valid else None
+
+
+def charter_repo(main: Path) -> Path:
+    """The repository whose commits hold ``main``'s charter."""
+    home = charter_home(main)
+    return main if home is None else home[0]
+
+
+def source_commit(state: Path, tree: Path, parent: str) -> str:
+    """The commit to list source files at for a charter reviewed at ``parent``.
+
+    A separate charter repository's commit does not exist in ``tree``, so its HEAD stands in.
+    """
+    return parent if state == tree else "HEAD"
+
+
+def locate(tree: Path, main: Path) -> tuple[Path, PurePosixPath, Path] | None:
+    """The checkout with ``tree``'s charter, the charter's path there and the source root."""
+    if (config := checkout_config(tree, main=main)) is not None:
+        return tree, PurePosixPath(config.relative_to(tree)), config.parent
+    home = charter_home(main)
+    return (*home, tree) if home is not None and home[0] != main else None
