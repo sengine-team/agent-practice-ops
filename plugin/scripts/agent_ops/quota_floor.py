@@ -96,13 +96,17 @@ def make_runner(program: str) -> FloorRunner:
     """Build a minimal subprocess runner for ``program``."""
 
     def _run(argv: Sequence[str], /) -> _Result:
-        return subprocess.run(
-            [program, *argv],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=30,
-        )
+        try:
+            return subprocess.run(
+                [program, *argv],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=30,
+            )
+        except subprocess.TimeoutExpired:
+            # A slow quota refresh must not stop a desk or a worker from starting.
+            return subprocess.CompletedProcess([program, *argv], 124, "", "timed out")
 
     return _run
 
