@@ -26,13 +26,28 @@ _PRIORITY_ORDER: tuple[Priority, ...] = ("low", "normal", "high")
 
 
 @dataclass(frozen=True)
+class RuleDebt:
+    """One debt rule's finding in one repository."""
+
+    rule: str
+    priority: Priority
+    text: str
+
+
+@dataclass(frozen=True)
 class RefactorHandoff:
-    """A repository's refactor intake, ready to upsert by its key."""
+    """A repository's refactor intake.
+
+    ``dedup_key`` is the path key that records filed before rule grouping use.
+    """
 
     dedup_key: str
     priority: Priority
     title: str
     message: str
+    checkout: Path
+    rules: tuple[RuleDebt, ...]
+    redesign_known: bool
 
 
 @dataclass(frozen=True)
@@ -169,9 +184,18 @@ def refactor_handoff(
     capacity = f"Cap pressure: {used} of {cap} accepted-entry slots used ({pressure})."
     key_path = (canonical or repo).resolve()
     key = hashlib.sha256(str(key_path).encode("utf-8")).hexdigest()
+    redesign = _redesign_summary(due)
+    found: tuple[tuple[str, Priority, str, object], ...] = (
+        ("accepted-debt", expiry_priority, baseline, accepted),
+        ("cap-pressure", cap_priority, capacity, cap_priority != "low"),
+        ("redesign-due", "high", redesign, due),
+    )
     return RefactorHandoff(
         f"garden-sprawl-{key}",
         priority,
         f"Refactor Sprawl debt in {repo.name}",
-        f"{capacity} {baseline} {_redesign_summary(due)}",
+        f"{capacity} {baseline} {redesign}",
+        key_path,
+        tuple(RuleDebt(rule, rank, text) for rule, rank, text, on in found if on),
+        due is not None,
     )

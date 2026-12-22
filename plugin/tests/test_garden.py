@@ -842,3 +842,42 @@ def test_garden_reverify_stamps_per_repo_and_retries_errors(
     ]
     assert len(unit_briefs) == 2
     assert len(woken) == 3
+
+
+def test_sprawl_intake_keyed_by_rule_and_division(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENT_OPS_PROJECTS_ROOT", str(tmp_path))
+    config = tmp_path / "config/agent-ops/config.toml"
+    config.parent.mkdir(parents=True)
+    _ = config.write_text(
+        '[divisions.alpha]\nshort = "a"\nrepo_prefixes = ["alpha-"]\n', encoding="utf-8"
+    )
+    repos = (tmp_path / "alpha-one", tmp_path / "alpha-two")
+    for repo in repos:
+        (repo / ".git").mkdir(parents=True)
+        (repo / ".agent-practice-sprawl").mkdir()
+        _ = (repo / "agent-practice-sprawl.toml").write_text("", encoding="utf-8")
+        entry = {"accepted": "2026-12-01", "expires": "2027-03-01"}
+        _ = (repo / ".agent-practice-sprawl/baseline.json").write_text(
+            json.dumps({"sections": {"edges": {f"{repo.name}-edge": entry}}}),
+            encoding="utf-8",
+        )
+
+    def fake_exec(argv: Sequence[str], cwd: Path | None) -> CommandResult:
+        del argv, cwd
+        return CommandResult(0, '{"findings": []}')
+
+    now = 1_800_000_000.0
+    opts = garden.GardenOptions(prune=True)
+    _ = garden.run_garden(opts, now=now, exec_fn=fake_exec)
+    _ = garden.run_garden(opts, now=now + 60, exec_fn=fake_exec)
+
+    (item,) = handoffs.list_handoffs("alpha")
+    assert "accepted-debt in alpha" in item.title
+    assert all(f"{repo.name}-edge" in item.message for repo in repos)
+
+    one = garden.GardenOptions(prune=True, repos=(repos[0],))
+    _ = garden.run_garden(one, now=now + 120, exec_fn=fake_exec)
+    (again,) = handoffs.list_handoffs("alpha")
+    assert (again.id, again.message) == (item.id, item.message)

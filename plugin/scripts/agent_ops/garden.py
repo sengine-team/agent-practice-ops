@@ -23,6 +23,7 @@ from agent_ops import (
     garden_prune,
     garden_report,
     garden_repos,
+    garden_sprawl_intake,
     garden_usage_signals_render,
     paths,
     token_usage,
@@ -45,6 +46,7 @@ from agent_ops.runs import atomic_write
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
+    from agent_ops import garden_sprawl
     from agent_ops.garden_scan import GardenFindings
     from agent_ops.garden_usage_signals import Report
 
@@ -163,37 +165,6 @@ def run_garden(
     )
 
 
-def _intake_line(
-    scanned: garden_repos.RepoFindings, now: float, *, preview: bool
-) -> str | None:
-    repo, _, division, _, debt = scanned
-    if debt is None or isinstance(debt, str):
-        return debt
-    title = f"[{debt.priority} priority] {debt.title}"
-    if not preview:
-        try:
-            item = wake.queue_handoff(
-                wake.HandoffInput(
-                    division=division,
-                    repo=str(repo),
-                    title=title,
-                    message=(
-                        f"{debt.message} Verify that the debt still applies, then "
-                        "plan and execute an authorized bounded refactor."
-                    ),
-                    priority=debt.priority,
-                ),
-                now=now,
-                receipt=debt.dedup_key,
-            )
-        except (OSError, ValueError) as exc:
-            return f"{repo.name}: could not queue {title} ({exc})"
-        if item.done is not None:
-            return None
-    state = "intake candidate" if preview else "intake"
-    return f"{repo.name}: Sprawl {state} for {division}: {title} ({debt.dedup_key})"
-
-
 def _apply_intake(
     scans: Iterable[garden_repos.RepoFindings], *, now: float, dry_run: bool
 ) -> tuple[list[str], dict[str, list[str]]]:
@@ -201,15 +172,21 @@ def _apply_intake(
     repo_found: list[str] = []
     by_div: dict[str, list[str]] = {}
     preview = dry_run or divisions.require_orchestrator(os.environ) is not None
+    debts: list[tuple[str, garden_sprawl.RefactorHandoff]] = []
+    intake: list[tuple[str, str]] = []
     for scanned in scans:
-        intake = _intake_line(scanned, now, preview=preview)
         repo_found.extend(scanned.findings)
         if scanned.findings:
             for owner in sorted(scanned.owners):
                 by_div.setdefault(owner, []).extend(scanned.findings)
-        if intake is not None:
-            repo_found.append(intake)
-            by_div.setdefault(scanned.intake_owner, []).append(intake)
+        if isinstance(scanned.debt, str):
+            intake.append((scanned.intake_owner, scanned.debt))
+        elif scanned.debt is not None:
+            debts.append((scanned.intake_owner, scanned.debt))
+    intake += garden_sprawl_intake.queue(debts, now=now, preview=preview)
+    for owner, line in intake:
+        repo_found.append(line)
+        by_div.setdefault(owner, []).append(line)
     return repo_found, by_div
 
 

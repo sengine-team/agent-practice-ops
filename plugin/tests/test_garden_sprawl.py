@@ -267,27 +267,29 @@ def test_garden_sprawl_intake_delivers_and_refreshes_the_same_receipt(
     digest = garden.run_garden(opts, now=now, exec_fn=fake_exec)
     assert sorted(checked) == [alpha, beta]
     assert "beta-app: Sprawl check unavailable (exit 127)" in digest.findings
-    (alpha_item,) = handoffs.list_handoffs("alpha")
+    filed = {item.title.split()[-3]: item for item in handoffs.list_handoffs("alpha")}
+    assert sorted(filed) == ["accepted-debt", "redesign-due"]
     (beta_item,) = handoffs.list_handoffs("beta")
-    assert len(handoffs.list_handoffs()) == 2
-    assert alpha_item.priority == "high"
-    assert "Accepted baseline entries: 314." in alpha_item.message
-    assert "314 of 400" in alpha_item.message
-    assert "Pending redesigns: 1." in alpha_item.message
-    assert alpha_item.message.index("edge-313") < alpha_item.message.index("edge-000")
-    assert "edge-003" in alpha_item.message
-    assert "edge-004" not in alpha_item.message
+    assert len(handoffs.list_handoffs()) == 3
+    accepted = filed["accepted-debt"].message
+    assert filed["redesign-due"].priority == "high"
+    assert "Accepted baseline entries: 314." in accepted
+    assert "Pending redesigns: 1." in filed["redesign-due"].message
+    assert accepted.index("edge-313") < accepted.index("edge-000")
+    assert "edge-003" in accepted
+    assert "edge-004" not in accepted
     assert beta_item.priority == "low"
-    assert "Pending redesigns: unavailable" in beta_item.message
+    assert "accepted-debt in beta" in beta_item.title
 
     scoped = garden.GardenOptions(repos=(alias,), division="b")
     _ = garden.run_garden(scoped, now=now, exec_fn=fake_exec)
-    assert len(handoffs.list_handoffs()) == 2
+    assert len(handoffs.list_handoffs()) == 3
 
     delivered, failed = handoffs_deliver.deliver_pending(division="beta", now=now)
     assert not failed
     assert [h.id for h in delivered] == [beta_item.id]
-    _ = handoffs.mark_done(alpha_item.id, now=now)
+    for item in filed.values():
+        _ = handoffs.mark_done(item.id, now=now)
     loaded = divisions.load_divisions()
 
     for days, priority in ((3, "normal"), (10, "high"), (11, "high")):

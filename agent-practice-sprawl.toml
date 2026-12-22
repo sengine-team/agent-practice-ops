@@ -2670,6 +2670,7 @@ may_import = [
     "agent_ops.verification",
     "agent_ops.wake",
     "agent_ops.worktree_records",
+    "agent_ops.garden_sprawl_intake",
 ]
 consumers = ["agent_ops.cli"]
 public = ["plugin/scripts/agent_ops/garden.py"]
@@ -4280,8 +4281,26 @@ reason = "Handoff h-20261215-1955-fda6 calls for a separate, read-only Sprawl de
 owns = "Reading accepted baseline debt, cap pressure, and redesign findings and rendering deduplicatable refactor handoffs for the owning division."
 capabilities = []
 may_import = []
-consumers = ["agent_ops.garden"]
+consumers = ["agent_ops.garden", "agent_ops.garden_sprawl_intake"]
 public = ["plugin/scripts/agent_ops/garden_sprawl.py"]
+
+[[module]]
+name = "agent_ops.garden_sprawl_intake"
+paths = [
+    "plugin/scripts/agent_ops/garden_sprawl_intake.py",
+    "plugin/scripts/agent_ops/garden_sprawl_records.py",
+]
+tests = ["plugin/tests/test_garden_sprawl_intake.py"]
+budget_lines = 359
+reason = "Grouping does not fit garden or garden_sprawl under the file-complexity limit; budget is the measured size, source plus tests, plus 15%."
+owns = "Queueing Sprawl debt as one handoff per rule and division, and moving repositories off older per-path records."
+capabilities = []
+may_import = [
+    "agent_ops.garden_sprawl",
+    "agent_ops.handoffs",
+]
+consumers = ["agent_ops.garden"]
+public = ["plugin/scripts/agent_ops/garden_sprawl_intake.py"]
 
 [[module]]
 name = "agent_ops.executor_recovery"
@@ -8101,6 +8120,7 @@ consumers = [
     "agent_ops.parallel_cli",
     "agent_ops.skeleton_stall",
     "agent_ops.wake",
+    "agent_ops.garden_sprawl_intake",
 ]
 
 [[module]]

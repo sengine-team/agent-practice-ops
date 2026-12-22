@@ -74,6 +74,15 @@ def find_handoff(handoff_id: str) -> Handoff | None:
     return found[1] if found is not None else None
 
 
+def find_receipt(division: str, receipt: str) -> Handoff | None:
+    """Return ``division``'s handoff filed as ``receipt``, open, done or archived."""
+    if (found := find_handoff(receipt)) is not None:
+        return found
+    target = division_file(division)
+    with divisions.file_lock(target):
+        return archived_receipt(target, handoffs_dir(), receipt)
+
+
 def require_open_order(handoff_id: str) -> None:
     """Raise ValueError unless an empty id or an open handoff is named."""
     hid = handoff_id.strip()

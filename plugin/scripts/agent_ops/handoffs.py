@@ -32,6 +32,7 @@ from agent_ops.handoff_store import acknowledge as acknowledge
 from agent_ops.handoff_store import division_file as division_file
 from agent_ops.handoff_store import duplicate_ids as duplicate_ids
 from agent_ops.handoff_store import find_handoff as find_handoff
+from agent_ops.handoff_store import find_receipt as find_receipt
 from agent_ops.handoff_store import handoffs_dir as handoffs_dir
 from agent_ops.handoff_store import link_run as link_run
 from agent_ops.handoff_store import mark_done as mark_done
