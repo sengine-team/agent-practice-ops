@@ -5932,7 +5932,7 @@ reason = "Run the grant export and the installed Sprawl check together, which ne
 owns = "Prove that Sprawl accepts the exact grants Agent Ops exports, for a charter in the repository and in a separate one."
 capabilities = []
 may_import = []
-consumers = []
+consumers = ["tests.sprawl_sidecar"]
 
 [[module]]
 name = "tests.sprawl_sidecar"

@@ -89,6 +89,23 @@ def edit(home: Path, target: str) -> None:
     )
 
 
+def test_in_repo_carve_needs_files_tracked_at_the_parent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, late = set_up(tmp_path, monkeypatch, "root"), "tests/late.py"
+    (app / "tests").mkdir()
+    (app / late).write_text("print()\n")
+    git(app, "add", late)
+    git(app, "commit", "-m", "late")
+    child = f'[[module]]\nname = "child"\npaths = ["{late}"]\nbudget_lines = 1\n'
+    (app / "agent-practice-sprawl.toml").write_text(CHARTER + child)
+    for commit, granted in (("HEAD", True), ("HEAD~1", False)):
+        parent = git(app, "rev-parse", commit)
+        row = sprawl_exact.metadata(app, parent, (late,), today())
+        row |= {"target": "module.child.budget_lines", "overseer": "practice"}
+        assert bool(sprawl_exact.exact_keys(row, app, app)) == granted
+
+
 @pytest.mark.skipif(
     shutil.which("agent-practice-sprawl") is None,
     reason="agent-practice-sprawl is not on PATH, so the two tools were NOT checked together",

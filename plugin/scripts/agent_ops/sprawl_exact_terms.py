@@ -112,11 +112,21 @@ def metadata(repo: Path, parent: str, importers: tuple[str, ...], review: str) -
 
 
 def require_source(row: Row, root: Path) -> None:
-    """Refuse when a listed file differs from the source commit a sidecar grant names."""
-    for path, blob in pinned_files(row):
-        reviewed = run_git_command(root, "rev-parse", "--verify", blob)
-        current = run_git_command(root, "hash-object", "--", path)
-        require(reviewed == current, f"{path} changed since review")
+    """Refuse when a listed file differs from the source commit a sidecar grant names.
+
+    HEAD, the index and the working file must each hold the reviewed mode and content.
+    """
+    form = "--format=%(objectmode) %(objectname)"
+    for path, commit in pinned_files(row):
+        reviewed = run_git_command(root, "ls-tree", form, commit, "--", path)
+        head = run_git_command(root, "ls-tree", form, "HEAD", "--", path)
+        index = run_git_command(root, "ls-files", form, "--", path)
+        # Filters stay on: --no-filters would refuse an unchanged file in a checkout that
+        # converts line endings. A configured clean filter can therefore hide a change.
+        blob = run_git_command(root, "hash-object", "--", path)
+        mode = ("100644", "100755")[bool((root / path).stat().st_mode & 0o100)]
+        same = {head, index, f"{mode} {blob}"} == {reviewed}
+        require(same, f"{path} changed since review")
 
 
 def source_globs(data: Table, target: str, paths: Collection[str] = ()) -> list[str]:

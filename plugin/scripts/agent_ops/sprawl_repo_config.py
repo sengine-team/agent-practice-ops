@@ -118,11 +118,11 @@ def require_home(main: Path) -> tuple[Path, PurePosixPath]:
 
 
 def pinned_files(row: Mapping[str, object]) -> list[tuple[str, str]]:
-    """Each listed file with its object name at a sidecar grant's source commit."""
+    """Each listed file with the source commit a sidecar grant names for it."""
     commit, files = row.get("source_commit"), row.get("importers")
     if commit is None or not _is_list(files):
         return []
-    return [(str(path), f"{commit}:{path}") for path in files]
+    return [(str(path), str(commit)) for path in files]
 
 
 def sidecar_problem(row: Mapping[str, object], main: Path) -> str:
