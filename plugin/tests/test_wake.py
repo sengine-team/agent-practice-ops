@@ -260,7 +260,8 @@ def test_scan_and_delivery_skip_obsolete_decision_handoffs(
     )
     assert wake.scan_stuck_handoffs(state, now=5000.0) == [
         "handoff: stuck >30m [oversee] h-old — Stuck mirror",
-        "handoff: delivered without action for 30m [oversee] h-delivered — No action",
+        "handoff: delivered without action for 30m [oversee] h-delivered — No action"
+        " (close: agent-ops handoff done h-delivered, or link a run)",
         "handoff: stuck >30m [oversee] h-live-dialog — Visible dialog",
     ]
 

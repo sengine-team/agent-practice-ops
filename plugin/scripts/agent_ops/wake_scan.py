@@ -83,10 +83,14 @@ def _stuck_finding(
         return None
     hid, div, title = entry.get("id"), entry.get("division"), entry.get("title")
     if isinstance(hid, str) and isinstance(div, str) and isinstance(title, str):
-        status = (
-            "stuck >30m" if delivered is None else "delivered without action for 30m"
+        if delivered is None:
+            return div, f"handoff: stuck >30m [{div}] {hid} — {title}"
+        # A directive never gets a run; name the clearing command so the finding
+        # cannot recur unanswered pass after pass.
+        return div, (
+            f"handoff: delivered without action for 30m [{div}] {hid} — {title}"
+            f" (close: agent-ops handoff done {hid}, or link a run)"
         )
-        return div, f"handoff: {status} [{div}] {hid} — {title}"
     return None
 
 
