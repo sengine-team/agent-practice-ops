@@ -6,7 +6,7 @@ import time
 from dataclasses import asdict, replace
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions, owner_direct
+from agent_ops import divisions, owner_direct, retirement_config
 from agent_ops._merge_hold_actor import releaser, retier
 from agent_ops._merge_hold_store import (
     AUTHORITIES as AUTHORITIES,
@@ -19,9 +19,6 @@ from agent_ops._merge_hold_store import (
 )
 from agent_ops._merge_hold_store import (
     HoldStoreError as HoldStoreError,
-)
-from agent_ops._merge_hold_store import (
-    RetirementExpectation,
 )
 from agent_ops._merge_hold_store import (
     hold_lock as hold_lock,
@@ -37,6 +34,15 @@ from agent_ops._merge_hold_store import (
 )
 from agent_ops._merge_hold_store import (
     store_path as store_path,
+)
+from agent_ops.retirement_config import (
+    RetirementExpectation as RetirementExpectation,
+)
+from agent_ops.retirement_config import (
+    RetirementTable as RetirementTable,
+)
+from agent_ops.retirement_config import (
+    retirement_table as retirement_table,
 )
 from agent_ops.runs import ENV_RUN_ID, SESSION_ENVS
 from agent_ops.sidecars import require_orchestrator
@@ -70,10 +76,6 @@ OWNER_ONLY_ENVS = (
 
 _READY_WORK = "ready-work:"
 
-# This set is part of the copied provider, independent of prunable dispatch and
-# hold state. Activation requires verified reader rollout and an in-flight drain.
-RETIREMENTS: Mapping[str, RetirementExpectation] = {}
-
 
 def hold_division(key: str) -> str:
     """The division a ``ready-work:<division>:<id>`` hold key names, or ``""``."""
@@ -88,7 +90,8 @@ def is_pause_hold(key: str, reason: str) -> bool:
 
 
 def fenced(key: str) -> bool:
-    return key.removeprefix("dispatch/") in RETIREMENTS
+    ident = key.removeprefix("dispatch/")
+    return retirement_config.is_fenced(ident, store_path(), read_store)
 
 
 def require_pickup(key: str) -> None:

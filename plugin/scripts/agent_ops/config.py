@@ -14,6 +14,8 @@ The file is ``$XDG_CONFIG_HOME/agent-ops/config.toml``::
     owner_question = "enforce"  # or "observe" / "off"; also ready_ack
     owner_question_codex = "observe"  # Codex; observe by default
     owner_question_grok = "observe"  # Grok workers only; observe by default
+    # [retirement.pins.<dispatch-id>] and [retirement.authorizations] activate
+    # ``dispatch-retire``; see ``retirement_config``. Empty by default.
 
 Every rule ships in observe mode, so each signal starts as a warning. Rereads
 are always observed, whatever the file says. A missing file gives the

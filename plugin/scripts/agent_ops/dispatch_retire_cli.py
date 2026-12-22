@@ -14,6 +14,7 @@ from agent_ops.commands import make_runner
 
 if TYPE_CHECKING:
     import argparse
+    from collections.abc import Iterable
 
 
 def _retirement_matches(holds: list[merge_holds.Hold]) -> list[merge_holds.Hold]:
@@ -24,12 +25,14 @@ def _retirement_matches(holds: list[merge_holds.Hold]) -> list[merge_holds.Hold]
     ]
 
 
-def _retirement_ids(wanted: set[str], matches: list[merge_holds.Hold]) -> set[str]:
+def _retirement_ids(
+    wanted: set[str], matches: list[merge_holds.Hold], listed: Iterable[str]
+) -> set[str]:
     if wanted:
         return wanted
     return {
         hold.key.removeprefix("dispatch/") for hold in matches if hold.released is None
-    } | set(merge_holds.RETIREMENTS)
+    } | set(listed)
 
 
 def _retirement_results(
@@ -68,12 +71,16 @@ def cmd_retire(args: argparse.Namespace) -> int:
     except (OSError, merge_holds.HoldStoreError) as exc:
         _ = sys.stderr.write(str(exc) + "\n")
         return 1
+    table = merge_holds.retirement_table()
+    if table.error:
+        _ = sys.stderr.write(f"retirement table unreadable: {table.error}\n")
+        return 1
     wanted = {str(v) for v in args.ids}
     if args.apply and not wanted:
         _ = sys.stderr.write("Specify the exact dispatch IDs to retire.\n")
         return 1
     matches = _retirement_matches(holds)
-    ids = _retirement_ids(wanted, matches)
+    ids = _retirement_ids(wanted, matches, table.pins)
     result, failed = _retirement_results(ids, matches, tools, apply=bool(args.apply))
     count = sum(h.key.removeprefix("dispatch/") in ids for h in matches)
     _ = sys.stdout.write(

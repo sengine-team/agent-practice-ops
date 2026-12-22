@@ -22,12 +22,7 @@ from agent_ops import (
 from agent_ops.jsontypes import JsonObject, is_list
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
     from agent_ops.commands import Runner
-
-
-AUTHORIZATIONS: Mapping[str, tuple[str, str, str]] = {}
 
 
 def need(condition: object, message: str) -> None:
@@ -137,12 +132,11 @@ def _retirement_revision(
 
 
 def _check_authorizations(
-    ident: str,
+    authorization: tuple[str, str, str] | None,
     revision: str,
     created: float,
     division: str,
 ) -> None:
-    authorization = AUTHORIZATIONS.get(ident)
     if not authorization:
         raise ValueError("provider rollout and drain not verified")
     actors = (divisions.OVERSEE_DIVISION, division, divisions.OVERSEE_DIVISION)
@@ -194,16 +188,16 @@ def _check_remote_returns(state: Path, ident: str) -> None:
 
 
 def retirement_proof(
-    state: Path, ident: str, tools: checks.Tools
+    state: Path, ident: str, tools: checks.Tools, table: merge_holds.RetirementTable
 ) -> tuple[merge_holds.Hold, worktrees.DispatchWorktree]:
-    pin = merge_holds.RETIREMENTS[ident]
+    pin = table.pins[ident]
     repo = Path(pin["repo"])
     hold = _open_retirement_hold(state, ident)
     _check_hold(ident, pin, hold)
     old, new = _replacement_records(state, ident, pin["replacement_id"])
     _check_replacement(ident, pin, hold, (old, new), tools.git)
     _check_authorizations(
-        ident,
+        table.authorizations.get(ident),
         _retirement_revision(ident, pin, hold, old, new),
         hold.created,
         old.division,

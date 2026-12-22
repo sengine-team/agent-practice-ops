@@ -27,10 +27,6 @@ from agent_ops.jsontypes import JsonObject
 if TYPE_CHECKING:
     from agent_ops.commands import Runner
 
-# Separate activation from pickup denial. This table stays empty until the
-# copied readers have been verified on every participating host and drained.
-# Values name the rollout proof, lead acceptance and independent staff review.
-from agent_ops.dispatch_retirement_proof import AUTHORIZATIONS as AUTHORIZATIONS
 from agent_ops.dispatch_retirement_proof import need as _need
 from agent_ops.dispatch_retirement_proof import retirement_proof as _proof
 from agent_ops.dispatch_retirement_proof import run_git_command as _git
@@ -199,23 +195,29 @@ def _close_retirement(
     _need(hold in rows, "hold changed")
     _save(ledger, [asdict(closed if row == hold else row) for row in rows])
     _need(
-        merge_holds.retirement_evidence(ledger, ident, merge_holds.RETIREMENTS)
-        == "verified",
+        merge_holds.retirement_evidence(ledger, ident, {ident: pin}) == "verified",
         "receipt read-back failed",
     )
 
 
-def _step(state: Path, ident: str, tools: checks.Tools, *, apply: bool) -> str:
-    pin = merge_holds.RETIREMENTS[ident]
+def _step(
+    state: Path,
+    ident: str,
+    tools: checks.Tools,
+    table: merge_holds.RetirementTable,
+    *,
+    apply: bool,
+) -> str:
+    pin = table.pins[ident]
     repo, tip, archive = _check_pin(ident, pin)
     ledger = merge_holds.store_path(state)
     journal = state / f"retirement-{ident}.json"
     git = tools.git
-    evidence = merge_holds.retirement_evidence(ledger, ident, merge_holds.RETIREMENTS)
+    evidence = merge_holds.retirement_evidence(ledger, ident, {ident: pin})
     if evidence == "verified":
         _need(_ref(git, repo, archive) == tip, "archive no longer verified")
         return "closed"
-    hold, old = _proof(state, ident, tools)
+    hold, old = _proof(state, ident, tools, table)
     tree = Path(old.worktree)
     ref = "refs/heads/" + old.branch
     if apply:
@@ -258,17 +260,20 @@ def _step(state: Path, ident: str, tools: checks.Tools, *, apply: bool) -> str:
 
 def inspect(ident: str, tools: checks.Tools, *, apply: bool) -> str:
     state = divisions.state_path()
-    pin = merge_holds.RETIREMENTS.get(ident)
+    # Activation needs verified reader rollout and an in-flight drain on every host.
+    table = merge_holds.retirement_table()
+    _need(not table.error, f"retirement table unreadable: {table.error}")
+    pin = table.pins.get(ident)
     if pin is None:
         raise ValueError("dispatch not in activated retirement set")
     if not apply:
-        return _step(state, ident, tools, apply=False)
+        return _step(state, ident, tools, table, apply=False)
     with (
         worktrees.dispatch_lock(Path(pin["repo"]), state, fail_fast=True),
         merge_holds.hold_lock(merge_holds.store_path(state)),
     ):
         for _ in range(4):
-            result = _step(state, ident, tools, apply=True)
+            result = _step(state, ident, tools, table, apply=True)
             if result != "continue":
                 return result
     raise ValueError("cleanup incomplete")

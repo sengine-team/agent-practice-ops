@@ -20,7 +20,7 @@ from agent_ops import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from agent_ops.commands import Runner
 
@@ -145,18 +145,38 @@ def _reap_repo_guarded(
         return False
 
 
+def _busy_cwds(cfg: ReapScope) -> tuple[Path, ...] | None:
+    """Process, pane and caller cwds; None when processes cannot be read."""
+    proc = cleanup_git.proc_cwds()
+    cwd = Path.cwd() if cfg.cwd is None else cfg.cwd
+    if proc is None:
+        return None
+    return tuple(dict.fromkeys((*proc, *cfg.live_cwds, cwd.resolve())))
+
+
+def _undeleted(cwd: Path) -> Path:
+    return Path(str(cwd).removesuffix(" (deleted)"))
+
+
+def live_checker(cfg: ReapScope) -> Callable[[Path, str], bool]:
+    """The pass's cwd and run checks, for a worktree that may already be removed."""
+    busy = _busy_cwds(cfg)
+    cwds = busy and tuple(map(_undeleted, busy))
+
+    def in_use(worktree: Path, branch: str) -> bool:
+        return cleanup_git.path_busy(worktree, cwds) or (
+            cleanup_branches.matches_live_run((worktree.name, branch), cfg.live_run_ids)
+        )
+
+    return in_use
+
+
 def reap_worktrees(
     repos: tuple[Path, ...], git: Runner, scope: ReapScope | None = None
 ) -> WorktreeCleanup:
     """Reap clean, merged, inactive dispatch/run worktrees and prune merged branches."""
     cfg = ReapScope() if scope is None else scope
-    proc = cleanup_git.proc_cwds()
-    cwd = Path.cwd() if cfg.cwd is None else cfg.cwd
-    busy = (
-        None
-        if proc is None
-        else tuple(dict.fromkeys((*proc, *cfg.live_cwds, cwd.resolve())))
-    )
+    busy = _busy_cwds(cfg)
     ctx = cleanup_worktree_eval.EvalContext(
         cfg.apply,
         cfg.active_ids,

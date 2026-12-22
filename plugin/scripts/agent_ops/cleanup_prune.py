@@ -18,6 +18,9 @@ from agent_ops.cleanup_patch_id import (
     is_patch_id_landed as is_patch_id_landed,
 )
 from agent_ops.cleanup_recheck import pre_delete_refusal as pre_delete_refusal
+from agent_ops.cleanup_stale_dirty import (
+    ABANDONED_DIRTY_AGE_S as ABANDONED_DIRTY_AGE_S,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
