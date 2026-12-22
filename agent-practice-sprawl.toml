@@ -2522,6 +2522,7 @@ reason = "Passive PreToolUse ad-hoc shell command collector and per-repo garden 
 owns = "Classifying, redacting, recording, and summarizing ad-hoc shell commands per repository for garden digests."
 capabilities = []
 may_import = [
+    "agent_ops.adhoc_prompt",
     "agent_ops.runtime_paths",
     "agent_ops.tools",
 ]
@@ -2531,6 +2532,18 @@ consumers = [
     "agent_ops.hook",
 ]
 public = ["plugin/scripts/agent_ops/adhoc.py"]
+
+[[module]]
+name = "agent_ops.adhoc_prompt"
+paths = ["plugin/scripts/agent_ops/adhoc_prompt.py"]
+tests = ["plugin/tests/test_adhoc_prompt.py"]
+budget_lines = 106
+reason = "Naming approval prompts pushes the ad-hoc collector's files over the file-complexity limit; budget is the measured size, source plus tests, plus 15%."
+owns = "Naming the approval prompt, or else the last content line, in a blocked agent's pane text."
+capabilities = []
+may_import = []
+consumers = ["agent_ops.adhoc"]
+public = ["plugin/scripts/agent_ops/adhoc_prompt.py"]
 
 [[module]]
 name = "tests.garden"

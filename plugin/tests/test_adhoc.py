@@ -178,7 +178,15 @@ def test_extract_blocked_detail_recognizes_antigravity_owner_question() -> None:
         "esc to cancel"
     )
     assert adhoc.extract_blocked_detail(pane) == "owner question"
-    assert (
-        adhoc.extract_blocked_detail("Keyboard: ↑/↓ Navigate  enter Select  esc Close")
-        == ""
-    )
+    help_line = "Keyboard: ↑/↓ Navigate  enter Select  esc Close"
+    want = f"last line: {' '.join(help_line.split())}"
+    assert adhoc.extract_blocked_detail(help_line) == want
+
+
+def test_extract_blocked_detail_names_the_approval_prompt() -> None:
+    pane = "Do you want to proceed?\n$ curl -H 'Authorization: Bearer abc123'\n"
+    detail = adhoc.extract_blocked_detail(pane)
+
+    assert detail.startswith("approval prompt: curl")
+    assert "abc123" not in detail
+    assert adhoc.extract_blocked_detail("Reason: none\n") == "Reason: none"

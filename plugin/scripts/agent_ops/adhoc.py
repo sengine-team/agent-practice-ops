@@ -15,6 +15,7 @@ from agent_ops.adhoc_classify import (
     classify,
     redact,
 )
+from agent_ops.adhoc_prompt import approval_prompt_detail
 from agent_ops.jsontypes import loads_object
 
 if TYPE_CHECKING:
@@ -55,7 +56,7 @@ def extract_blocked_detail(pane_text: str) -> str:
     if "↑/↓ Navigate · enter Select · esc Skip" in lines:
         return "owner question"
     reason = next((line for line in lines if line.startswith("Reason:")), "")
-    return redact(reason)[:140] if reason else ""
+    return redact(reason)[:140] if reason else approval_prompt_detail(lines, redact)
 
 
 def _find_git_root(cwd: str) -> Path | None:
