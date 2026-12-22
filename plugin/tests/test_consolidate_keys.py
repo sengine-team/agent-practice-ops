@@ -73,3 +73,16 @@ def test_built_handoff_rules_match_real_titles(
 @pytest.mark.parametrize("title", ["gate: pass d-1", "gate: fail d-1"])
 def test_gate_briefs_have_no_key(title: str) -> None:
     assert brief_key(replace(_BRIEF, title=title)) is None
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Refactor Sprawl debt in repo",
+        "[low priority] Refactor Sprawl debt: accepted-debt in agent-practice",
+    ],
+)
+def test_sprawl_intake_handoffs_have_no_key(title: str) -> None:
+    item = replace(_HANDOFF, id="garden-sprawl-0", title=title)
+
+    assert handoff_key(item) is None

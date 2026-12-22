@@ -75,12 +75,15 @@ Before any text enters a key it is normalized the way the thrash breaker normali
 | Rule | Applies to | Key parts |
 |---|---|---|
 | `class-finding` | handoffs whose title starts `Class-Level Architecture Finding` | division, repo path, `path:` target from the message. The trailing `| commits ...` list is dropped. |
-| `sprawl-debt` | handoffs from garden Sprawl intake | division, debt rule (`accepted-debt`, `cap-pressure`, `redesign-due`), module name. The repo becomes a list in the survivor body. |
 | `garden-escalation` | handoffs titled `Garden escalation (...)` | division, sorted escalated finding IDs. |
 | `guardrail-dispatched` | briefs titled `Garden guardrail dispatched: <source>: <finding>` | division, source, normalized finding. |
 | `ready-work` | briefs titled `Ready-work check ...` | division, normalized title. |
-| `gate` | briefs titled `gate: pass ...` or `gate: fail ...` | division, run ID, outcome. A later gate for the same run updates the earlier one. |
 | `exact` | any brief or handoff | division, kind, severity, normalized title, normalized body. This replaces exact-match `reuse_open`. |
+
+Two kinds of record get no key:
+
+- **Sprawl intake.** Intake itself files one handoff per debt rule and division, with one line per repository, so there is nothing left to group. Older per-repository records truncate their module lists. Intake folds an older record with no linked run into the new ones.
+- **Gate briefs.** The merge reads the newest gate brief and needs the full commit hash it names. Keys drop hashes, so folding two gate briefs could close the one that names the tip.
 
 The rules are an ordered table in `consolidate_keys.py`; the first match wins. A test asserts every rule on fixtures of real titles from the counts above.
 
@@ -130,16 +133,16 @@ Wake behaviour does not change for a new item. An update to an existing `blocker
 
 ## Proving it on a fixture with before and after counts
 
-Verification lives in `plugin/tests/test_consolidate*.py` with a fixture under `plugin/tests/fixtures/consolidate/`. The fixture is a scrubbed sample of the real files: about 200 handoffs and 100 briefs that keep real title shapes and duplicate ratios. It includes:
+Verification lives in `plugin/tests/test_consolidate*.py` with a fixture under `plugin/tests/fixtures/consolidate/`. The fixture is an invented sample: 200 handoffs and 100 briefs that keep the producers' title shapes. It includes:
 
 - 120 `Class-Level Architecture Finding` handoffs over 30 path targets, some differing only in commit lists.
-- 6 `Refactor Sprawl debt` handoffs across 3 repos for one rule and module.
+- 6 `Refactor Sprawl debt` handoffs, which stay untouched.
 - 12 `Ready-work check` briefs, 6 guardrail briefs, gate briefs for 3 runs.
 - Items that must survive untouched: 5 `decision` and 5 `blocker` briefs with near-identical titles, one handoff with a bound run, one held item, one item younger than an hour.
 
 The tests assert:
 
-1. **Counts.** Open items before and after per rule match a table in the test, for example 120 → 30 class findings and 6 → 1 Sprawl debt. The decision, blocker, held, bound and fresh items keep their count and their bytes.
+1. **Counts.** Open items before and after per rule match a table in the test, for example 120 → 30 class findings. The decision, blocker, held, bound and fresh items keep their count and their bytes.
 2. **Determinism.** Two passes over the same input produce identical files and receipts. A second pass over the output merges nothing.
 3. **Undo.** Applying then undoing every receipt restores the input files byte for byte.
 4. **Gate.** Re-filing each fixture item through `add_brief` and `add_handoff` on the consolidated output creates no new open item, and re-filing a done one creates a new item with `follows`.
@@ -182,7 +185,7 @@ not needed: the keys are exact field matches over Agent Ops' own records, writte
 
 1. **Report.** Land units 1 to 4 and 6 with garden calling consolidation in report mode. Garden's markdown gains a `Consolidation` section with groups and counts per rule. Nothing closes. Unit 2 lands too, because fixing the inflow key changes no existing item.
 2. **Gate in report mode.** Land unit 5 with the gate logging `would-update <id>` lines to the ledger and filing as today. Run for at least two garden cycles and read the log for false matches.
-3. **Apply for handoffs.** The lead turns on apply for the `class-finding`, `sprawl-debt` and `garden-escalation` rules. These cover about 1,820 of the 1,848 open handoffs. Check the receipts, and undo any wrong group.
+3. **Apply for handoffs.** The lead turns on apply for the `class-finding` and `garden-escalation` rules. These cover about 1,820 of the 1,848 open handoffs. Check the receipts, and undo any wrong group.
 4. **Apply for briefs and the gate.** Turn on the brief rules and the live gate after stage 3 has run clean for a day.
 
 Each stage is a config switch, `consolidate_mode = "report" | "apply"` per rule in the Agent Ops config, read by garden and the filers. Going back a stage is setting the switch back; receipts make any applied pass undoable.
@@ -201,7 +204,11 @@ title = "Keys and fixture"
 check = [
   { kind = "path", path = "plugin/scripts/agent_ops/consolidate_keys.py" },
   { kind = "pytest", node = "plugin/tests/test_consolidate.py::test_owner_handoffs_have_no_key" },
-  { kind = "pytest", node = "plugin/tests/test_consolidate_keys.py::test_every_rule_matches_real_titles" },
+  { kind = "pytest", node = "plugin/tests/test_consolidate_keys.py::test_built_brief_rules_match_real_titles" },
+  { kind = "pytest", node = "plugin/tests/test_consolidate_keys.py::test_built_handoff_rules_match_real_titles" },
+  { kind = "pytest", node = "plugin/tests/test_consolidate_keys.py::test_gate_briefs_have_no_key" },
+  { kind = "pytest", node = "plugin/tests/test_consolidate_keys.py::test_sprawl_intake_handoffs_have_no_key" },
+  { kind = "pytest", node = "plugin/tests/test_consolidate_fixture.py::test_fixture_counts_by_rule" },
 ]
 
 [[unit]]

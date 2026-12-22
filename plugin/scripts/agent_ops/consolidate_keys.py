@@ -63,7 +63,11 @@ def _normalize(text: str, repo: str) -> str:
 
 
 def brief_key(brief: BriefFields, *, summary: str | None = None) -> CauseKey | None:
-    """Keep gate markers in either field out of every rule."""
+    """Keep gate markers in either field out of every rule.
+
+    The merge reads the newest gate brief for a full commit hash, and keys
+    drop hashes, so folding two gate briefs would lose the newer commit.
+    """
     if getattr(brief, "key", ""):
         return None
     body = brief.summary if summary is None else summary
@@ -141,7 +145,8 @@ def handoff_key(item: Handoff) -> CauseKey | None:
         ids = _escalation_ids(item.message)
         return _key(item.division, "garden-escalation", *ids) if ids else None
     if item.id.startswith("garden-sprawl-") or "Refactor Sprawl debt in " in item.title:
-        # The legacy handoff describes repo-wide debt and truncates its module lists.
+        # Intake files one record per rule and division, so none need grouping.
+        # Older per-path records are repo-wide and truncate their module lists.
         return None
     return _key(
         item.division,
