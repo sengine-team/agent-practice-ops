@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from agent_ops import handoffs, wake_notified
+from agent_ops import handoffs, wake_notified, wake_sends
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -75,7 +75,9 @@ def unread_batch(
     )
     if not ordered:
         return (), ""
-    shown = _unannounced(recipient, ordered, realert)
+    capped = wake_sends.capped(recipient)
+    fresh = _unannounced(recipient, ordered, realert)
+    shown = [item for item in fresh if item.id not in capped]
     if not shown:
         return (), ""
     older = len(ordered) - len(shown)
@@ -88,12 +90,15 @@ def unread_batch(
 def queue_priority(recipient: str) -> int:
     """Return the highest unread inbox priority rank for ``recipient``."""
     found = handoffs.list_handoffs(recipient, inbox=True)
-    unread = (item.priority for item in found if item.delivered is None)
+    capped = wake_sends.capped(recipient)
+    unread = (i.priority for i in found if i.delivered is None and i.id not in capped)
     return handoffs.priority_rank(next(unread, None))
 
 
 def queue_pointer_hooks[R](
-    queue: str, send: Callable[[R, str, str], str]
+    queue: str,
+    send: Callable[[R, str, str], str],
+    typed_nothing: Callable[[str], bool],
 ) -> tuple[
     Callable[[str], tuple[tuple[str, ...], str]],
     Callable[[R, str, str], str],
@@ -110,7 +115,11 @@ def queue_pointer_hooks[R](
     def _prompt(runner: R, name: str, body: str) -> str:
         ids = pending[0] if pending else ()
         return wake_notified.prompt_with_watermark(
-            queue, ids, lambda: send(runner, name, body)
+            queue,
+            ids,
+            lambda: wake_sends.counted_send(
+                queue, ids, lambda: send(runner, name, body), typed_nothing
+            ),
         )
 
     return _unread, _prompt

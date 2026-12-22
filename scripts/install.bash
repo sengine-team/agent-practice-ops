@@ -1150,6 +1150,7 @@ roll_back() {
 	fi
 	if [[ -z $outcome ]]; then
 		outcome='could not roll back; the refused build is still installed'
+		if [[ -z $refused ]]; then outcome='could not restore the earlier command; this build is still installed'; fi
 		return 0
 	fi
 	# The install history can name this run's own build as the one to keep.

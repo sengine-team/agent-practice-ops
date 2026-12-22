@@ -15,6 +15,7 @@ from agent_ops import wake_inbox as _wi
 from agent_ops import wake_notified as _wn
 from agent_ops import wake_pending as _wp
 from agent_ops import wake_scan as _ws
+from agent_ops import wake_sends as _wc
 
 STUCK_HANDOFF_SECONDS = _ws.STUCK_HANDOFF_SECONDS
 PRIORITIES, paused_divisions = handoffs.PRIORITIES, handoffs.paused_divisions
@@ -30,6 +31,8 @@ is_garden_escalation = _ws.is_garden_escalation
 arm_pointer, notice_label = _wi.arm_pointer, _wi.notice_label
 unread_batch, queue_pointer_hooks = _wi.unread_batch, _wi.queue_pointer_hooks
 queue_priority = _wi.queue_priority
+counted_send, muted_notices = _wc.counted_send, _wc.muted_notices
+mark_alerted = _wc.mark_alerted
 filter_new_notices = _wi.filter_new_notices
 notified_batches, record_notified = _wn.notified_batches, _wn.record_notified
 receipt_id, keyed_receipt_id = _wp.receipt_id, _wp.keyed_receipt_id

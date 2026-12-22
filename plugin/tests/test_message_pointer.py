@@ -106,6 +106,7 @@ elif args[:2] == ["agent", "read"]: sys.stdout.write(screen)
 elif args[:2] != ["agent", "prompt"]: raise SystemExit(1)
 else:
     turn, desk["screen"] = desk.get("turn", "finished"), screen
+    if turn in ("timeout", "missing"): raise SystemExit(124 if turn == "timeout" else 127)
     if turn == "kill": os.kill(os.getppid(), 9)
     if turn == "working-unsent": desk["agent_status"], turn = "working", "unsent"
     if turn == "working": desk["agent_status"] = "working"
@@ -1295,27 +1296,109 @@ def test_sends_stop_at_three_with_one_alert(
     assert typing.sends == 3
 
 
-@pytest.mark.parametrize("change", ["new-mail", "new-session"])
-def test_one_batch_is_never_typed_more_than_ten_times(
-    desk: Desk, capsys: Cap, monkeypatch: MP, change: str
+def _alerts() -> list[str]:
+    inbox = handoffs.list_handoffs("oversee", inbox=True)
+    return [item.message for item in inbox if "stopped pointing" in item.message]
+
+
+def _restarting_passes(desk: Desk, capsys: Cap, count: int, start: int = 0) -> str:
+    """Run passes against a desk that restarts each time and never starts a turn."""
+    out = ""
+    for number in range(start, start + count):
+        desk.set(turn="none", agent_session=str(number))
+        out = _deliver(capsys)
+    return out
+
+
+def _notice_ids() -> list[str]:
+    return [item.id for item in handoffs.list_handoffs("sysadmin", inbox=True)]
+
+
+def test_a_notice_stops_after_ten_sends_and_alerts_once(
+    desk: Desk, capsys: Cap, monkeypatch: MP
 ) -> None:
     _no_wait(monkeypatch)
-    desk.set(turn="none", agent_session="0")
-    _queue("Check the mount")
-    out = ""
-    for number in range(1, 15):
-        out = _deliver(capsys)
-        if change == "new-mail":
-            _queue(f"Notice {number}")
-        else:
-            desk.set(turn="none", agent_session=str(number))
+    _queue("Old mail")
+    _ = _restarting_passes(desk, capsys, 16)
+    [old] = _notice_ids()
     assert len(desk.prompts()) == 10
-    assert "gave up after 10 sends of this mail" in out
-    for item in handoffs.list_handoffs("sysadmin", inbox=True):
-        assert handoffs.acknowledge(item, now=5.0) is not None
-    _queue("A later batch")
-    _ = _deliver(capsys)
+    [alert] = _alerts()
+    assert old in alert
+    assert "sysadmin" in alert
+
+
+@pytest.mark.parametrize("priority", ["urgent", "normal"])
+def test_new_mail_and_a_healthy_session_are_served_after_the_ceiling(
+    desk: Desk, capsys: Cap, monkeypatch: MP, priority: str
+) -> None:
+    _no_wait(monkeypatch)
+    _queue("Old mail")
+    _ = _restarting_passes(desk, capsys, 12)
+    flags = ["--priority", priority]
+    assert cli.main(["handoff", "add", "sys", "Fresh mail", "Body", *flags]) == 0
+
+    desk.set(turn="finished", agent_session="healthy")
+    assert "Pane notified: 1 pointer(s)." in _deliver(capsys)
+
+    text = desk.prompts()[-1][3]
+    assert "Fresh mail" in text
+    assert "Old mail" not in text
+    assert "+1 older unread" in text
+    assert ("[URGENT]" in text) is (priority == "urgent")
+    _ = _restarting_passes(desk, capsys, 3, start=100)
     assert len(desk.prompts()) == 11
+    assert len(_alerts()) == 1
+
+
+def test_each_notice_keeps_its_own_count(
+    desk: Desk, capsys: Cap, monkeypatch: MP
+) -> None:
+    _no_wait(monkeypatch)
+    _queue("First")
+    _ = _restarting_passes(desk, capsys, 6)
+    [first] = _notice_ids()
+    _queue("Second")
+    _ = _restarting_passes(desk, capsys, 14, start=6)
+    assert len(desk.prompts()) == 16
+    assert len(_alerts()) == 2
+    (item,) = [
+        i for i in handoffs.list_handoffs("sysadmin", inbox=True) if i.id == first
+    ]
+    assert handoffs.acknowledge(item, now=5.0) is not None
+    _ = _restarting_passes(desk, capsys, 3, start=50)
+    assert len(desk.prompts()) == 16
+    _queue("Third")
+    _ = _restarting_passes(desk, capsys, 1, start=60)
+    text = desk.prompts()[-1][3]
+    assert "Third" in text
+    assert "Second" not in text
+    assert "+1 older unread" in text
+
+
+def test_a_muted_oversee_desk_alerts_the_owner_not_itself() -> None:
+    item = handoffs.add_handoff(handoffs.HandoffInput("oversee", "T", "M", inbox=True))
+    assert item is not None
+    for _ in range(10):
+        _ = wake.counted_send("oversee", (item.id,), lambda: "", lambda _: False)
+
+    for _ in range(3):
+        _ = message_delivery.flush_pointers(herdr=lambda _: CommandResult(1, ""))
+
+    [brief] = briefs.list_briefs("oversee")
+    assert brief.severity == "blocker"
+    assert item.id in brief.summary
+    assert _alerts() == []
+
+
+@pytest.mark.parametrize(("turn", "sends"), [("timeout", 3), ("missing", 8)])
+def test_a_prompt_that_may_have_typed_counts_as_a_send(
+    desk: Desk, capsys: Cap, turn: str, sends: int
+) -> None:
+    desk.set(turn=turn)
+    _queue("Check the mount")
+    for _ in range(8):
+        _ = _deliver(capsys)
+    assert len(desk.prompts()) == sends
 
 
 def test_urgent_desks_go_first_even_when_tried_more_recently() -> None:

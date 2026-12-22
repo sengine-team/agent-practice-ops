@@ -492,9 +492,31 @@ def test_pre_install_warns_when_the_installed_build_has_no_live_receipt(
     assert PLAN_PATH in warning
     assert sha[:12] in warning
     assert "cannot be compared" in warning
+    assert f"agent-ops plan verify {PLAN_PATH} --live" in warning
 
     _ship_live(tmp_path, repo, sha)
     assert pre_install_gate(repo, sha, (), mode=mode).warnings == ()
+
+
+def test_a_document_that_had_no_contract_then_is_not_warned_about(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, _, _ = _init_repo_with_origin(tmp_path)
+    plain = "docs/plans/plain.md"
+    _ = (repo / plain).write_text("# Notes\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "notes")
+    _ = _make_live_binary(tmp_path, _git(repo, "rev-parse", "HEAD"))
+    _ = (repo / plain).write_text(PLAN_WITH_LIVE, encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "contract")
+    _git(repo, "push", "origin", "master")
+
+    warnings = pre_install_gate(repo, "HEAD", ()).warnings
+
+    assert len(warnings) == 1
+    assert plain not in warnings[0]
 
 
 def test_a_plan_the_installed_build_did_not_have_is_not_warned_about(
