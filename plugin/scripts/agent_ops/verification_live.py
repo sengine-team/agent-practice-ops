@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import subprocess
 from pathlib import Path
 
 from agent_ops.verification_link_git import repository_ids
@@ -55,11 +56,34 @@ def verify_live(
     return verify_commit(request, sha, "live", live_binary=binary, now=now)
 
 
-def installed_verdicts(root: Path, plan: str) -> dict[str, str]:
-    """What the build installed right now showed live; nothing else is owed."""
+def _had_plan(root: str, commit: str, plan: str) -> bool:
+    """False only when ``commit`` is readable here and lacks ``plan``."""
+    git = ["git", "-C", root]
+    listed = subprocess.run(
+        [*git, "ls-tree", "--name-only", commit, "--", plan],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return listed.returncode != 0 or bool(listed.stdout.strip())
+
+
+def installed_verdicts(root: Path, plan: str) -> tuple[dict[str, str], str]:
+    """What the build installed right now showed live; nothing else is owed.
+
+    The second value warns that a regression in ``plan`` would go unnoticed.
+    """
     try:
         installed = resolve_live_binary()[1]
     except ValueError:
-        return {}  # Nothing is installed yet.
+        return {}, ""  # Nothing is installed yet.
     history = receipts_for(str(root), plan, repository_ids)
-    return owed_before(history, "live", installed)
+    proven = any(
+        r.get("mode") == "live" and r.get("commit") == installed for r in history
+    )
+    if proven or not _had_plan(str(root), installed, plan):
+        return owed_before(history, "live", installed), ""
+    return {}, (
+        f"{plan}: installed build {installed[:12]} has no live receipt, "
+        "so a regression cannot be compared"
+    )

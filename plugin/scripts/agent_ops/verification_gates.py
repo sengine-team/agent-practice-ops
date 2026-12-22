@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from agent_ops.verification_contract import parse_contract
@@ -96,7 +96,7 @@ class _PlanCheck:
     reasons: tuple[str, ...] = ()
     incomplete: bool = True
     deferred: tuple[str, ...] = ()
-    warnings: tuple[str, ...] = ()  # Timeouts on plans this install does not deliver.
+    warnings: tuple[str, ...] = ()  # Printed, never a reason to refuse.
 
 
 _LATER_KINDS = frozenset({"manual", "live"})
@@ -161,7 +161,7 @@ def _check_plan_pre(
     request: VerifyRequest, plan: str, text: str, delivered: bool
 ) -> _PlanCheck:
     try:
-        live_prev = installed_verdicts(request.repo, plan)
+        live_prev, unproven = installed_verdicts(request.repo, plan)
     except (OSError, ValueError) as exc:
         return _PlanCheck(reasons=(f"could not check {plan}: {exc}",))
     try:
@@ -172,7 +172,10 @@ def _check_plan_pre(
         receipt = verify_sha(request)
     except (OSError, ValueError) as exc:
         return _PlanCheck(reasons=(f"cannot verify {plan}: {exc}",))
-    return _judge_units(plan, receipt, live_prev, delivered)
+    checked = _judge_units(plan, receipt, live_prev, delivered)
+    if not unproven:
+        return checked
+    return replace(checked, warnings=(unproven, *checked.warnings))
 
 
 def pre_install_gate(

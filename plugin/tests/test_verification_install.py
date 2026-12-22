@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import stat
 import subprocess
 from dataclasses import dataclass
@@ -51,6 +52,10 @@ check = [
 def _scratch_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The installed command is the one a test links, never this machine's."""
     monkeypatch.setenv("AGENT_RUNS_BIN_DIR", str(tmp_path / "bin"))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    path = os.environ["PATH"].split(os.pathsep)
+    clean = [d for d in path if not (Path(d) / "agent-ops").exists()]
+    monkeypatch.setenv("PATH", os.pathsep.join(clean))
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -468,6 +473,47 @@ def test_damaged_receipts_are_reported_not_skipped(
     assert decision.verdict == "refuse"
     assert any("could not check" in r and "receipts" in r for r in decision.reasons)
     assert pre_install_gate(repo, sha, ()).verdict == "would-refuse"
+
+
+@pytest.mark.parametrize("mode", ["observe", "enforce"])
+def test_pre_install_warns_when_the_installed_build_has_no_live_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: GateMode
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, _, sha = _init_repo_with_origin(tmp_path)
+    _link_unit(repo, sha)
+    assert pre_install_gate(repo, sha, (), mode=mode).warnings == ()
+
+    _ = _make_live_binary(tmp_path, sha)
+    unproven = pre_install_gate(repo, sha, (), mode=mode)
+
+    assert unproven.verdict == "pass"
+    [warning] = unproven.warnings
+    assert PLAN_PATH in warning
+    assert sha[:12] in warning
+    assert "cannot be compared" in warning
+
+    _ship_live(tmp_path, repo, sha)
+    assert pre_install_gate(repo, sha, (), mode=mode).warnings == ()
+
+
+def test_a_plan_the_installed_build_did_not_have_is_not_warned_about(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, _, sha = _init_repo_with_origin(tmp_path)
+    _ = _make_live_binary(tmp_path, sha)
+    later = "docs/plans/later.md"
+    _ = (repo / later).write_text(PLAN_WITH_LIVE, encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "later plan")
+    _git(repo, "push", "origin", "master")
+    second = _git(repo, "rev-parse", "HEAD")
+
+    warnings = pre_install_gate(repo, second, ()).warnings
+
+    assert len(warnings) == 1
+    assert later not in warnings[0]
 
 
 def test_timed_out_check_is_not_called_a_regression(
