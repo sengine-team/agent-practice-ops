@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 
 from agent_ops.verification_link_git import repository_ids
+from agent_ops.verification_markdown import contract_section
 from agent_ops.verification_receipt import receipts_for
 from agent_ops.verification_run import owed_before
 from agent_ops.verification_verify import VerifyRequest, verify_commit
@@ -56,16 +57,23 @@ def verify_live(
     return verify_commit(request, sha, "live", live_binary=binary, now=now)
 
 
-def _had_plan(root: str, commit: str, plan: str) -> bool:
-    """False only when ``commit`` is readable here and lacks ``plan``."""
-    git = ["git", "-C", root]
-    listed = subprocess.run(
-        [*git, "ls-tree", "--name-only", commit, "--", plan],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return listed.returncode != 0 or bool(listed.stdout.strip())
+def _had_contract(root: str, commit: str, plan: str) -> bool:
+    """False only when ``commit`` is readable here and shows no contract in ``plan``."""
+
+    def git(*args: str) -> subprocess.CompletedProcess[str]:
+        command = ["git", "-C", root, *args]
+        return subprocess.run(command, capture_output=True, text=True, check=False)
+
+    listed = git("ls-tree", "--name-only", commit, "--", plan)
+    if listed.returncode != 0:
+        return True
+    if not listed.stdout.strip():
+        return False
+    shown = git("show", f"{commit}:{plan}")
+    try:
+        return shown.returncode != 0 or contract_section(shown.stdout)[0] is not None
+    except ValueError:
+        return True  # Malformed there, so it declared one.
 
 
 def installed_verdicts(root: Path, plan: str) -> tuple[dict[str, str], str]:
@@ -81,9 +89,10 @@ def installed_verdicts(root: Path, plan: str) -> tuple[dict[str, str], str]:
     proven = any(
         r.get("mode") == "live" and r.get("commit") == installed for r in history
     )
-    if proven or not _had_plan(str(root), installed, plan):
+    if proven or not _had_contract(str(root), installed, plan):
         return owed_before(history, "live", installed), ""
     return {}, (
         f"{plan}: installed build {installed[:12]} has no live receipt, "
-        "so a regression cannot be compared"
+        "so a regression cannot be compared. To record one, run "
+        f"`agent-ops plan verify {plan} --live` while that build is installed"
     )

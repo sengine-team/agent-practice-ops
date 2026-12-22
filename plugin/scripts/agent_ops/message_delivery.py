@@ -4,7 +4,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_ops import desk_hook, pointer_retire, wake
+from agent_ops import desk_hook, message_ceiling, pointer_retire, wake
 from agent_ops import message as _msg
 from agent_ops import message_composer as composer
 from agent_ops import message_pointer as pointer
@@ -214,7 +214,9 @@ def flush_pointers(only: str = "", herdr: Runner | None = None) -> list[PointerR
     )
     deadline = time.monotonic() + _PASS_WAIT_S
     for queue, desk in owed:
-        unread, prompt = wake.queue_pointer_hooks(queue, prompt_agent)
+        unread, prompt = wake.queue_pointer_hooks(
+            queue, prompt_agent, pointer.typed_nothing
+        )
         marks = (lambda q=queue, d=desk: {q: d}, unread, wake.pointer_mark)
         desks = pointer.Desks(
             *marks,
@@ -227,4 +229,5 @@ def flush_pointers(only: str = "", herdr: Runner | None = None) -> list[PointerR
         )
         with wake.pointer_lock(queue):
             results.extend(pointer.flush(desks, queue))
+    message_ceiling.raise_ceiling_alerts()
     return results

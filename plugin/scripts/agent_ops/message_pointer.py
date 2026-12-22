@@ -74,6 +74,11 @@ def pointer_text(queue: str, headline: str) -> str:
     )
 
 
+def typed_nothing(error: str) -> bool:
+    """Only a herdr that never ran proves it; a timeout may have typed the text."""
+    return error.startswith("herdr agent prompt failed (127)")
+
+
 def release(
     mark: Path, queue: str, forget: Callable[[str, tuple[str, ...]], object]
 ) -> None:
@@ -141,14 +146,10 @@ def _prepare[R: HerdrRun](
     if prior and prior.sends >= screens.SEND_LIMIT:
         return f"gave up after {prior.sends} sends without a turn"
     draft = screen.returncode != 0 or draft_in_composer(screen.stdout)
-    hold = survey_hold(name, screen.stdout, draft=draft)
+    if hold := survey_hold(name, screen.stdout, draft=draft):
+        return hold
     pane = (agent, recent.stdout)
-    typing = screens.typing_before(
-        batch[0], batch[1], pane, prior=prior, now=time.time()
-    )
-    if not hold and typing.total > screens.SEND_CEILING:
-        hold = f"gave up after {screens.SEND_CEILING} sends of this mail"
-    return hold or typing
+    return screens.typing_before(batch[0], batch[1], pane, prior=prior, now=time.time())
 
 
 def _deliver[R: HerdrRun](
@@ -164,7 +165,7 @@ def _deliver[R: HerdrRun](
     # A kill before the prompt returns must not use up a send.
     screens.save_typing(state, replace(typing, sends=typing.sends - 1))
     if error := desks.prompt(desks.herdr, name, typing.text):
-        screens.save_typing(state, prior)
+        screens.save_typing(state, prior if typed_nothing(error) else typing)
         return error
     screens.save_typing(state, typing)
     if _wait(desks, typing, name):

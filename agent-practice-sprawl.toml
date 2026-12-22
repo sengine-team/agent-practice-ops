@@ -1310,6 +1310,7 @@ paths = [
     "plugin/scripts/agent_ops/wake_pending.py",
     "plugin/scripts/agent_ops/wake_pointer_files.py",
     "plugin/scripts/agent_ops/wake_scan.py",
+    "plugin/scripts/agent_ops/wake_sends.py",
 ]
 tests = ["plugin/tests/test_wake.py"]
 # practice:ovr grant b-20261213-1504-f1b2 on request b-20261213-1504-84fc: idle-desk inbox pointer fix, measured size
@@ -3769,6 +3770,7 @@ consumers = []
 name = "agent_ops.message"
 paths = [
     "plugin/scripts/agent_ops/message.py",
+    "plugin/scripts/agent_ops/message_ceiling.py",
     "plugin/scripts/agent_ops/message_composer.py",
     "plugin/scripts/agent_ops/message_deliver.py",
     "plugin/scripts/agent_ops/message_delivery.py",

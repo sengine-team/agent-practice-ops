@@ -727,6 +727,23 @@ def test_failed_host_after_a_hosts_only_install_does_not_claim_a_rollback(
     assert "the command is still on this build" in done.stderr
 
 
+def test_failed_restore_with_nothing_refused_blames_no_refused_build(
+    host: Host,
+) -> None:
+    first = host.publish({_PLAN: _contract(_LIVE)})
+    assert host.install("--delivers", _PLAN).returncode == 0
+    second = host.publish({"note.txt": "x\n"})
+    host.shim("ln", f'if [[ $* == *"/{first}/"* ]]; then exit 1; fi\nexec "$real" "$@"')
+    host.shim("agy", 'if [[ $* == "plugin install"* ]]; then exit 3; fi')
+
+    done = host.install("--host", "agy", "--delivers", _PLAN)
+
+    assert done.returncode != 0
+    assert host.installed() == second
+    assert "refused build" not in done.stderr
+    assert "could not restore the earlier command" in done.stderr
+
+
 def test_command_only_install_keeps_the_killed_host_unproven(host: Host) -> None:
     _ = host.publish({_PLAN: _contract(_LIVE)})
     assert host.install("--delivers", _PLAN).returncode == 0

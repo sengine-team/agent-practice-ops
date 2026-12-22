@@ -120,7 +120,12 @@ def _notify_oversee(
         prompt=lambda h, n, b: wake.prompt_with_watermark(
             queue,
             batch[0],
-            lambda: _prompt_oversee(h, n, b, owed),
+            lambda: wake.counted_send(
+                queue,
+                batch[0],
+                lambda: _prompt_oversee(h, n, b, owed),
+                _ptr.typed_nothing,
+            ),
             unread_ids=unread_ids,
         ),
         herdr=herdr,
