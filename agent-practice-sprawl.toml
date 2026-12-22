@@ -5106,6 +5106,20 @@ may_import = []
 consumers = []
 
 [[module]]
+name = "tests.gate_rehearsal"
+paths = []
+tests = [
+    "plugin/tests/test_install_rehearsal.py",
+    "plugin/tests/test_run_unit_gates.py",
+]
+budget_lines = 530
+reason = "Keep shared tests counted once across the modules they exercise."
+owns = "Rehearse the merge gates on both merge paths, and the install gates against a scratch install."
+capabilities = []
+may_import = []
+consumers = []
+
+[[module]]
 name = "agent_ops.verification"
 paths = [
     "plugin/scripts/agent_ops/verification_cli.py",
@@ -5121,7 +5135,9 @@ paths = [
     "plugin/scripts/agent_ops/verification_verify.py",
 ]
 tests = [
+    "plugin/tests/test_install_rehearsal.py",
     "plugin/tests/test_link_resolution_batch.py",
+    "plugin/tests/test_run_unit_gates.py",
     "plugin/tests/test_verification_full.py",
     "plugin/tests/test_verification_gates.py",
     "plugin/tests/test_verification_install.py",

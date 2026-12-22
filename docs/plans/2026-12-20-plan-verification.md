@@ -2,7 +2,7 @@
 kind: plan
 status: partial
 created: 2026-12-20
-last_verified: 2026-12-21
+last_verified: 2026-12-22
 ---
 
 # Prove whole plans shipped, and gate merge, install and live state on that proof
@@ -351,10 +351,15 @@ output.
 After install, the install path runs `plan verify --live` for the same plans. It
 compares each unit's verdict over the checks both modes ran with the pre-install
 receipt, and requires every `live` check to pass. A mismatch, a failed `live`
-check, or a live commit that differs from the candidate returns `refuse`.
-`scripts/install.bash` then rolls back through its existing `last rollback` path
-(`install.bash:172-280`), files a `blocker` brief with both receipt IDs, and
-leaves the plan status unchanged.
+check, or a live commit that differs from the candidate returns `refuse`. So does
+a gate that gives no result while the rule is set to enforce.
+
+`scripts/install.bash` runs this gate right after it links the command, before it
+touches any agent host, timer or service. A refusal therefore only has to put the
+command back. It restores the previous command, or the install before it when the
+refused commit was already installed. It then files a `blocker` brief with both
+receipt IDs and leaves the plan status unchanged. An install that is interrupted
+or fails at an agent host also puts the previous command back.
 
 ## The tool sets `implemented`; people do not
 
@@ -622,6 +627,11 @@ gate brief. The rehearsal must show:
 Keep enforcement off until all cases pass. Track v11 to v14 separately; the
 rehearsal does not replace their acceptance checks.
 
+`plugin/tests/test_install_rehearsal.py` runs these cases. Each test uses the real
+`install.sh`, a scratch HOME and a local bare origin, with all three rules set to
+enforce. The case for an absent unit edits the pre-install result, because both
+receipts read the contract from the same commit and cannot differ on their own.
+
 ## Rollout
 
 1. Land v1 to v4. Run the pilot and confirm the verdicts.
@@ -648,3 +658,170 @@ applied above. The three open questions were settled as follows.
 - **Time limits.** 30 minutes in total and 300 seconds per check. Receipts
   record each check's duration, `pytest` nodes are batched per plan, and the
   lead revisits the limits after two observe-mode installs.
+
+## Acceptance contract
+
+Three units need a note.
+
+- **v4** has no executable check. Its pilot commit `68e895e` is not in the published
+  history, so nobody can rerun those verdicts. The reviewer relies on the receipt
+  recorded before publication, `v-20261220-1616-9e62`.
+- **v6** stays `partial`. Garden does not yet report a repository whose local
+  target stays ahead of origin. The last check names the test that would prove
+  it.
+- **v14** is a rule in another repository, which no check kind can read.
+
+A manual unit reports `not-run`, so `--mark` refuses this plan while v4 and v14
+stay manual.
+
+```toml
+[[unit]]
+id = "v1"
+title = "Contract parser and plan lint"
+check = [
+  { kind = "pytest", node = "plugin/tests/test_verification_contract.py::test_all_kinds" },
+  { kind = "pytest", node = "plugin/tests/test_verification_contract.py::test_numbered_units" },
+  { kind = "pytest", node = "plugin/tests/test_verification_contract.py::test_invalid_checks" },
+  { kind = "pytest", node = "plugin/tests/test_verification_contract.py::test_duplicate_table_id" },
+  { kind = "pytest", node = "plugin/tests/test_verification_contract.py::test_lint_exit_status" },
+]
+
+[[unit]]
+id = "v2"
+title = "Commit-to-unit ledger"
+check = [
+  { kind = "pytest", node = "plugin/tests/test_verification_links.py::test_add_records_patch_id_and_fields" },
+  { kind = "pytest", node = "plugin/tests/test_verification_links.py::test_link_survives_rebase_by_patch_id_and_dispatch" },
+  { kind = "pytest", node = "plugin/tests/test_verification_links.py::test_two_patch_id_candidates_leave_link_unresolved" },
+  { kind = "pytest", node = "plugin/tests/test_verification_links.py::test_retract_cancels_without_editing_earlier_lines" },
+  { kind = "cli", argv = ["plugin/scripts/agent-ops", "plan", "links", "--help"], expect = "retract" },
+]
+
+[[unit]]
+id = "v3"
+title = "Scratch runner, receipts and verdicts"
+check = [
+  { kind = "pytest", node = "plugin/tests/test_verification_run.py::test_fixture_contract_gives_each_verdict" },
+  { kind = "pytest", node = "plugin/tests/test_verification_run.py::test_missing_test_node_fails_and_partial_counts_passes" },
+  { kind = "pytest", node = "plugin/tests/test_verification_run.py::test_regressed_against_prior_receipt" },
+  { kind = "pytest", node = "plugin/tests/test_verification_run.py::test_checks_write_only_inside_scratch_home" },
+  { kind = "pytest", node = "plugin/tests/test_verification_run.py::test_verdict_table_order" },
+  { kind = "pytest", node = "plugin/tests/test_verification_run.py::test_read_only_guard_allows_plan_verify" },
+]
+
+[[unit]]
+id = "v4"
+title = "Pilot contract and links"
+check = [
+  { kind = "manual", reviewer = "practice:ovr" },
+]
+
+[[unit]]
+id = "v5"
+title = "Claims, links and the pre-merge gate"
+check = [
+  { kind = "pytest", node = "plugin/tests/test_verification_gates.py::test_dispatch_cli_parses_repeatable_plan_and_unit" },
+  { kind = "pytest", node = "plugin/tests/test_verification_gates.py::test_passing_claim_is_shipped_at_gate_and_lands_link" },
+  { kind = "pytest", node = "plugin/tests/test_verification_gates.py::test_partial_unit_observe_records_would_refuse_and_info_brief" },
+  { kind = "pytest", node = "plugin/tests/test_verification_gates.py::test_partial_unit_enforce_holds_with_plan_unit" },
+  { kind = "pytest", node = "plugin/tests/test_verification_gates.py::test_dispatch_without_plan_links_is_untouched" },
+  { kind = "pytest", node = "plugin/tests/test_run_unit_gates.py::test_run_unit_missing_its_check_is_held_and_backed_out" },
+  { kind = "pytest", node = "plugin/tests/test_run_unit_gates.py::test_run_unit_passing_its_check_merges_and_is_linked" },
+]
+
+[[unit]]
+id = "v6"
+title = "Land and push protection"
+check = [
+  { kind = "pytest", node = "plugin/tests/test_verification_push.py::test_integrator_merge_pushes_to_origin" },
+  { kind = "pytest", node = "plugin/tests/test_verification_push.py::test_pipeline_land_pushes_to_origin_without_opt_in_flag" },
+  { kind = "pytest", node = "plugin/tests/test_verification_push.py::test_moved_origin_not_forced_files_blocker_and_holds_next_merge" },
+  { kind = "pytest", node = "plugin/tests/test_garden_unpushed.py::test_repo_ahead_of_origin_for_an_interval_is_reported" },
+]
+
+[[unit]]
+id = "v7"
+title = "Pre-install and post-install gates"
+check = [
+  { kind = "pytest", node = "plugin/tests/test_verification_install.py::test_pre_install_refuses_candidate_not_on_origin" },
+  { kind = "pytest", node = "plugin/tests/test_verification_install.py::test_pre_install_refuses_failed_fetch" },
+  { kind = "pytest", node = "plugin/tests/test_verification_install.py::test_pre_install_refuses_missing_delivers_and_regression" },
+  { kind = "pytest", node = "plugin/tests/test_verification_install.py::test_post_install_live_check_not_mismatch_and_failure_refuses" },
+  { kind = "pytest", node = "plugin/tests/test_install_rehearsal.py::test_claimed_merge_then_matching_install_passes" },
+  { kind = "pytest", node = "plugin/tests/test_install_rehearsal.py::test_partial_claim_is_held_with_its_failed_check_and_receipt" },
+  { kind = "pytest", node = "plugin/tests/test_install_rehearsal.py::test_feature_page_and_cli_drift_refuses_the_install" },
+  { kind = "pytest", node = "plugin/tests/test_install_rehearsal.py::test_failed_live_check_rolls_back_command_and_hosts" },
+  { kind = "pytest", node = "plugin/tests/test_install_rehearsal.py::test_changed_live_commit_rolls_back" },
+  { kind = "pytest", node = "plugin/tests/test_install_rehearsal.py::test_unit_absent_from_the_live_receipt_rolls_back" },
+  { kind = "pytest", node = "plugin/tests/test_install_rehearsal.py::test_post_install_gate_that_crashes_rolls_back" },
+  { kind = "pytest", node = "plugin/tests/test_install_rehearsal.py::test_install_brief_lists_a_plan_that_is_not_fully_shipped" },
+  { kind = "live", argv = ["agent-ops", "--help"], expect = "usage: agent-ops" },
+]
+
+[[unit]]
+id = "v8"
+title = "Tool-set status and nightly re-verify"
+check = [
+  { kind = "pytest", node = "plugin/tests/test_verification_status.py::test_mark_commits_status_on_a_branch_when_every_unit_shipped" },
+  { kind = "pytest", node = "plugin/tests/test_verification_status.py::test_mark_refuses_a_unit_that_is_not_shipped" },
+  { kind = "pytest", node = "plugin/tests/test_verification_status.py::test_mark_refuses_a_live_commit_not_on_origin" },
+  { kind = "pytest", node = "plugin/tests/test_verification_status.py::test_lint_refuses_hand_set_implemented_until_a_marking_receipt" },
+  { kind = "pytest", node = "plugin/tests/test_verification_status.py::test_frontmatter_only_change_keeps_the_contract_hash" },
+  { kind = "pytest", node = "plugin/tests/test_garden.py::test_garden_reverify_files_one_keyed_blocker_and_updates_it" },
+]
+
+[[unit]]
+id = "v9"
+title = "Diff tier, scoped recipe and Markdown parity"
+check = [
+  { kind = "pytest", node = "plugin/tests/test_verification_tier.py::test_docs_only_tier_skips_pytest_and_smoke" },
+  { kind = "pytest", node = "plugin/tests/test_verification_tier.py::test_localized_internal_edit_and_docs" },
+  { kind = "pytest", node = "plugin/tests/test_verification_tier.py::test_imported_name_edit_forces_full" },
+  { kind = "pytest", node = "plugin/tests/test_verification_tier.py::test_unmapped_policy_mode_and_thresholds_force_full" },
+  { kind = "pytest", node = "plugin/tests/test_verification_tier.py::test_missing_and_invalid_policy" },
+  { kind = "pytest", node = "plugin/tests/test_verification_tier.py::test_docs_scoped_matches_just_docs" },
+  { kind = "cli", argv = ["plugin/scripts/agent-ops", "verify", "--help"], expect = "--candidate" },
+]
+
+[[unit]]
+id = "v10"
+title = "Scoped evidence on both merge paths"
+check = [
+  { kind = "pytest", node = "plugin/tests/test_verification_tier.py::test_run_merge_evidence_pass_fail_and_holds" },
+  { kind = "pytest", node = "plugin/tests/test_verification_tier.py::test_dispatch_worktree_merge_runs_scoped_evidence" },
+  { kind = "pytest", node = "plugin/tests/test_run_unit_gates.py::test_run_unit_failing_scoped_evidence_is_blocked" },
+]
+
+[[unit]]
+id = "v11"
+title = "Batch verification and post-merge Sprawl"
+check = [
+  { kind = "pytest", node = "plugin/tests/test_verification_batch.py::test_run_integration_sprawl_failure_holds_landing" },
+  { kind = "pytest", node = "plugin/tests/test_verification_batch.py::test_dispatch_batch_checks_only_final_tip_and_preserves_worker_refs_until_resolved" },
+  { kind = "pytest", node = "plugin/tests/test_verification_batch.py::test_batch_unsafe_revert_queues_one_fixup_and_holds_new_merges" },
+  { kind = "pytest", node = "plugin/tests/test_verification_batch.py::test_registered_run_completes_only_after_exact_batch_result" },
+  { kind = "pytest", node = "plugin/tests/test_verification_batch_recovery.py::test_failed_original_fixup_rollback" },
+]
+
+[[unit]]
+id = "v12"
+title = "Exact full result at install and release"
+check = [
+  { kind = "pytest", node = "plugin/tests/test_dispatch_release.py::test_release_requires_exact_latest_full_result" },
+  { kind = "pytest", node = "plugin/tests/test_install_rehearsal.py::test_install_needs_a_full_result_for_the_exact_commit" },
+]
+
+[[unit]]
+id = "v13"
+title = "Worker prompt guidance"
+check = [
+  { kind = "pytest", node = "plugin/tests/test_run_unit_gates.py::test_worker_prompt_names_the_claimed_units" },
+]
+
+[[unit]]
+id = "v14"
+title = "Knowledge proposal for the acceptance rule"
+check = [
+  { kind = "manual", reviewer = "practice:ovr" },
+]
+```

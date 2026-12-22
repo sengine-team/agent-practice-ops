@@ -1,0 +1,464 @@
+"""Rehearse the merge, pre-install and post-install gates against a scratch install.
+
+Each test runs the real ``install.sh`` with its own HOME, a local bare origin and
+every gate set to enforce unless the test says otherwise.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+from agent_ops import (
+    briefs,
+    dispatch_worktree,
+    dispatch_worktree_merge,
+    merge_hold_gate,
+)
+from agent_ops.verification_links import LinkDraft, active_links, add_links
+
+_SOURCE = Path(__file__).resolve().parents[2]
+_PLAN = "docs/plans/sample.md"
+_PAGE = "docs/features/sample.md"
+_PROVIDERS = ".local/share/agent-practices/host-providers/agent-practice-ops"
+_RULES = ("plan-unit", "pre-install", "post-install")
+_LIVE = '{ kind = "live", argv = ["agent-ops", "--help"], expect = "usage:" }'
+_BAD_LIVE = _LIVE.replace("usage:", "NEVER PRINTED")
+_HELP = (
+    '{ kind = "cli", argv = ["plugin/scripts/agent-ops", "consolidate", "--help"],'
+    ' expect = "--division" }'
+)
+
+
+def _path(name: str) -> str:
+    return f'{{ kind = "path", path = "{name}" }}'
+
+
+def _contract(*checks: str) -> str:
+    return (
+        "# Sample\n\n## Units\n\n| id | title |\n| --- | --- |\n| u1 | Sample |\n\n"
+        '## Acceptance contract\n\n```toml\n[[unit]]\nid = "u1"\n'
+        f"check = [{', '.join(checks)}]\n```\n"
+    )
+
+
+def _script(path: Path, body: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _ = path.write_text(f"#!/usr/bin/env bash\n{body}\n", encoding="utf-8")
+    path.chmod(0o755)
+
+
+@dataclass(frozen=True)
+class Host:
+    """One scratch machine: a checkout, its bare origin and an empty HOME."""
+
+    root: Path
+
+    @property
+    def repo(self) -> Path:
+        return self.root / "r"
+
+    @property
+    def home(self) -> Path:
+        return self.root / "h"
+
+    @property
+    def state(self) -> Path:
+        return self.home / ".local/state/agent-ops"
+
+    @property
+    def command(self) -> Path:
+        return self.home / ".local/bin/agent-ops"
+
+    def git(self, *args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(self.repo), *args],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    def publish(self, files: dict[str, str], *, link: bool = True) -> str:
+        for name, text in files.items():
+            path = self.repo / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            _ = path.write_text(text, encoding="utf-8")
+        _ = self.git("add", "-A")
+        _ = self.git("commit", "-qm", "change")
+        _ = self.git("push", "-q", "origin", "master")
+        commit = self.git("rev-parse", "HEAD")
+        if link:
+            _ = add_links(LinkDraft(self.repo, (commit,), _PLAN, "u1", "d-0", "test"))
+        return commit
+
+    def install(self, *args: str) -> subprocess.CompletedProcess[str]:
+        hosts = () if "--host" in args else ("--cli-only",)
+        return subprocess.run(
+            [str(self.repo / "install.sh"), *hosts, *args],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=240,
+        )
+
+    def installed(self) -> str | None:
+        """The commit the installed command runs, or None when there is none."""
+        if not self.command.is_symlink():
+            return None
+        assert subprocess.run([self.command, "--help"], check=False).returncode == 0
+        return self.command.readlink().parents[2].name
+
+    def receipts(self, mode: str, commit: str) -> list[str]:
+        path = self.state / "verification/receipts.jsonl"
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        return [r["id"] for r in rows if (r["mode"], r["commit"]) == (mode, commit)]
+
+    def briefs(self, severity: str) -> list[briefs.Brief]:
+        found = briefs.list_briefs("agent-practice", state_dir=self.state)
+        return [b for b in found if b.severity == severity]
+
+    def host_calls(self) -> str:
+        """Every command the installer gave the agent host and Herdr stubs."""
+        logs = (self.root / "agy.log", self.root / "herdr.log")
+        return "".join(p.read_text(encoding="utf-8") for p in logs if p.exists())
+
+    def shim(self, name: str, body: str) -> None:
+        """Put a wrapper ahead of a real command; ``$real`` names the real one."""
+        real = shutil.which(name) or "false"
+        _script(self.root / "b" / name, f'real="{real}"\n{body}')
+
+
+def _set_rules(host: Host, mode: str) -> None:
+    path = host.home / ".config/agent-ops/config.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = "".join(f'{rule} = "{mode}"\n' for rule in _RULES)
+    _ = path.write_text(f"[rules]\n{lines}", encoding="utf-8")
+
+
+@pytest.fixture
+def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Host:
+    made = Host(tmp_path)
+    for path in (made.repo, made.home, tmp_path / "b", tmp_path / "t"):
+        path.mkdir()
+    for name in tuple(os.environ):
+        if name.startswith(("XDG_", "AOPS_", "GIT_")):
+            monkeypatch.delenv(name)
+    monkeypatch.setenv("HOME", str(made.home))
+    for name, sub in (("STATE", "state"), ("DATA", "share")):
+        monkeypatch.setenv(f"XDG_{name}_HOME", str(made.home / ".local" / sub))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(made.home / ".config"))
+    monkeypatch.setenv("TMPDIR", str(tmp_path / "t"))
+    monkeypatch.setenv("PATH", f"{tmp_path / 'b'}{os.pathsep}{os.environ['PATH']}")
+    for name in ("claude", "grok", "systemctl"):
+        made.shim(name, "exit 127")
+    for name in ("agy", "herdr"):
+        made.shim(name, f'printf "%s\\n" "$*" >>"{tmp_path}/{name}.log"')
+    _set_rules(made, "enforce")
+    skip = shutil.ignore_patterns("tests", "__pycache__", "dashboard_web")
+    for name in (".claude-plugin", ".agents/plugins", "plugin"):
+        _ = shutil.copytree(_SOURCE / name, made.repo / name, ignore=skip)
+    (made.repo / "scripts").mkdir()
+    for name in ("install.sh", "scripts/install.bash"):
+        _ = shutil.copy2(_SOURCE / name, made.repo / name)
+    origin = tmp_path / "o.git"
+    _ = subprocess.run(
+        ["git", "init", "-q", "--bare", "-b", "master", str(origin)], check=True
+    )
+    _ = made.git("init", "-q", "-b", "master")
+    _ = made.git("config", "user.name", "Test")
+    _ = made.git("config", "user.email", "test@example.invalid")
+    _ = made.git("remote", "add", "origin", str(origin))
+    return made
+
+
+def _assert_rolled_back(
+    host: Host,
+    done: subprocess.CompletedProcess[str],
+    refused: str,
+    restored: str | None,
+) -> briefs.Brief:
+    """The refused commit is not installed and one blocker names both receipts."""
+    assert done.returncode == 1, done.stderr
+    assert "rolled back" in done.stderr
+    assert host.installed() == restored
+    [blocker] = host.briefs("blocker")
+    assert refused[:12] in blocker.title
+    pre = re.search(r"pre_receipts=(\S+)", blocker.summary)
+    post = re.search(r"post_receipts=(\S+)", blocker.summary)
+    assert pre is not None
+    assert post is not None, blocker.summary
+    assert pre[1] in host.receipts("sha", refused)
+    assert post[1].startswith("v-")
+    return blocker
+
+
+def _claim(host: Host, dispatch: str, files: tuple[str, ...]) -> str:
+    """Build a dispatch that claims u1, then ask the integrator to merge it."""
+    made = dispatch_worktree.prepare_build_worktree(
+        host.repo, dispatch, "practice", f"agent-{dispatch}", state_dir=host.state
+    )
+    assert made is not None
+    record = dispatch_worktree.record_goal(made, "task", plan_links=((_PLAN, "u1"),))
+    assert record is not None
+    tree = Path(record.worktree)
+    for name in files:
+        _ = (tree / name).write_text("ok\n", encoding="utf-8")
+    for args in (("add", "."), ("commit", "-qm", "work")):
+        _ = subprocess.run(["git", "-C", str(tree), *args], check=True)
+    tip = subprocess.check_output(
+        ["git", "-C", str(tree), "rev-parse", "HEAD"], text=True
+    )
+    _ = briefs.add_brief(
+        briefs.BriefInput(
+            "practice",
+            f"gate: pass {dispatch}",
+            f"done commit: {tip.strip()}",
+            "info",
+            host.repo.name,
+            dispatch,
+        ),
+        state_dir=host.state,
+    )
+    return dispatch_worktree_merge.integrate_dispatch(
+        record, state_dir=host.state, agent_statuses={}
+    ).outcome
+
+
+def test_claimed_merge_then_matching_install_passes(host: Host) -> None:
+    checks = (_path("a.txt"), _path("b.txt"), _LIVE)
+    _ = host.publish({_PLAN: _contract(*checks)}, link=False)
+
+    assert _claim(host, "d-pass", ("a.txt", "b.txt")) == "merged"
+    [link] = active_links()
+    commit = host.git("rev-parse", "HEAD")
+    assert (link.unit, link.commit) == ("u1", commit)
+    assert host.git("rev-parse", "origin/master") == commit
+
+    done = host.install("--host", "agy", "--delivers", _PLAN)
+
+    assert done.returncode == 0, done.stderr
+    assert host.installed() == commit
+    assert host.receipts("sha", commit)
+    [live] = host.receipts("live", commit)
+    text = (host.state / "verification/receipts.jsonl").read_text(encoding="utf-8")
+    [row] = [r for r in map(json.loads, text.splitlines()) if r["id"] == live]
+    assert [unit["verdict"] for unit in row["units"]] == ["shipped"]
+    assert {check["outcome"] for check in row["units"][0]["checks"]} == {"pass"}
+    assert host.briefs("blocker") == []
+    assert "plugin install" in host.host_calls()
+
+
+def test_partial_claim_is_held_with_its_failed_check_and_receipt(host: Host) -> None:
+    before = host.publish({_PLAN: _contract(_path("a.txt"), _path("b.txt"))})
+
+    assert _claim(host, "d-part", ("a.txt",)) == "pending"
+
+    [hold] = merge_hold_gate.load_holds(host.state)
+    assert hold.reason == "plan-unit"
+    assert "u1 (partial)" in hold.detail
+    assert "b.txt" in hold.detail
+    assert "receipt v-" in hold.detail
+    assert host.git("rev-parse", "HEAD") == before
+
+
+def test_feature_page_and_cli_drift_refuses_the_install(host: Host) -> None:
+    first = host.publish({_PLAN: _contract(_LIVE), _PAGE: _contract(_HELP)})
+    _ = add_links(LinkDraft(host.repo, (first,), _PAGE, "u1", "d-0", "test"))
+    delivers = ("--delivers", _PLAN, "--delivers", _PAGE)
+    assert host.install(*delivers).returncode == 0
+    source = host.repo / "plugin/scripts/agent_ops/consolidate_cli.py"
+    text = source.read_text(encoding="utf-8")
+    assert '"--division"' in text
+    changed = host.publish(
+        {
+            "plugin/scripts/agent_ops/consolidate_cli.py": text.replace(
+                '"--division"', '"--group", dest="division"'
+            )
+        }
+    )
+
+    done = host.install(*delivers)
+
+    assert done.returncode == 1
+    assert f"regressed unit {_PAGE}#u1" in done.stderr
+    assert host.installed() == first
+    assert not (host.home / _PROVIDERS / changed).exists()
+
+
+def test_failed_live_check_rolls_back_command_and_hosts(host: Host) -> None:
+    first = host.publish({_PLAN: _contract(_path("install.sh"), _LIVE)})
+    assert host.install("--delivers", _PLAN).returncode == 0
+    second = host.publish({_PLAN: _contract(_path("install.sh"), _BAD_LIVE)})
+
+    done = host.install("--host", "agy", "--delivers", "none")
+
+    blocker = _assert_rolled_back(host, done, second, first)
+    assert host.receipts("live", second)[0] in blocker.summary
+    assert f"live check failed for {_PLAN}#u1" in blocker.summary
+    # The refused commit must not stay registered with an agent host either.
+    assert "install" not in host.host_calls()
+
+
+def test_changed_live_commit_rolls_back(host: Host) -> None:
+    first = host.publish({_PLAN: _contract(_LIVE)})
+    assert host.install("--delivers", _PLAN).returncode == 0
+    second = host.publish({"note.txt": "x\n"})
+    # Another writer repoints the command straight after this install links it.
+    old = host.home / _PROVIDERS / first / "plugin/scripts/agent-ops"
+    host.shim(
+        "ln",
+        f'"$real" "$@"\nif [[ $* == *"{second}"* ]]; then '
+        f'"$real" -sfnT -- "{old}" "${{@: -1}}"; fi',
+    )
+
+    done = host.install("--delivers", _PLAN)
+
+    blocker = _assert_rolled_back(host, done, second, first)
+    assert f"live commit {first[:12]} differs" in blocker.summary
+    assert host.receipts("live", first)[-1] in blocker.summary
+
+
+def test_unit_absent_from_the_live_receipt_rolls_back(host: Host) -> None:
+    first = host.publish({_PLAN: _contract(_LIVE)})
+    assert host.install("--delivers", _PLAN).returncode == 0
+    second = host.publish({"note.txt": "x\n"})
+    # Give the pre-install receipt a unit that the live run will not report.
+    add_unit = (
+        "import json,sys;p=sys.argv[1];d=json.load(open(p));"
+        "d['receipts'][0]['units'].append({'id':'u2','checks':[]});"
+        "json.dump(d,open(p,'w'))"
+    )
+    host.shim(
+        "python3",
+        'for word in "$@"; do if [[ $word == *agent-ops-pre-gate* ]]; then pre=$word; fi; done\n'
+        'if [[ $* == *post-gate.json* ]]; then "$real" -c '
+        f'"{add_unit}" "$pre"; fi\nexec "$real" "$@"',
+    )
+
+    done = host.install("--delivers", _PLAN)
+
+    blocker = _assert_rolled_back(host, done, second, first)
+    assert f"unit {_PLAN}#u2 missing from post-install receipt" in blocker.summary
+
+
+def test_install_needs_a_full_result_for_the_exact_commit(host: Host) -> None:
+    policy = "version = 1\nenabled = true\n"
+    commit = host.publish(
+        {_PLAN: _contract(_LIVE), "agent-ops-verification.toml": policy}
+    )
+
+    done = host.install("--delivers", _PLAN)
+
+    assert done.returncode == 1
+    assert f"Missing full ci verification for {commit}" in done.stderr
+    assert host.installed() is None
+
+
+def test_install_brief_lists_a_plan_that_is_not_fully_shipped(host: Host) -> None:
+    commit = host.publish({_PLAN: _contract(_path("install.sh"), _path("gone.txt"))})
+
+    done = host.install("--delivers", "none")
+
+    assert done.returncode == 0, done.stderr
+    [brief] = host.briefs("info")
+    assert commit[:12] in brief.title
+    assert f"partial_plans={_PLAN}" in brief.summary
+
+
+def test_refused_first_install_leaves_no_command(host: Host) -> None:
+    commit = host.publish({_PLAN: _contract(_path("install.sh"), _BAD_LIVE)})
+
+    done = host.install("--delivers", "none")
+
+    _ = _assert_rolled_back(host, done, commit, None)
+
+
+def test_reinstalling_a_bad_commit_rolls_back_to_the_one_before(host: Host) -> None:
+    first = host.publish({_PLAN: _contract(_path("install.sh"), _LIVE)})
+    assert host.install("--delivers", _PLAN).returncode == 0
+    second = host.publish({_PLAN: _contract(_path("install.sh"), _BAD_LIVE)})
+    _set_rules(host, "observe")
+    assert host.install("--delivers", "none").returncode == 0
+    assert host.installed() == second
+    assert host.briefs("blocker") == []
+    assert any("would-refuse" in b.title for b in host.briefs("info"))
+    _set_rules(host, "enforce")
+
+    done = host.install("--delivers", "none")
+
+    _ = _assert_rolled_back(host, done, second, first)
+
+
+def test_refused_install_keeps_the_regression_baseline(host: Host) -> None:
+    first = host.publish({_PLAN: _contract(_path("a.txt"), _LIVE), "a.txt": "a\n"})
+    assert host.install("--delivers", _PLAN).returncode == 0
+    _ = host.publish({_PLAN: _contract(_path("a.txt"), _BAD_LIVE)})
+    assert host.install("--delivers", "none").returncode == 1
+    (host.repo / "a.txt").unlink()
+    _ = host.publish({_PLAN: _contract(_path("a.txt"), _LIVE)})
+
+    done = host.install("--delivers", "none")
+
+    assert done.returncode == 1, done.stderr
+    assert f"regressed unit {_PLAN}#u1: was shipped on live" in done.stderr
+    assert host.installed() == first
+
+
+def test_post_install_gate_that_crashes_rolls_back(host: Host) -> None:
+    first = host.publish({_PLAN: _contract(_LIVE)})
+    assert host.install("--delivers", _PLAN).returncode == 0
+    second = host.publish({"note.txt": "x\n"})
+    host.shim(
+        "python3",
+        'if [[ $* == *post-gate.json* ]]; then echo crashed >&2; exit 1; fi\nexec "$real" "$@"',
+    )
+
+    done = host.install("--delivers", _PLAN)
+
+    assert done.returncode == 1
+    assert host.installed() == first
+    [blocker] = host.briefs("blocker")
+    assert second[:12] in blocker.title
+    assert host.receipts("sha", second)[0] in blocker.summary
+    assert "no result" in blocker.summary
+
+
+def test_interrupted_check_puts_the_previous_command_back(host: Host) -> None:
+    first = host.publish({_PLAN: _contract(_LIVE)})
+    assert host.install("--delivers", _PLAN).returncode == 0
+    _ = host.publish({"note.txt": "x\n"})
+    host.shim(
+        "python3",
+        'if [[ $* == *post-gate.json* ]]; then kill -TERM $PPID; exit 0; fi\nexec "$real" "$@"',
+    )
+
+    done = host.install("--delivers", _PLAN)
+
+    assert done.returncode == -15
+    assert host.installed() == first
+
+
+def test_blocker_that_cannot_be_filed_is_printed(host: Host) -> None:
+    first = host.publish({_PLAN: _contract(_LIVE)})
+    assert host.install("--delivers", _PLAN).returncode == 0
+    _ = host.publish({_PLAN: _contract(_path("install.sh"), _BAD_LIVE)})
+    _ = shutil.rmtree(host.state / "briefs", ignore_errors=True)
+    _ = (host.state / "briefs").write_text("not a directory\n", encoding="utf-8")
+
+    done = host.install("--delivers", "none")
+
+    assert done.returncode == 1
+    assert host.installed() == first
+    assert "could not file" in done.stderr
+    assert "post_receipts=v-" in done.stderr
+
+
+if sys.platform == "darwin":
+    pytest.skip("the installer needs GNU coreutils", allow_module_level=True)

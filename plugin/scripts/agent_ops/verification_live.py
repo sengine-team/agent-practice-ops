@@ -7,6 +7,8 @@ import re
 import shutil
 from pathlib import Path
 
+from agent_ops.verification_link_git import repository_ids
+from agent_ops.verification_receipt import last_verdicts, receipts_for
 from agent_ops.verification_verify import VerifyRequest, verify_commit
 
 _HEX_SHA = re.compile(r"^[0-9a-f]{40}$")
@@ -50,3 +52,17 @@ def verify_live(
     """Verify the installed agent-ops commit and run live checks against it."""
     binary, sha = resolve_live_binary(live_binary)
     return verify_commit(request, sha, "live", live_binary=binary, now=now)
+
+
+def latest_live_verdicts(root: Path, plan: str) -> dict[str, str]:
+    """Verdicts on the installed commit; a rolled-back install left later ones."""
+    try:
+        installed = resolve_live_binary()[1]
+    except ValueError:
+        installed = ""  # Nothing is installed yet.
+    live = [
+        row
+        for row in receipts_for(str(root), plan, repository_ids)
+        if row.get("mode") == "live"
+    ]
+    return last_verdicts([r for r in live if r.get("commit") == installed] or live)
