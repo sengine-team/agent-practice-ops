@@ -155,9 +155,9 @@ def pre_tool_reason(environ: Mapping[str, str], call: PreToolCall) -> str:
     is_dispatched = bool(environ.get("AGENT_OPS_DISPATCH_ID"))
     if not (is_dispatched or is_leader(environ)):
         return ""
-    from agent_ops import isolation_sprawl, release_mode
-
     if call.is_shell:
+        from agent_ops import release_mode
+
         reason = release_mode.shell_reason(
             environ, call.command, call.cwd, dispatched=is_dispatched
         )
@@ -165,6 +165,8 @@ def pre_tool_reason(environ: Mapping[str, str], call: PreToolCall) -> str:
             return reason
     if call.leader_handoff_write:
         return ""
+    from agent_ops import isolation_sprawl
+
     reason = isolation_sprawl.main_sprawl_reason(call.is_shell, call.command, call.cwd)
     check = _check_dispatched if is_dispatched else _check_route
     return reason or check(environ, call)

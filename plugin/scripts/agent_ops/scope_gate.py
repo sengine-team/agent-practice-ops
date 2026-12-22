@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, final
 
 from agent_ops import (
+    ledger,
     modules,
     scope_gate_plan,
     scope_gate_prefetch,
@@ -105,8 +106,6 @@ def _deny_logged(
     signature = hashlib.sha256(raw.encode()).hexdigest()[:16]
     folder = units.units_dir(Path(scope.run.units_repo or ""), scope.run.id)
     if folder is not None and session.last_deny_signature != signature:
-        from agent_ops import ledger
-
         ledger.append(
             folder,
             "hook-deny",
@@ -591,8 +590,6 @@ def _blocked_reply(
     if folder is None:
         return ""
     latest = None
-    from agent_ops import ledger
-
     for entry in ledger.read(folder):
         if entry.kind == ledger.BLOCKED and entry.fields.get("unit") == unit:
             latest = entry

@@ -155,14 +155,14 @@ def owner_question_reason(
     role = guards_base.role_of(environ)
     if role == "exempt":
         return ""
+    from agent_ops import divisions
+
     mode_key = HOST_MODES.get(host)
     if routed and not (worker_only and role == "worker"):
         mode_key = ("owner_question_route", "observe")
         code, reason = ("worker", _WORKER) if role == "worker" else ("route", _ROUTE)
     else:
         code, reason = _check(host, role, tool_input)
-    from agent_ops import divisions
-
     fields: dict[str, object] = {
         "division": guards_base.division_of(environ) or divisions.OVERSEE_DIVISION,
         "role": role,

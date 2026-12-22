@@ -24,6 +24,7 @@ from agent_ops import (
     gitrun,
     hook_binding,
     isolation,
+    ledger,
     ops_telemetry,
     paths,
     release_guard,
@@ -69,6 +70,7 @@ from agent_ops.hosts import (
     wrap_text,
     write_paths,
 )
+from agent_ops.notify import Notice, notify, undeclared_report
 from agent_ops.prebrief_audit import HOOK_LIMIT_SECONDS, STOP_DEADLINE, stop_reason
 from agent_ops.progress import progress_stamp
 from agent_ops.runs import (
@@ -303,8 +305,6 @@ def _reply(
             return mode_gate.route_stop_reply(call, session_id, session, run, event.now)
         return ""
     ident = run.id if run is not None else session_id
-    from agent_ops.notify import undeclared_report
-
     report = run.report if run is not None else undeclared_report(session_id)
     text = _held_text(status, session, ident, report, decision)
     if call.name == "PreToolUse":
@@ -641,8 +641,6 @@ def log_stall(decision: Decision, session_id: str, run: Run | None, now: float) 
     )
     if folder is None:
         return
-    from agent_ops import ledger
-
     for rule in rules:
         ledger.append(
             folder,
@@ -675,8 +673,6 @@ def _judge(
     record(decision, session, run, now)
     log_stall(decision, session_id, run, now)
     _log_would(decision, event, session, session_id, run)
-    from agent_ops.notify import Notice, notify
-
     if decision.action == "pause":
         notify(
             run, Notice("pause", decision.reason), session_id=session_id, runner=runner
@@ -740,18 +736,21 @@ def _pre_tool_block(call: HookInput, host: Host, environ: Mapping[str, str]) -> 
         call.tool_input,
         leader_handoff_write=_leader_handoff_write(call, environ),
     )
+    # Import each check only while nothing has denied: a failed import must not
+    # discard a denial already made.
     reason = isolation.pre_tool_reason(environ, iso_call)
-    from agent_ops import guards
+    if not reason:
+        from agent_ops import guards
 
-    reason = reason or guards.owner_question(host, environ, call)
+        reason = guards.owner_question(host, environ, call)
     if not reason and call.is_shell and (cmd := call.command):
         blocked = host == "grok" and release_guard.blocks_release(cmd)
         segs = release_guard.subcommands(cmd)
-        from agent_ops import message_guard
+        reason = shell_deny_reason(host, environ, cmd, segs, default_denied=blocked)
+        if not reason:
+            from agent_ops import message_guard
 
-        reason = shell_deny_reason(
-            host, environ, cmd, segs, default_denied=blocked
-        ) or message_guard.deny_reason(cmd)
+            reason = message_guard.deny_reason(cmd)
     if not reason:
         from agent_ops import preempt_hook
 

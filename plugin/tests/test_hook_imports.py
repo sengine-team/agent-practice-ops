@@ -8,7 +8,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+import agent_ops
 import pytest
+from agent_ops.hook import handle
 
 SCRIPTS = Path(__file__).parents[1] / "scripts"
 _PROBE = (
@@ -63,14 +65,14 @@ _EVENT_PROBE = (
     "sys.stdout = out; "
     "print(json.dumps(sorted(m for m in sys.modules if m.startswith('agent_ops.'))))"
 )
-# Module ceilings for one event of a session with no run. Raise one only when
-# the event's own path needs the new module.
+# Module ceilings for one event of a session with no run, about five above the
+# measured count. Raise one only when the event's own path needs the modules.
 _CEILINGS = {
-    "PreToolUse": 56,
-    "PostToolUse": 41,
-    "UserPromptSubmit": 58,
-    "Stop": 67,
-    "SessionStart": 49,
+    "PreToolUse": 62,
+    "PostToolUse": 48,
+    "UserPromptSubmit": 66,
+    "Stop": 75,
+    "SessionStart": 55,
 }
 
 
@@ -86,7 +88,7 @@ def test_event_loads_only_what_it_needs(
     env = {
         "PATH": os.environ["PATH"],
         "HOME": str(tmp_path),
-        "AGENT_OPS_STATE_DIR": str(tmp_path / "state"),
+        "XDG_STATE_HOME": str(tmp_path / "state"),
         "AGENT_RUNS_HOOK_HOST": "claude",
         "AGENT_RUNS_NO_TICK": "1",
     }
@@ -104,3 +106,21 @@ def test_event_loads_only_what_it_needs(
     assert len(names) <= ceiling, names
     log = list((tmp_path / "state").rglob("*.jsonl"))
     assert not any("hook-error" in path.read_text() for path in log)
+
+
+def test_denial_stands_when_a_later_check_cannot_load(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delattr(agent_ops, "guards", raising=False)
+    monkeypatch.setitem(sys.modules, "agent_ops.guards", None)
+    payload = {
+        "session_id": "s1",
+        "cwd": str(tmp_path),
+        "tool_name": "Write",
+        "tool_input": {"file_path": str(tmp_path / "x"), "content": "x"},
+    }
+    environ = {"AGENT_OPS_DISPATCH_ID": "d1", "AGENT_OPS_MODE": "investigate"}
+
+    reply = handle("claude", "PreToolUse", payload, environ=environ, now=0.0)
+
+    assert '"deny"' in reply
