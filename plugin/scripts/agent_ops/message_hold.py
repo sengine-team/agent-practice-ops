@@ -10,6 +10,7 @@ from agent_ops import message_receipts as receipts
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
     from agent_ops.message_pointer import Desks, HerdrRun, PointerResult
 
@@ -61,6 +62,20 @@ def flush[R: HerdrRun](
     # Tells Garden that the mark waits only for ``resume``. Garden may read at any
     # time, so it is replaced or removed once, after the pass knows the answer.
     only_held = desks.mark(queue).with_suffix(".held")
+    try:
+        return _pass(desks, queue, keep, only_held)
+    except BaseException:
+        # A leftover file would hide a stuck allowed notice from Garden.
+        only_held.unlink(missing_ok=True)
+        raise
+
+
+def _pass[R: HerdrRun](
+    desks: Desks[R],
+    queue: str,
+    keep: Callable[[Notice], bool] | None,
+    only_held: Path,
+) -> list[PointerResult]:
     if keep is None:
         results = pointer.flush(desks, queue)
         only_held.unlink(missing_ok=True)

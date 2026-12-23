@@ -775,7 +775,7 @@ def test_kind_wake_refuses_unresolved_slash_address(
     assert (code, p["ok"], p["detail"]) == (
         1,
         False,
-        "unsafe message recipient 'no/such/pane'",
+        "no desk or pane matches 'no/such/pane'",
     )
 
 

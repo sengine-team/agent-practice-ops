@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from agent_ops import message, message_idle, wake
+from agent_ops import divisions, message, message_idle, wake
 from agent_ops import message_walky as walky
 from agent_ops.commands import make_runner
 from agent_ops.message_composer import send_followup
@@ -26,9 +26,13 @@ def deliver_wake(request: DeliveryRequest) -> MessageResult:
     herdr = request.herdr if request.herdr is not None else make_runner("herdr")
     recipient = _wake_recipient(request, herdr)
     if not recipient:
-        return _err(
-            request, message.FailureSpec(f"unsafe message recipient {request.target!r}")
+        # An answering Herdr proves a retry has nobody to reach.
+        answered = herdr(["agent", "list"]).returncode == 0
+        refusal = message.FailureSpec(
+            f"no desk or pane matches {request.target!r}",
+            status=("refused", "target-gone")[answered],
         )
+        return _err(request, refusal)
     wid, werr = _queue_wake(recipient, request)
     if werr:
         return _err(request, message.FailureSpec(werr, wake_id=wid))
@@ -134,7 +138,8 @@ def _wake_recipient(request: DeliveryRequest, herdr: Runner) -> str:
         name = message_idle.resolved_name(pane, herdr)
     name = name or _walky_wake_name(request, herdr)
     if not name and (":" in target or "/" in target):
-        return ""
+        desk = divisions.find_desk(target, divisions.load_divisions())
+        return divisions.agent_name(desk) if desk else ""
     cand = name or pane or target
     return (
         cand if cand and all(c.isprintable() and c not in "/\\" for c in cand) else ""

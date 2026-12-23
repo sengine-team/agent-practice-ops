@@ -34,6 +34,7 @@ from agent_ops import (
     message_delivery,
     message_focus_idle,
     message_pointer,
+    message_receipts,
     message_screen,
     offload_return,
     offload_return_collect,
@@ -1745,6 +1746,71 @@ def test_a_timed_retry_holds_ordinary_work_for_a_paused_division(
     [prompt] = desk.prompts()
     assert "Sent body" in prompt[3]
     assert "Ordinary work" not in prompt[3]
+
+
+def _wake(target: str) -> int:
+    args = ["message", target, "--kind", "wake", "--subject"]
+    return cli.main([*args, "Please look at this now", "--body", "Body"])
+
+
+@pytest.mark.parametrize("target", ["med:ovr", "ovr:med", "ovr-med"])
+def test_a_wake_reaches_a_stopped_desk_by_any_of_its_names(
+    desk: Desk, target: str
+) -> None:
+    config = Path(os.environ["XDG_CONFIG_HOME"]) / "agent-ops" / "config.toml"
+    with config.open("a", encoding="utf-8") as stream:
+        _ = stream.write('[divisions.media]\nshort = "med"\n')
+
+    assert _wake(target) == 0
+
+    [item] = handoffs.list_handoffs(inbox=True)
+    assert (item.division, item.title) == ("media", "Message for ovr-med")
+
+
+@pytest.mark.parametrize("target", ["w9:p9", "nobody:ovr"])
+def test_a_wake_to_an_unknown_target_leaves_nothing_to_retry(
+    desk: Desk, capsys: Cap, target: str
+) -> None:
+    assert _wake(target) == 1
+    assert f"no desk or pane matches '{target}'" in capsys.readouterr().err
+
+    [receipt] = message_receipts.list_receipts()
+    assert not message_receipts.undelivered(receipt)
+
+
+def test_a_refusal_while_herdr_is_down_keeps_its_retry(desk: Desk) -> None:
+    request = message.DeliveryRequest(
+        "w9:p9",
+        "Please look at this now",
+        "Body",
+        "wake",
+        herdr=lambda _: CommandResult(1, ""),
+    )
+
+    _ = message_delivery.send(request)
+
+    [receipt] = message_receipts.list_receipts()
+    assert message_receipts.undelivered(receipt)
+
+
+def test_a_pass_that_raises_leaves_no_held_file(
+    desk: Desk, capsys: Cap, monkeypatch: MP
+) -> None:
+    _held_work(desk, capsys)
+    _sleep_pass(monkeypatch, capsys)
+    held = wake.pointer_mark("sysadmin").with_suffix(".held")
+    assert held.exists()
+
+    def broken(*_args: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(message_pointer, "release", broken)
+    with pytest.raises(OSError, match="disk full"):
+        _ = message_delivery.flush_pointers(
+            herdr=make_runner("herdr"), hold_paused=division_pause.TIMED_NOTICES
+        )
+
+    assert not held.exists()
 
 
 def _inbox(division: str, title: str) -> str:
