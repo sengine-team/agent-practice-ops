@@ -145,10 +145,14 @@ docs-scoped *paths:
     fi
     just docs
     agent-practice-sprawl plan-lint --root .
-    just agent-practice-sprawl
+    just sprawl
 
-agent-practice-sprawl *args:
+sprawl *args:
     agent-practice-sprawl check --strict --no-update "$@"
+
+# Run read-only Sprawl audit against per-language base standards and integration-point complexity.
+sprawl-audit *args:
+    @agent-practice-sprawl audit "$@"
 
 test-install:
     bash tests/pytest-scratch.bash
@@ -183,7 +187,7 @@ _test-isolated:
     bash scripts/ci-isolated.bash suite
 
 [doc("Run CI with the sandbox-sensitive tests in a Linux guest and all others locally.")]
-ci-isolated: lint typecheck _selection-check _test-isolated test-install test-remote-workspace docs agent-practice-sprawl
+ci-isolated: lint typecheck _selection-check _test-isolated test-install test-remote-workspace docs sprawl
 
 ci:
     @base="${TMPDIR:-}"; \
@@ -199,7 +203,7 @@ ci:
     just ci-checks
 
 [private]
-ci-checks: lint typecheck _selection-check _ci-tests test-install test-remote-workspace docs agent-practice-sprawl
+ci-checks: lint typecheck _selection-check _ci-tests test-install test-remote-workspace docs sprawl
 
 [doc("Run ci.yml's macos-latest job in the SimBox macOS guest: Intel macOS, not arm64, and only while the owner is logged in. Leaves it running; pass --stop to shut it down.")]
 ci-macos *args:
