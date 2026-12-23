@@ -9,7 +9,7 @@ codex = "gpt-6.1-terra"
 
 [strength.balanced]
 agy = "gemini-4-neon-low"
-claude = "claude-opus-5-5"
+claude = "claude-sonnet-5-5"
 codex = "gpt-6.2-sol"
 
 [effort.medium]

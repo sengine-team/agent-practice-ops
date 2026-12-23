@@ -3,12 +3,13 @@
 This is an audit trail, not a security boundary: the quoted words are the
 session's own claim. The record therefore names the session as the actor.
 
-Only Claude Code and Codex sessions are accepted. Grok and Antigravity set a
-session ID in headless runs too and give no sign that tells the two apart.
+Claude Code, Codex, and Antigravity CLI sessions are accepted. Grok sets a
+session ID in headless runs too and gives no sign that tells the two apart.
 """
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
@@ -20,6 +21,7 @@ from agent_ops.runs import (
     load_run,
     load_session,
     log_event,
+    resolve_session,
     session_unreadable,
 )
 
@@ -137,13 +139,21 @@ def _session_refusal(session: str) -> str:
     return ""
 
 
+def _interactive_sessions(environ: Mapping[str, str]) -> list[str]:
+    sessions = calling_sessions(environ)
+    if agy := environ.get("ANTIGRAVITY_CONVERSATION_ID", "").strip():
+        with contextlib.suppress(ValueError):
+            sessions.append(resolve_session(agy))
+    return sessions
+
+
 def _automated(environ: Mapping[str, str], desk: DeskCheck) -> str:
     """Why this caller is not an interactive session, or ``""``."""
     if inside := [key for key in _AUTOMATED_ENVS if environ.get(key, "").strip()]:
         return f"{', '.join(inside)} is set"
-    sessions = calling_sessions(environ)
+    sessions = _interactive_sessions(environ)
     if not sessions:
-        return "no Claude or Codex session ID is set"
+        return "no Claude, Codex, or Antigravity session ID is set"
     if reason := claude_refusal(environ) or codex_refusal(environ):
         return reason
     for session in sessions:
@@ -162,7 +172,7 @@ def direction(
         raise ValueError(f"{OPTION} needs the owner's words; they are blank.")
     if reason := _automated(environ, desk):
         raise ValueError(f"{OPTION} is only for an interactive session: {reason}.")
-    return OwnerDirection(words.strip(), calling_sessions(environ)[0])
+    return OwnerDirection(words.strip(), _interactive_sessions(environ)[0])
 
 
 def hint(environ: Mapping[str, str], desk: DeskCheck) -> str:

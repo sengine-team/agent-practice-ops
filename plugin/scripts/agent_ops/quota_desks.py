@@ -46,10 +46,10 @@ def pick_oversee(
 ) -> tuple[Kind, tuple[str, ...]]:
     """Resolve a standing desk pin or select a quota-eligible model.
 
-    General Staff (``oversee``) prefers agy at gemini-4-neon-low on every
-    start; other providers are used only when quota-select rejects agy.
-    Division leaders rotate providers and tiers by ``slot``. Kinds in
-    ``exclude`` or under the quota floor are skipped.
+    General Staff (``oversee``) autoselects from the balanced low-effort pool
+    (agy, claude, codex) on every start. Division leaders rotate providers
+    and tiers by ``slot``. Kinds in ``exclude`` or under the quota floor are
+    skipped.
     """
     kind, model = host_pin.desk_pin()
     requested = parse_kind(explicit_kind)
@@ -87,7 +87,7 @@ def _pool_pick(
         return None
     kinds = host_pin.DESK_POOL_KINDS
     if role == "oversee":
-        tier, effort, preferred = "balanced", "low", "agy"
+        tier, effort, preferred = "balanced", "low", None
     else:
         tier, effort = (("fast", "medium"), ("balanced", "low"))[
             (slot // len(kinds)) % 2
@@ -109,13 +109,20 @@ def _pool_pick(
     ]
     args += [flag for kind in exclude for flag in ("--exclude", kind)]
     quota = make_runner(QUOTA_SELECT_BIN)
-    excluded = [
-        flag
-        for kind in kinds
-        if kind != preferred and kind not in exclude
-        for flag in ("--exclude", kind)
-    ]
-    for excluded_kinds in (excluded, []):
+    attempts: tuple[list[str], ...] = (
+        ([],)
+        if preferred is None
+        else (
+            [
+                flag
+                for kind in kinds
+                if kind != preferred and kind not in exclude
+                for flag in ("--exclude", kind)
+            ],
+            [],
+        )
+    )
+    for excluded_kinds in attempts:
         result = quota([*args, *excluded_kinds])
         data = loads_object(result.stdout) if result.returncode == 0 else None
         kind = parse_kind(data.get("kind")) if data is not None else None

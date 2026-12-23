@@ -282,6 +282,21 @@ def test_an_interactive_thread_under_exec_or_the_shared_daemon_is_refused(
     assert cli.main(["hold", "release", _hold().id, *SAID]) == 1
 
 
+def test_interactive_antigravity_session_is_accepted(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
+    monkeypatch.delenv("CLAUDE_CODE_ENTRYPOINT")
+    monkeypatch.setenv("ANTIGRAVITY_CONVERSATION_ID", "agy-owner-1")
+    hold = _hold()
+    assert cli.main(["hold", "release", hold.id, *SAID]) == 0, capsys.readouterr().err
+    [done] = merge_holds.load_holds()
+    assert done.released_by == "session agy-owner-1"
+    assert done.release_note == 'owner directed (session agy-owner-1): "release it"'
+    [event] = _directed()
+    assert (event["owner_said"], event["session"]) == ("release it", "agy-owner-1")
+
+
 def test_unreadable_session_file_is_refused(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

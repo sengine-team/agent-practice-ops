@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 
 _CODEX_SOL_MED = ("-m", "gpt-6.2-sol", "-c", "model_reasoning_effort=medium")
-_CLAUDE_OPUS_LOW = ("--model", "claude-opus-5-5", "--effort", "low")
+_CLAUDE_SONNET_LOW = ("--model", "claude-sonnet-5-5", "--effort", "low")
 
 
 def test_standing_pool_rotates_across_six_models(
@@ -55,7 +55,7 @@ def test_standing_pool_rotates_across_six_models(
         ("claude", ("--model", "claude-sonnet-5-5", "--effort", "medium")),
         ("codex", ("-m", "gpt-6.1-terra", "-c", "model_reasoning_effort=medium")),
         ("agy", ("--model", "gemini-4-neon-low")),
-        ("claude", _CLAUDE_OPUS_LOW),
+        ("claude", _CLAUDE_SONNET_LOW),
         ("codex", (*_CODEX_SOL_MED[:-1], "model_reasoning_effort=low")),
         picks[0],
     ]
@@ -93,7 +93,7 @@ def _profile_quota(
     return quota
 
 
-def test_general_staff_stays_on_neon_low_across_repeated_starts(
+def test_general_staff_autoselects_balanced_low_pool(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[list[str]] = []
@@ -103,6 +103,8 @@ def test_general_staff_stays_on_neon_low_across_repeated_starts(
     picks = {quota_select.pick_oversee("oversee", slot=i) for i in range(9)}
     assert picks == {("agy", ("--model", "gemini-4-neon-low"))}
     assert all(c[c.index("--strength") + 1] == "balanced" for c in calls)
+    assert all(c[c.index("--effort") + 1] == "low" for c in calls)
+    assert all("claude" not in c and "codex" not in c for c in calls)
 
 
 def test_general_staff_falls_back_when_agy_quota_is_exhausted(
@@ -112,8 +114,11 @@ def test_general_staff_falls_back_when_agy_quota_is_exhausted(
     monkeypatch.setattr(
         quota_desks, "make_runner", lambda *_a: _profile_quota({"agy"}, calls)
     )
-    assert quota_select.pick_oversee("oversee", slot=3) == ("claude", _CLAUDE_OPUS_LOW)
-    assert quota_select.pick_desk_fallback("oversee") == ("claude", _CLAUDE_OPUS_LOW)
+    assert quota_select.pick_oversee("oversee", slot=3) == (
+        "claude",
+        _CLAUDE_SONNET_LOW,
+    )
+    assert quota_select.pick_desk_fallback("oversee") == ("claude", _CLAUDE_SONNET_LOW)
 
 
 def test_general_staff_explicit_kind_overrides_neon_default(
