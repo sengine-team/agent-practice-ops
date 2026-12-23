@@ -391,7 +391,10 @@ def test_every_pointer_flush_says_what_a_paused_desk_holds() -> None:
             if not isinstance(node, ast.Call):
                 continue
             called = ast.unparse(node.func).rpartition(".")[2]
-            said = any(word.arg == "hold_paused" for word in node.keywords)
+            said = any(
+                word.arg == "hold_paused" and ast.unparse(word.value) != "()"
+                for word in node.keywords
+            )
             if called == "flush_pointers" and not said:
                 unsaid.append(f"{source.name}:{node.lineno}")
     assert unsaid == []

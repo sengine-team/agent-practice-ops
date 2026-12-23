@@ -309,17 +309,32 @@ def test_work_held_by_a_pause_raises_no_stale_pointer(
     mark = wake.pointer_mark("sysadmin")
     _write(mark, "ovr-sys")
 
-    _ = message_delivery.flush_pointers(
-        herdr=lambda _: CommandResult(1, ""),
-        hold_paused=division_pause.TIMED_NOTICES,
-    )
+    def held_pass() -> None:
+        _ = message_delivery.flush_pointers(
+            herdr=lambda _: CommandResult(1, ""),
+            hold_paused=division_pause.TIMED_NOTICES,
+        )
 
     def stale() -> list[str]:
         later = mark.stat().st_mtime + 7300
         found = scan_comms(paths.state_dir(), divisions.load_divisions(), now=later)
         return [line for line in found if "pointer" in line]
 
+    held_pass()
     assert stale() == []
+    # Garden may scan while a pass runs, or list a file that a pass then removes.
+    during: list[list[str]] = []
+    unread_batch = wake.unread_batch
+
+    def scan_then_read(queue: str) -> tuple[tuple[str, ...], str]:
+        during.append(stale())
+        return unread_batch(queue)
+
+    mark.with_name("gone.held").symlink_to("missing")
+    monkeypatch.setattr(wake, "unread_batch", scan_then_read)
+    held_pass()
+    assert during
+    assert not any(during)
     _write(store, "[]")
     [finding] = stale()
     assert "stale pointer" in finding

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import os
 import tempfile
@@ -83,8 +84,10 @@ def write_atomic(path: Path, text: str) -> None:
 
 def paused_holds(folder: Path, paused: Collection[str]) -> set[Path]:
     """Marks under ``folder`` that wait only for a paused division's ``resume``."""
-    return {
-        held.with_suffix(".pointer")
-        for held in folder.glob("*.held")
-        if held.read_text(encoding="utf-8") in paused
-    }
+    marks: set[Path] = set()
+    for held in folder.glob("*.held"):
+        # A pointer pass may remove the file after the listing.
+        with contextlib.suppress(FileNotFoundError):
+            if held.read_text(encoding="utf-8") in paused:
+                marks.add(held.with_suffix(".pointer"))
+    return marks
