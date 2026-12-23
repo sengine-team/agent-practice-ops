@@ -89,7 +89,13 @@ def request_handoff(div: divisions.Division, leader: Leader, runner: Runner) -> 
         )
         if sent.error:
             return sent.error
+        asked = sent.detail
     else:
         _ = wake.arm_pointer(div.name, leader.name, (prior,))
-    pointers = message_delivery.flush_pointers(div.name, herdr=runner)
+        asked = prior.id
+    # A paused desk gets this request and none of its held work.
+    allowed = (*wake.TIMED_NOTICES, asked)
+    pointers = message_delivery.flush_pointers(
+        div.name, herdr=runner, hold_paused=allowed
+    )
     return next((r.detail for r in pointers if not r.typed), "")

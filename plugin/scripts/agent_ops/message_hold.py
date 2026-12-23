@@ -30,8 +30,8 @@ def keep_for(
 ) -> Callable[[Notice], bool] | None:
     """Which notices may be typed now, or None when nothing is held back.
 
-    ``notices`` are the pause and resume texts; empty means an ordinary pass.
-    A paused desk still gets those, and what ``agent-ops message`` queued.
+    ``notices`` are the texts or IDs a paused desk still gets, beside what
+    ``agent-ops message`` queued; empty means nothing is held.
     """
     if not notices:
         return None
@@ -47,7 +47,7 @@ def keep_for(
         # The ID of a sent message hashes its recipient and subject.
         recipient = item.title.removeprefix("Message for ")
         sent = (f"message:{recipient}:{subject}" for subject in subjects)
-        return item.message in notices or any(
+        return not {item.message, item.id}.isdisjoint(notices) or any(
             wake.receipt_id(item.division, "", key) == item.id for key in sent
         )
 

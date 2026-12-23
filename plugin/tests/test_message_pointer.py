@@ -19,12 +19,14 @@ from agent_ops import (
     cli_parallel,
     decision_records,
     desk_cli,
+    desk_handoff,
     desk_hook,
     desk_notices,
     desk_sleep,
     desk_wake,
     dispatch_worktree,
     division_pause,
+    division_ready_stall,
     divisions,
     handoffs,
     inbox_cutover,
@@ -36,11 +38,13 @@ from agent_ops import (
     message_screen,
     offload_return,
     offload_return_collect,
+    oversee,
     paths,
     wake,
 )
-from agent_ops.commands import CommandResult
+from agent_ops.commands import CommandResult, make_runner
 from agent_ops.jsontypes import JsonObject
+from agent_ops.rotate_policy import Leader
 
 type Cap = pytest.CaptureFixture[str]
 type MP = pytest.MonkeyPatch
@@ -1714,6 +1718,67 @@ def test_the_tick_timer_holds_ordinary_work_for_a_paused_division(
     _pause_sys(False)
     run()
     assert len(desk.prompts()) == 1
+
+
+def _held_work(desk: Desk, capsys: Cap) -> None:
+    desk.set("working")
+    _queue("Ordinary work")
+    _ = _deliver(capsys)
+    desk.set()
+    _pause_sys()
+
+
+@pytest.mark.parametrize("path", ["rotate", "tick wake", "start", "brief"])
+def test_every_automatic_flush_holds_ordinary_work_for_a_paused_division(
+    desk: Desk, capsys: Cap, monkeypatch: MP, path: str
+) -> None:
+    _held_work(desk, capsys)
+    if path == "rotate":
+        monkeypatch.setattr(oversee, "cmd_oversee_args", lambda *_: 0)
+        monkeypatch.setattr(division_ready_stall, "check_plan_units", lambda *_: None)
+        args = argparse.Namespace(rotate=True, handoff_pane="")
+        assert desk_cli.oversee_cmd(args, pytest.fail, time.time()) == 0
+    elif path == "start":
+        args = argparse.Namespace(spawn_route=True)
+        assert desk_cli.start_cmd(lambda *_: 0, args, time.time(), ".") == 0
+    elif path == "tick wake":
+        assert not wake.flush_pointer("sysadmin")
+    else:
+        assert desk_notices.wake_notice("sysadmin", "brief:b-1", "Brief", flush=True)
+
+    assert desk.prompts() == []
+
+
+def test_a_paused_desk_gets_the_sleep_request_and_nothing_else(
+    desk: Desk, capsys: Cap
+) -> None:
+    _held_work(desk, capsys)
+    division = divisions.load_divisions()["sysadmin"]
+    leader = Leader(None, division, "sys:ovr", "w1", "idle", name="ovr-sys")
+
+    assert not desk_handoff.request_handoff(division, leader, make_runner("herdr"))
+
+    [prompt] = desk.prompts()
+    assert "sys:ovr is idle and will sleep" in prompt[3]
+    assert "Ordinary work" not in prompt[3]
+
+
+def test_a_timed_retry_holds_ordinary_work_for_a_paused_division(
+    desk: Desk, capsys: Cap, monkeypatch: MP
+) -> None:
+    _held_work(desk, capsys)
+    with monkeypatch.context() as broken:
+        failed = wake.WakeResult("failed", "ovr-sys", detail="disk full")
+        broken.setattr(wake, "wake_agent", lambda *_a, **_k: failed)
+        args = ["message", "ovr-sys", "--kind", "wake", "--subject"]
+        assert cli.main([*args, "Please look at this now", "--body", "Sent body"])
+    assert desk.prompts() == []
+
+    assert cli.main(["message", "check-stale"]) == 0
+
+    [prompt] = desk.prompts()
+    assert "Sent body" in prompt[3]
+    assert "Ordinary work" not in prompt[3]
 
 
 def _inbox(division: str, title: str) -> str:

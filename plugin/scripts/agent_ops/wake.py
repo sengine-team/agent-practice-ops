@@ -19,6 +19,7 @@ from agent_ops import wake_sends as _wc
 
 STUCK_HANDOFF_SECONDS = _ws.STUCK_HANDOFF_SECONDS
 PRIORITIES, paused_divisions = handoffs.PRIORITIES, handoffs.paused_divisions
+TIMED_NOTICES = handoffs.TIMED_NOTICES
 normalize_priority, priority_rank = handoffs.normalize_priority, handoffs.priority_rank
 escalate_stale_messages = _ws.escalate_stale_messages
 register_stale_check = _ws.register_stale_check

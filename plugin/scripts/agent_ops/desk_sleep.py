@@ -8,6 +8,7 @@ from agent_ops import (
     desk_screen,
     divisions,
     message_delivery,
+    wake,
 )
 from agent_ops.runs import log_event
 
@@ -95,5 +96,6 @@ def start_cmd[T](
 ) -> int:
     code = run(args, moment, cwd)
     if code == 0 and getattr(args, "spawn_route", False):
-        _ = message_delivery.flush_pointers()
+        texts = wake.TIMED_NOTICES
+        _ = message_delivery.flush_pointers(hold_paused=texts)
     return code

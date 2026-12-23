@@ -122,7 +122,7 @@ def _sleep(args: argparse.Namespace) -> int:
     if not opts.dry_run and not getattr(args, "divisions", []):
         # The dispatcher tick can be off; this timer is then the only regular pass.
         try:
-            desk_handoffs.flush_oversee_wake(time.time(), sleeping=True)
+            desk_handoffs.flush_oversee_wake(time.time())
         except (handoffs.MigrationError, OSError) as exc:
             print(f"agent-ops: {exc}", file=sys.stderr)
     herdr, loaded = make_runner("herdr"), divisions.load_divisions()

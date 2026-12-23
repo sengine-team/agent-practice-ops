@@ -32,7 +32,8 @@ def deliver_wake(request: DeliveryRequest) -> MessageResult:
     wid, werr = _queue_wake(recipient, request)
     if werr:
         return _err(request, message.FailureSpec(werr, wake_id=wid))
-    typed = flush_pointers(wake.queue_for(recipient), herdr)
+    queue = wake.queue_for(recipient)
+    typed = flush_pointers(queue, herdr, hold_paused=request.hold)
     notes = ["queued durable inbox receipt", *map(summary, typed)]
     notes += _limit_note(wake.queue_for(recipient), wid)
     detail = "; ".join(notes)

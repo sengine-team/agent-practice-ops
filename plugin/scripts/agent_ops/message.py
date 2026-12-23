@@ -60,6 +60,8 @@ class DeliveryRequest:
     collie: Runner | None = None
     herdr: Runner | None = None
     priority: MessagePriority = "normal"
+    hold: tuple[str, ...] = ()
+    """Non-empty on a timer's retry: paused desks get only sent messages."""
 
 
 @dataclass(frozen=True)

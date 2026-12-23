@@ -120,7 +120,8 @@ The default is 20 minutes. `plugin/systemd/agent-ops-desk-sleep.timer` runs
 types owed inbox pointers into desks that are awake and idle, so a message that
 woke a desk reaches it even while the dispatcher tick is off. `--dry-run` types
 nothing. For a paused division this pass types only pause and resume notices and
-messages sent with `agent-ops message --kind wake`; other work stays owed until
+messages sent with `agent-ops message --kind wake`, plus the sleep request of an
+idle desk; other work stays owed until
 [`divisions resume`](division-pause.md). Workers of a paused division are not
 held. A wake message sent to a paused desk that is awake delivers its held work
 with it. With `sleep_timer = true`,

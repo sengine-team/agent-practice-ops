@@ -35,9 +35,9 @@ def _oversee_owed(mark: Path) -> str:
     return token if token in ("chat", "wake") else ""
 
 
-def flush_oversee_wake(moment: float, *, sleeping: bool = False) -> None:
-    """``sleeping`` marks a timed pass, which leaves paused work owed."""
-    _ = _delivery.flush_pointers(hold_paused=division_pause.timed_hold(sleeping))
+def flush_oversee_wake(moment: float) -> None:
+    """The timers' pass over every desk; paused divisions' work stays owed."""
+    _ = _delivery.flush_pointers(hold_paused=division_pause.TIMED_NOTICES)
     _ = flush_oversee(moment)
 
 
@@ -151,7 +151,9 @@ def _flush_queue(queue: str, herdr: Runner | None, realert: str) -> bool:
     results = (
         flush_oversee(herdr=herdr, realert=realert)
         if queue == divisions.OVERSEE_DIVISION
-        else _delivery.flush_pointers(queue, herdr)
+        else _delivery.flush_pointers(
+            queue, herdr, hold_paused=division_pause.TIMED_NOTICES
+        )
     )
     return any(
         r.queue == queue and r.typed and (not realert or realert in r.notified)

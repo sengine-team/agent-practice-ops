@@ -47,6 +47,7 @@ if TYPE_CHECKING:
 from agent_ops.handoff_create import add_handoff as add_handoff
 
 paused_divisions = division_pause.paused
+TIMED_NOTICES = division_pause.TIMED_NOTICES
 
 
 def oversee_inbox_fenced() -> bool:

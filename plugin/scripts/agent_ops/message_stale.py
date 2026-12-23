@@ -90,8 +90,15 @@ def _retry(
                 )
                 live = receipts.update_receipt(live, update, root=root)
             return live, False
+    # "" is no notice's text or ID, so it allows nothing beside sent messages.
+    hold = () if manual else ("",)
     req = DeliveryRequest(
-        rec.target, rec.subject, rec.body, kind=_kind(rec.kind), priority=rec.priority
+        rec.target,
+        rec.subject,
+        rec.body,
+        kind=_kind(rec.kind),
+        priority=rec.priority,
+        hold=hold,
     )
     opts = SendOptions(
         rec.delivery_mode, rec.timeout_minutes, rec.id, now, root, manual

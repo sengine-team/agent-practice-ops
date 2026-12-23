@@ -60,7 +60,9 @@ def wake_notice(div: str, key: str, body: str, *, flush: bool = False) -> bool:
             _ = (
                 desk_handoffs.flush_oversee()
                 if found is None
-                else message_delivery.flush_pointers(cat)
+                else message_delivery.flush_pointers(
+                    cat, hold_paused=division_pause.TIMED_NOTICES
+                )
             )
     return res.outcome == "queued"
 
@@ -109,10 +111,12 @@ def garden[T](
         div = found.name if found else handoffs.canonical_division(raw)
         if div not in handoffs.paused_divisions():
             _ = deliver(division=div, now=moment)
-            _ = message_delivery.flush_pointers(div)
+            _ = message_delivery.flush_pointers(
+                div, hold_paused=division_pause.TIMED_NOTICES
+            )
     if getattr(args, "notify", False):
         if getattr(args, "wake", False):
-            desk_handoffs.flush_oversee_wake(moment, sleeping=True)
+            desk_handoffs.flush_oversee_wake(moment)
         else:
             texts = division_pause.TIMED_NOTICES
             _ = message_delivery.flush_pointers(hold_paused=texts)
@@ -122,5 +126,5 @@ def garden[T](
 def decisions(run: Callable[[], int], args: object, moment: float) -> int:
     code = run()
     if (code, getattr(args, "decisions_command", "")) == (0, "tick"):
-        desk_handoffs.flush_oversee_wake(moment, sleeping=True)
+        desk_handoffs.flush_oversee_wake(moment)
     return code

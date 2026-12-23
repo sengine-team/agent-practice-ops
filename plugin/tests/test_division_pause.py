@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import time
 from dataclasses import replace
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -21,6 +23,7 @@ from agent_ops import (
     dispatch_worktree_integration,
     dispatch_worktree_store,
     division_pause,
+    divisions,
     handoffs,
     handoffs_deliver,
     handoffs_orders,
@@ -39,7 +42,6 @@ from test_desks import divs as divs
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from pathlib import Path
 
     from agent_ops.commands import Runner
     from agent_ops.dispatch_worker import DispatchOptions, DispatchResult
@@ -378,3 +380,18 @@ def test_repeat_pause_sends_no_second_notice(divs: desks.Divs) -> None:
     del divs
     assert len(_pause_notices(desks.FakeHerdr(leader="working"))) == 1
     assert _pause_notices(desks.FakeHerdr(leader="working")) == []
+
+
+def test_every_pointer_flush_says_what_a_paused_desk_holds() -> None:
+    """A new caller must choose: see "Pointer flushes" in division-pause.md."""
+    unsaid: list[str] = []
+    for source in Path(divisions.__file__).parent.rglob("*.py"):
+        tree = ast.parse(source.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            called = ast.unparse(node.func).rpartition(".")[2]
+            said = any(word.arg == "hold_paused" for word in node.keywords)
+            if called == "flush_pointers" and not said:
+                unsaid.append(f"{source.name}:{node.lineno}")
+    assert unsaid == []

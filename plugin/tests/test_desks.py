@@ -303,9 +303,8 @@ def test_a_full_sleep_pass_first_delivers_owed_messages(
     assert divs
     order: list[str] = []
 
-    def flush(moment: float, *, sleeping: bool) -> None:
+    def flush(moment: float) -> None:
         assert moment > 0
-        assert sleeping
         order.append("flush")
         if error is not None:
             raise error
@@ -661,7 +660,7 @@ def test_dispatch_queue_and_clean_wait_info_briefs_stay_quiet(
     mp(
         desk_notices.message_delivery,
         "flush_pointers",
-        lambda q="": flushed.append(q) or [],
+        lambda q="", **_k: flushed.append(q) or [],
     )
     oversee_flushed: list[bool] = []
     mp(
@@ -758,7 +757,7 @@ def test_oversee_and_start_wrappers_flush_pointers_selectively(
         desk_handoffs, "flush_oversee_wake", lambda _m: flushed.append("oversee")
     )
     monkeypatch.setattr(
-        message_delivery, "flush_pointers", lambda: flushed.append("ptr") or []
+        message_delivery, "flush_pointers", lambda **_k: flushed.append("ptr") or []
     )
     monkeypatch.setattr(
         desk_cli.division_ready_stall,
