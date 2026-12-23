@@ -76,3 +76,8 @@ def configure_handoff_parser(cmd: argparse.ArgumentParser) -> None:
     _ = del_cmd.add_argument(
         "--skip-messages", action="store_true", help="skip held message receipts"
     )
+    _ = del_cmd.add_argument(
+        "--timed",
+        action="store_true",
+        help="a timer's pass: type no ordinary work into paused desks",
+    )

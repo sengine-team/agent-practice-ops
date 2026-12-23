@@ -14,6 +14,7 @@ from agent_ops import (
     desk_rearm,
     desk_sleep,
     desk_wake,
+    division_pause,
     division_ready_stall,
     divisions,
     divisions_hierarchy,
@@ -183,5 +184,6 @@ def notify_outcomes(notices: Sequence[tuple[str, str, str]]) -> None:
                     changed = True
             if changed:
                 desk_wake.write_notice_state(path, seen)
-    _ = message_delivery.flush_pointers()
+    texts = division_pause.TIMED_NOTICES
+    _ = message_delivery.flush_pointers(hold_paused=texts)
     _ = desk_handoffs.flush_oversee()

@@ -37,8 +37,7 @@ def _oversee_owed(mark: Path) -> str:
 
 def flush_oversee_wake(moment: float, *, sleeping: bool = False) -> None:
     """``sleeping`` marks a timed pass, which leaves paused work owed."""
-    texts = division_pause.TIMED_NOTICES if sleeping else ()
-    _ = _delivery.flush_pointers(hold_paused=texts)
+    _ = _delivery.flush_pointers(hold_paused=division_pause.timed_hold(sleeping))
     _ = flush_oversee(moment)
 
 
@@ -69,7 +68,8 @@ def notify(args: Namespace, moment: float) -> tuple[str, int]:
             handoffs.list_handoffs(division, inbox=True), moment
         )
         print(f"Inbox queued: {len(unread)} eligible unread notice(s).")
-        results = _delivery.flush_pointers(division)
+        texts = division_pause.timed_hold(getattr(args, "timed", False) is True)
+        results = _delivery.flush_pointers(division, hold_paused=texts)
         for result in results:
             if not result.typed and result.detail.startswith("no Herdr agent matched"):
                 _ = desk_hook.wake(result.queue, "inbox")

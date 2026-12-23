@@ -83,7 +83,7 @@ def test_preload_once_and_preserve_schedule(tmp_path: Path) -> None:
         "dispatch-queue drain",
         "layout --no-home",
         "divisions --report --refresh",
-        "handoff deliver",
+        "handoff deliver --timed",
     ]
 
 

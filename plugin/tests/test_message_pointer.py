@@ -18,6 +18,7 @@ from agent_ops import (
     cli,
     cli_parallel,
     decision_records,
+    desk_cli,
     desk_hook,
     desk_notices,
     desk_sleep,
@@ -1677,15 +1678,42 @@ def test_a_held_pass_releases_a_send_that_was_never_confirmed(
     assert len(desk.prompts()) == 1
 
 
+@pytest.mark.parametrize("division", ["sys", ""])
 def test_explicit_deliver_still_types_into_a_paused_division(
-    desk: Desk, capsys: Cap
+    desk: Desk, capsys: Cap, division: str
 ) -> None:
     desk.set("working")
     _queue("Ordinary work")
     _ = _deliver(capsys)
     desk.set()
     _pause_sys()
-    assert "Pane notified: 1 pointer(s)." in _deliver(capsys)
+    assert "Pane notified: 1 pointer(s)." in _deliver(capsys, division)
+
+
+@pytest.mark.parametrize("flush", ["timer deliver", "tick outcomes"])
+def test_the_tick_timer_holds_ordinary_work_for_a_paused_division(
+    desk: Desk, capsys: Cap, flush: str
+) -> None:
+    def run() -> None:
+        if flush == "tick outcomes":
+            desk_cli.notify_outcomes(())
+        else:
+            args = ["handoff", "deliver", "--skip-messages", "--timed"]
+            assert cli.main(args) == 0
+        _ = capsys.readouterr()
+
+    desk.set("working")
+    _queue("Ordinary work")
+    _ = _deliver(capsys)
+    desk.set()
+    _pause_sys()
+
+    run()
+
+    assert desk.prompts() == []
+    _pause_sys(False)
+    run()
+    assert len(desk.prompts()) == 1
 
 
 def _inbox(division: str, title: str) -> str:

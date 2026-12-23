@@ -48,7 +48,7 @@ STEPS = (
     Step("dispatch_queue", ("dispatch-queue", "drain")),
     Step("layout", ("layout", "--no-home")),
     Step("divisions", ("divisions", "--report", "--refresh"), discard_output=True),
-    Step("handoff", ("handoff", "deliver")),
+    Step("handoff", ("handoff", "deliver", "--timed")),
 )
 LAUNCHER = Path(__file__).resolve().parents[1] / "agent-ops"
 

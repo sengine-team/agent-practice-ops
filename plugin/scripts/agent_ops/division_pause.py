@@ -27,6 +27,11 @@ RESUME_NOTICE = (
 TIMED_NOTICES = (PAUSE_NOTICE, RESUME_NOTICE)
 
 
+def timed_hold(timed: bool) -> tuple[str, ...]:
+    """What ``flush_pointers`` holds back by: nothing unless ``timed``."""
+    return TIMED_NOTICES if timed else ()
+
+
 class RunPlace(Protocol):
     """The parts of a run record that name its repository."""
 
