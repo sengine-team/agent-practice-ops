@@ -330,6 +330,24 @@ Some tools read an environment variable instead:
 | `AGENT_OPS_MAIN_HOST` | `scripts/remote-unit.py` | Short name of the coordinating host |
 | `AGENT_OPS_REMOTE_HOST` | `scripts/remote-workspace.bash` | SSH name of the remote worker host |
 
+### Weekly portfolio scorecard
+
+After the full scan, `agent-sprawl-full-scan.service` runs `agent-practice-sprawl portfolio` when
+`~/.config/agent-practice-sprawl/portfolio.toml` exists. The report goes to
+`~/.local/state/agent-practice-sprawl/portfolio/latest.md`. The service fails if either step fails, and its journal
+names the step. `roots` names folders whose direct children are Git repositories:
+
+```toml
+# Scans the repositories directly under this folder.
+roots = ["~/.config/agent-practice-sprawl/portfolio-repos"]
+exclude = []
+```
+
+The file cannot turn off the osv.dev lookup, so the service does it for the scorecard step: it names a scanner that
+does not exist, sets `UV_OFFLINE` and `npm_config_offline`, and runs the step under `unshare -rn`, which needs
+unprivileged user namespaces. A tool that is not cached is reported unavailable. A manual
+`agent-practice-sprawl portfolio` has none of this and sends lockfile package names and versions to osv.dev.
+
 ### Release workers
 
 A release worker may create exactly the tags and push exactly the refs its dispatcher named, and nothing else. A division leader uses it only for a release the owner approved, naming the repo, the tag and the commit:

@@ -49,7 +49,8 @@ Run `TMPDIR=/var/tmp just smoke` from the repository root. The fixture provides 
 
 - `./install.sh --sprawl-full-scan-timer` copies the weekly full-scan service and timer. Enabling the timer is a
   separate action. If the service cannot rename its result into place, it reports failure and preserves the previous
-  JSON file.
+  JSON file. An install also refreshes copied full-scan units without enabling or disabling the timer. The same service
+  then runs the [weekly portfolio scorecard](../../plugin/README.md#weekly-portfolio-scorecard).
 - A CLI install that excludes Claude leaves its host registration alone. When `claude` and `jq` are available, a
   different Claude marketplace path can trigger an advisory warning. The warning alone does not fail the install.
 
