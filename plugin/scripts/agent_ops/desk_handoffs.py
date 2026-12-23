@@ -36,9 +36,9 @@ def _oversee_owed(mark: Path) -> str:
 
 
 def flush_oversee_wake(moment: float, *, sleeping: bool = False) -> None:
-    """``sleeping`` is the timed sleep pass, which leaves paused work owed."""
-    texts = (division_pause.PAUSE_NOTICE, division_pause.RESUME_NOTICE)
-    _ = _delivery.flush_pointers(hold_paused=texts if sleeping else ())
+    """``sleeping`` marks a timed pass, which leaves paused work owed."""
+    texts = division_pause.TIMED_NOTICES if sleeping else ()
+    _ = _delivery.flush_pointers(hold_paused=texts)
     _ = flush_oversee(moment)
 
 

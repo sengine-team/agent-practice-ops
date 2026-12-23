@@ -39,7 +39,7 @@ notified_batches, record_notified = _wn.notified_batches, _wn.record_notified
 receipt_id, keyed_receipt_id = _wp.receipt_id, _wp.keyed_receipt_id
 notified_mark, pointer_queues = _wn.notified_mark, _wn.pointer_queues
 pointer_lock, pointer_mark = _wn.pointer_lock, _wn.pointer_mark
-pointer_request = _wn.pointer_request
+pointer_request, paused_holds = _wn.pointer_request, _wn.paused_holds
 prompt_with_watermark = _wn.prompt_with_watermark
 forget_notified, keep_mark = _wn.forget_notified, _wn.keep_mark
 

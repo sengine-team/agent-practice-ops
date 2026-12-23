@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
 from agent_ops.wake_pointer_files import file_lock as _lock
 from agent_ops.wake_pointer_files import notified_mark as notified_mark
+from agent_ops.wake_pointer_files import paused_holds as paused_holds
 from agent_ops.wake_pointer_files import pointer_lock as pointer_lock
 from agent_ops.wake_pointer_files import pointer_mark as pointer_mark
 from agent_ops.wake_pointer_files import pointer_queues as pointer_queues

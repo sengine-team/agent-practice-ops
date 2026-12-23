@@ -23,6 +23,8 @@ RESUME_NOTICE = (
     " are superseded. Pick up pending handoffs and ready work now. Respect any"
     " merge holds that remain open."
 )
+# The notices a timed pass still types into a paused desk.
+TIMED_NOTICES = (PAUSE_NOTICE, RESUME_NOTICE)
 
 
 class RunPlace(Protocol):

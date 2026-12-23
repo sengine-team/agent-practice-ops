@@ -57,16 +57,27 @@ def keep_for(
 def flush[R: HerdrRun](
     desks: Desks[R], queue: str, keep: Callable[[Notice], bool] | None
 ) -> list[PointerResult]:
-    """Flush ``queue``, leaving its mark while unread work may be held back."""
-    if keep is None or not wake.unread_notices(queue):
+    """Flush ``queue``, leaving its mark while unread work is held back."""
+    # Tells Garden that the mark waits only for ``resume``.
+    only_held = desks.mark(queue).with_suffix(".held")
+    only_held.unlink(missing_ok=True)
+    if keep is None:
         return pointer.flush(desks, queue)
+    # A kill mid-send leaves a watermark that would hide an allowed notice.
+    pointer.release(desks.mark(queue), queue, desks.forget)
+    if not set(wake.unread_batch(queue)[0]) - set(desks.unread(queue)[0]):
+        return pointer.flush(desks, queue)
+    results: list[PointerResult] = []
+    if desks.unread(queue)[0]:
+        mark = desks.mark(queue)
+        target, realert = wake.pointer_request(mark)
+        results = pointer.flush(desks, queue)
+        # A re-alert is spent once typed; restoring it would type it every pass.
+        spent = any(r.typed and realert in r.notified for r in results)
+        kept = f"{target}\n{realert}" if realert and not spent else target
+        wake.keep_mark(mark, kept or queue)
     if not desks.unread(queue)[0]:
-        return []
-    mark = desks.mark(queue)
-    target, realert = wake.pointer_request(mark)
-    results = pointer.flush(desks, queue)
-    # A re-alert is spent once typed; restoring it would type it every pass.
-    spent = any(result.typed and realert in result.notified for result in results)
-    kept = f"{target}\n{realert}" if realert and not spent else target
-    wake.keep_mark(mark, kept or queue)
+        name = queue.removeprefix("agent:")
+        found = divisions.find_desk(name, divisions.load_divisions())
+        _ = only_held.write_text(found.name if found else queue, encoding="utf-8")
     return results

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 from agent_ops import handoffs
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Collection, Generator
     from contextlib import AbstractContextManager
 
 
@@ -79,3 +79,12 @@ def write_atomic(path: Path, text: str) -> None:
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
+
+
+def paused_holds(folder: Path, paused: Collection[str]) -> set[Path]:
+    """Marks under ``folder`` that wait only for a paused division's ``resume``."""
+    return {
+        held.with_suffix(".pointer")
+        for held in folder.glob("*.held")
+        if held.read_text(encoding="utf-8") in paused
+    }

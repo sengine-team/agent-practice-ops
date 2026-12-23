@@ -8,7 +8,16 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import divisions, garden, message_screen, paths, wake
+from agent_ops import (
+    division_pause,
+    divisions,
+    garden,
+    handoffs,
+    message_delivery,
+    message_screen,
+    paths,
+    wake,
+)
 from agent_ops.commands import CommandResult
 from agent_ops.dispatch_worktree_store import (
     DispatchWorktree,
@@ -284,3 +293,33 @@ def test_stuck_desk_gives_one_finding_not_two(
     assert [f.split(" [")[0] for f in found if "[media]" in f] == [
         "comms: stale pointer >30m"
     ]
+
+
+def test_work_held_by_a_pause_raises_no_stale_pointer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENT_OPS_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    config = '[divisions.sysadmin]\nshort = "sys"\n'
+    _write(tmp_path / "config/agent-ops/config.toml", config)
+    store = divisions.state_path() / "paused-divisions.json"
+    _write(store, json.dumps([{"division": "sysadmin", "since": 1.0}]))
+    item = handoffs.HandoffInput("sysadmin", "Ordinary work", "m", inbox=True)
+    _ = handoffs.add_handoff(item)
+    mark = wake.pointer_mark("sysadmin")
+    _write(mark, "ovr-sys")
+
+    _ = message_delivery.flush_pointers(
+        herdr=lambda _: CommandResult(1, ""),
+        hold_paused=division_pause.TIMED_NOTICES,
+    )
+
+    def stale() -> list[str]:
+        later = mark.stat().st_mtime + 7300
+        found = scan_comms(paths.state_dir(), divisions.load_divisions(), now=later)
+        return [line for line in found if "pointer" in line]
+
+    assert stale() == []
+    _write(store, "[]")
+    [finding] = stale()
+    assert "stale pointer" in finding

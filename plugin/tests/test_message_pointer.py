@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import stat
@@ -1602,6 +1603,74 @@ def test_sleep_pass_types_pause_and_resume_notices(
     assert desk_notices.wake_notice("sysadmin", "k", notice)
     desk.set()
     _pause_sys()
+
+    _sleep_pass(monkeypatch, capsys)
+
+    assert len(desk.prompts()) == 1
+
+
+def _timed(flush: str) -> None:
+    if flush == "decisions":
+        args = argparse.Namespace(decisions_command="tick")
+        _ = desk_notices.decisions(lambda: 0, args, time.time())
+        return
+    args = argparse.Namespace(notify=True, wake=flush == "garden-wake")
+    _ = desk_notices.garden(lambda _: 0, args, time.time(), pytest.fail)
+
+
+@pytest.mark.parametrize("flush", ["garden", "garden-wake", "decisions"])
+def test_timed_flushes_hold_ordinary_work_for_a_paused_division(
+    desk: Desk, capsys: Cap, flush: str
+) -> None:
+    desk.set("working")
+    _queue("Ordinary work")
+    _ = _deliver(capsys)
+    desk.set()
+    _pause_sys()
+
+    _timed(flush)
+
+    assert desk.prompts() == []
+    _pause_sys(False)
+    _timed(flush)
+    assert len(desk.prompts()) == 1
+
+
+def test_a_confirmed_send_to_a_paused_desk_leaves_no_owed_mark(
+    desk: Desk, capsys: Cap, monkeypatch: MP
+) -> None:
+    desk.set("working")
+    _ = _wake_message(capsys, "Please look at this now")
+    desk.set()
+    _pause_sys()
+
+    _sleep_pass(monkeypatch, capsys)
+
+    assert len(desk.prompts()) == 1
+    assert not wake.pointer_mark("sysadmin").exists()
+
+
+def test_a_held_pass_releases_a_send_that_was_never_confirmed(
+    desk: Desk, capsys: Cap, monkeypatch: MP
+) -> None:
+    desk.set("working")
+    _queue("Ordinary work")
+    _ = _deliver(capsys)
+    assert desk_notices.wake_notice("sysadmin", "k", division_pause.PAUSE_NOTICE)
+    _pause_sys()
+    [pause] = [
+        item.id
+        for item in handoffs.list_handoffs("sysadmin", inbox=True)
+        if item.message == division_pause.PAUSE_NOTICE
+    ]
+    # A pass killed mid-send leaves the watermark and the typing state.
+    _ = wake.prompt_with_watermark("sysadmin", (pause,), lambda: "")
+    state = wake.pointer_mark("sysadmin").with_suffix(".typing")
+    typing = message_screen.Typing(
+        pause, "Agent Ops: lost", 0, time.time(), "working", "", "", 0, ""
+    )
+    message_screen.save_typing(state, typing)
+    desk.set()
 
     _sleep_pass(monkeypatch, capsys)
 

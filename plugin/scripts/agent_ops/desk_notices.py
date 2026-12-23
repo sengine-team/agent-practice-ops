@@ -112,14 +112,15 @@ def garden[T](
             _ = message_delivery.flush_pointers(div)
     if getattr(args, "notify", False):
         if getattr(args, "wake", False):
-            desk_handoffs.flush_oversee_wake(moment)
+            desk_handoffs.flush_oversee_wake(moment, sleeping=True)
         else:
-            _ = message_delivery.flush_pointers()
+            texts = division_pause.TIMED_NOTICES
+            _ = message_delivery.flush_pointers(hold_paused=texts)
     return code
 
 
 def decisions(run: Callable[[], int], args: object, moment: float) -> int:
     code = run()
     if (code, getattr(args, "decisions_command", "")) == (0, "tick"):
-        desk_handoffs.flush_oversee_wake(moment)
+        desk_handoffs.flush_oversee_wake(moment, sleeping=True)
     return code
