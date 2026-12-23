@@ -76,7 +76,7 @@ def test_notify_error_stops_held_message_retry(
     monkeypatch.setattr(message_stale, "deliver_held", retry)
     assert cli.main(["handoff", "deliver", "--division", "oversee"]) == 1
     assert "agent-ops: pointer store unavailable" in capsys.readouterr().err
-    notify.assert_called_once_with("oversee")
+    notify.assert_called_once_with("oversee", hold_paused=())
     retry.assert_not_called()
 
 
@@ -89,7 +89,7 @@ def test_held_message_retry_oserror_is_reported(
     monkeypatch.setattr(message_stale, "deliver_held", retry)
     assert cli.main(["handoff", "deliver", "--division", "oversee"]) == 1
     assert "agent-ops: receipt store unavailable" in capsys.readouterr().err
-    notify.assert_called_once_with("oversee")
+    notify.assert_called_once_with("oversee", hold_paused=())
     retry.assert_called_once()
 
 

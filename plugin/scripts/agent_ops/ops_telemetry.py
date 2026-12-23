@@ -20,7 +20,7 @@ TICK_COMMANDS: dict[tuple[str, ...], str] = {
     ("dispatch-queue", "drain"): "dispatch-queue-drain",
     ("layout", "--no-home"): "layout-no-home",
     ("divisions", "--report", "--refresh"): "divisions-report",
-    ("handoff", "deliver"): "handoff-deliver",
+    ("handoff", "deliver", "--timed"): "handoff-deliver",
 }
 OPERATIONS = {
     "hook": {
