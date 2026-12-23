@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import stat
 import subprocess
 import threading
 import time
@@ -89,38 +88,6 @@ def test_agy_composer_placeholders_are_empty_but_real_drafts_hold(
     assert message_pointer.draft_in_composer(screen) is draft
 
 
-FAKE_HERDR = """#!/usr/bin/env python3
-import json, os, sys
-from pathlib import Path
-root, args = Path(os.environ["FAKE_HERDR"]), sys.argv[1:]
-with (root / "calls.jsonl").open("a", encoding="utf-8") as log:
-    log.write(json.dumps(args) + "\\n")
-desk = json.loads((root / "desk.json").read_text(encoding="utf-8"))
-screen = desk.pop("screen")
-recent = desk.pop("recent", screen)
-if args[:2] == ["agent", "read"] and "recent" in args and desk.get("no_recent"): raise SystemExit(1)
-elif args[:2] == ["agent", "read"] and "recent" in args: screen = recent
-elif args[:2] == ["agent", "read"] and desk.get("screens"):
-    screen = desk["screens"].pop(0)
-    (root / "desk.json").write_text(json.dumps(desk | {"screen": json.loads((root / "desk.json").read_text(encoding="utf-8"))["screen"]}), encoding="utf-8")
-ws = {"workspace_id": "wTT", "label": "oversee"}
-out = {("agent", "list"): {"agents": [desk]}, ("agent", "get"): {"agent": desk}, ("workspace", "get"): {"workspace": ws}, ("workspace", "list"): {"workspaces": [ws]}}
-if tuple(args[:2]) in out: print(json.dumps({"result": out[tuple(args[:2])]}))
-elif args[:2] == ["agent", "read"]: sys.stdout.write(screen)
-elif args[:2] != ["agent", "prompt"]: raise SystemExit(1)
-else:
-    turn, desk["screen"] = desk.get("turn", "finished"), screen
-    if turn in ("timeout", "missing"): raise SystemExit(124 if turn == "timeout" else 127)
-    if turn == "kill": os.kill(os.getppid(), 9)
-    if turn == "working-unsent": desk["agent_status"], turn = "working", "unsent"
-    if turn == "working": desk["agent_status"] = "working"
-    if turn == "finished": desk["completion_seq"] = desk.get("completion_seq", 0) + 1
-    if turn == "history": desk["screen"] = "\\u276f " + args[3] + "\\n\\u276f \\n"
-    if turn == "unsent": desk["screen"] = "\\u276f " + args[3] + "\\n"
-    (root / "desk.json").write_text(json.dumps(desk), encoding="utf-8")
-"""
-
-
 class Desk:
     """A fake Herdr exposing one leader desk and recording every call."""
 
@@ -128,11 +95,10 @@ class Desk:
         self.root = tmp_path / "herdr"
         bindir = self.root / "bin"
         bindir.mkdir(parents=True)
-        tool = bindir / "herdr"
-        _ = tool.write_text(FAKE_HERDR, encoding="utf-8")
-        tool.chmod(tool.stat().st_mode | stat.S_IXUSR)
         mp.setenv("FAKE_HERDR", str(self.root))
-        mp.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
+        from plugin.tests import fake_herdr
+
+        fake_herdr.install(bindir, mp)
         self.set()
 
     def set(
