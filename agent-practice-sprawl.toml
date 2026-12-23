@@ -1,6 +1,7 @@
 [growth]
 mode = "enforce"
 dup_min_lines = 8
+module_decision_limit = 350
 generated = []
 source = [
     "plugin/**/*.py",

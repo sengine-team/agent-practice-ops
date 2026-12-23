@@ -3604,6 +3604,32 @@
         "value": 14
       }
     },
+    "module-weight": {
+      "agent_ops.cleanup": {
+        "value": 367
+      },
+      "agent_ops.decisions": {
+        "value": 364
+      },
+      "agent_ops.division_status": {
+        "value": 362
+      },
+      "agent_ops.garden": {
+        "value": 424
+      },
+      "agent_ops.hook": {
+        "value": 653
+      },
+      "agent_ops.message": {
+        "value": 422
+      },
+      "agent_ops.token_usage": {
+        "value": 377
+      },
+      "agent_ops.units": {
+        "value": 381
+      }
+    },
     "reimplementation": {
       "plugin/scripts/agent_ops/runs.py::_read_any#json-io": {
         "value": 1
