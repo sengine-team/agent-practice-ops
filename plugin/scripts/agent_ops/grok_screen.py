@@ -25,6 +25,8 @@ _HOOK_LOAD_BANNER = re.compile(
     r"^[^\S\r\n]*Hooks loaded with \d+ errors?\. See /hooks or grok inspect\.[^\S\r\n]*$",
     re.MULTILINE,
 )
+_SIDEBAR_NEW_AGENT = re.compile(r"^[ \t]*▏?[ \t]*\+ New Agent[ \t]*│", re.MULTILINE)
+_SIDEBAR_PROJECTS = re.compile(r"Projects(?:[ \t]+\[\+\])?")
 _VISIBLE_SCREEN_ATTEMPTS = 31
 _VISIBLE_SCREEN_TIMEOUT_SECONDS = 15.0
 
@@ -53,8 +55,37 @@ class Composer:
         )
 
 
+def right_viewport(screen: str) -> tuple[str, bool]:
+    """Return the composer viewport and whether the sidebar has keyboard focus."""
+    new_agent = _SIDEBAR_NEW_AGENT.search(screen)
+    if new_agent is None:
+        return screen, False
+    divider = len(new_agent[0]) - 1
+    lines = screen.split("\n")
+    if any(line.strip() and line[divider : divider + 1] != "│" for line in lines):
+        return screen, False
+    labels = [line[:divider].strip() for line in lines]
+    projects = next(
+        (
+            index
+            for index, label in enumerate(labels)
+            if _SIDEBAR_PROJECTS.fullmatch(label)
+        ),
+        -1,
+    )
+    if projects < 0 or "Sessions" not in labels[projects + 1 :]:
+        return screen, False
+    rows = [line[divider + 1 :] for line in lines]
+    header = next((row.lstrip() for row in rows if row.strip()), "")
+    focused = header == "[Sidebar]" or header.startswith("[Sidebar] ")
+    return "\n".join(rows), focused
+
+
 def composer(screen: str) -> Composer | None:
     """Locate the last composer and separate its input, history, and footer."""
+    screen, sidebar_focused = right_viewport(screen)
+    if sidebar_focused:
+        return None
     boxes = list(_GROK_BOX.finditer(screen))
     if not boxes:
         return None

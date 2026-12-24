@@ -24,13 +24,14 @@ def await_composer(
             if box.ready:
                 return screen, approved
             continue
-        if grok_screen.has_unsafe_screen_marker(screen):
+        viewport, sidebar_focused = grok_screen.right_viewport(screen)
+        if grok_screen.has_unsafe_screen_marker(viewport):
             break
-        if approved or not is_folder_trust_prompt(screen, "grok"):
+        if sidebar_focused or approved or not is_folder_trust_prompt(viewport, "grok"):
             continue
         if not approve_trust:
             break
-        sent = herdr(["agent", "send-keys", name, *trust_keys(screen)])
+        sent = herdr(["agent", "send-keys", name, *trust_keys(viewport)])
         if sent.returncode:
             break
         approved = True
