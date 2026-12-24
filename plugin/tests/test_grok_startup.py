@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 NATIVE_OPTIONS = "▶ y Yes, proceed\nn No, quit\nEnter or y to trust · n or Esc to quit"
 GROK_TRUST = "Do you trust the contents of this directory?\nYes, proceed y\n"
 COMPOSER = "╭─────────────╮\n│ \u276f           │\n╰── Grok 4.7 ─╯"
+HOOK_LOAD_BANNER = "Hooks loaded with 1 error. See /hooks or grok inspect."
 
 
 @pytest.mark.parametrize("start_code", ["", "agent_not_ready", "agent_wait_timeout"])
@@ -69,13 +70,38 @@ def test_unreadable_visible_screen_stays_waiting(
     assert (launched.ready, launched.waiting_on_prompt) == (False, True)
 
 
+@pytest.mark.parametrize(
+    "screen",
+    [
+        f"{HOOK_LOAD_BANNER}\n{COMPOSER}",
+        f"{COMPOSER}\n  Hooks loaded with 2 errors. See /hooks or grok inspect.  ",
+    ],
+)
+def test_hook_load_banner_allows_composer_wait(
+    monkeypatch: pytest.MonkeyPatch, screen: str
+) -> None:
+    monkeypatch.setattr(grok_screen.time, "sleep", lambda _seconds: None)
+    screens = iter([HOOK_LOAD_BANNER, screen])
+
+    def runner(args: Sequence[str]) -> CommandResult:
+        assert args == ["agent", "read", "worker", "--source", "visible"]
+        return CommandResult(0, next(screens), "")
+
+    assert grok_startup.await_composer(runner, "worker", approve_trust=True) == (
+        screen,
+        False,
+    )
+
+
 def test_visible_hook_review_stops_composer_wait(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(grok_screen.time, "sleep", lambda _seconds: None)
+    screens = iter([f"{HOOK_LOAD_BANNER}\nHooks need review\n", COMPOSER])
 
     def runner(args: Sequence[str]) -> CommandResult:
-        return CommandResult(0, "Hooks need review\n", "")
+        assert args == ["agent", "read", "worker", "--source", "visible"]
+        return CommandResult(0, next(screens), "")
 
     assert grok_startup.await_composer(runner, "worker", approve_trust=True) == (
         "",
@@ -87,7 +113,7 @@ def test_visible_hook_review_stops_composer_wait(
     "screen",
     [
         f"{GROK_TRUST}╭─────────────╮\n│ \u276f draft │\n╰── Grok 4.7 ─╯",
-        f"{COMPOSER}\nHooks need review",
+        f"{COMPOSER}\n{HOOK_LOAD_BANNER}\nHooks need review",
     ],
 )
 def test_composer_with_prompt_text_is_not_approved(

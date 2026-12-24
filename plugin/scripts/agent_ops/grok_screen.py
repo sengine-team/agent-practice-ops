@@ -21,8 +21,19 @@ _GROK_BOX = re.compile(
     r"(?P<body>(?:[ \t]*│[^\n]*│[ \t]*\n)+)"
     r"[ \t]*╰─[^\n]*╯"
 )
+_HOOK_LOAD_BANNER = re.compile(
+    r"^[^\S\r\n]*Hooks loaded with \d+ errors?\. See /hooks or grok inspect\.[^\S\r\n]*$",
+    re.MULTILINE,
+)
 _VISIBLE_SCREEN_ATTEMPTS = 31
 _VISIBLE_SCREEN_TIMEOUT_SECONDS = 15.0
+
+
+def has_unsafe_screen_marker(screen: str) -> bool:
+    """Check for blocking markers after removing Grok's hook-load status line."""
+    return has_unsafe_marker(
+        " ".join(_HOOK_LOAD_BANNER.sub("", screen).lower().split())
+    )
 
 
 @dataclass(frozen=True)
@@ -37,7 +48,7 @@ class Composer:
         return not (
             self.text
             or ":cancel" in footer
-            or has_unsafe_marker(footer)
+            or has_unsafe_screen_marker(self.footer)
             or is_folder_trust_prompt(self.footer, "grok")
         )
 
