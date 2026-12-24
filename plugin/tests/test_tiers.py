@@ -16,6 +16,7 @@ from agent_ops.tiers import (
 
 
 def test_parse_tier_normalizes_case() -> None:
+    assert parse_tier("t0-local") == "T0-local"
     assert parse_tier("t1") == "T1"
     assert parse_tier("t2-light") == "T2-light"
     assert parse_tier("T2-BUILD") == "T2-build"

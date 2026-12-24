@@ -9,8 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-Tier = Literal["T1", "T2-light", "T2-build", "T3"]
-TIERS: tuple[Tier, ...] = ("T1", "T2-light", "T2-build", "T3")
+Tier = Literal["T0-local", "T1", "T2-light", "T2-build", "T3"]
+TIERS: tuple[Tier, ...] = ("T0-local", "T1", "T2-light", "T2-build", "T3")
 DEFAULT_TIER: Tier = "T2-build"
 
 Mode = Literal[
