@@ -787,8 +787,11 @@ match sys.argv[1:]:
             sys.exit(1)
         agents["w1:p2"] = name
     case ["agent", "read", *_]:
-        print("Claude Code\n> ")
+        print("Claude Code\n────────\n> \n────────")
         sys.exit(0)
+    case ["agent", "get", name, *_]:
+        pane = name if name in agents else next((p for p, n in agents.items() if n == name), "w1:p2")
+        result["agent"] = {"workspace_id": "w1", "pane_id": pane, "name": name, "agent": "agy", "agent_status": "working"}
     case ["agent", "rename", target, name]:
         pane = target if target in agents else next(p for p in agents if agents[p] == target)
         agents[pane] = "" if name == "--clear" else name

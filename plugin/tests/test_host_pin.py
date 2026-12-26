@@ -32,6 +32,8 @@ def _stub(calls: list[list[str]]) -> Runner:
             {"root_pane": {"workspace_id": "wC", "pane_id": "wC:p2"}}
         ),
         ("agent", "list"): _ok({"agents": []}),
+        ("agent", "read"): CommandResult(0, "───\n> \n───\n", ""),
+        ("agent", "get"): _ok({"agent": {"agent_status": "working"}}),
     }
 
     def run(args: Sequence[str]) -> CommandResult:

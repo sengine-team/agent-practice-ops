@@ -44,10 +44,18 @@ def _res(**payload: object) -> CommandResult:
 def _stub_herdr(
     replies: dict[tuple[str, str], CommandResult], calls: list[list[str]]
 ) -> dispatch_worker.Runner:
+    defaults = {
+        ("agent", "read"): CommandResult(0, "───\n> \n───\n", ""),
+        ("agent", "get"): _res(agent={"agent_status": "working"}),
+    }
+
     def run(args: Sequence[str]) -> CommandResult:
         cmd = list(args)
         calls.append(cmd)
-        return replies.get((cmd[0], cmd[1]), _res()) if len(cmd) >= 2 else _res()
+        if len(cmd) < 2:
+            return _res()
+        key = (cmd[0], cmd[1])
+        return replies.get(key, defaults.get(key, _res()))
 
     return run
 

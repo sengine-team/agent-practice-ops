@@ -42,12 +42,28 @@ def test_dispatch_worker_isolates_build_and_keeps_readonly_in_main(
     monkeypatch.setenv("AGENT_OPS_DIVISION", "sys")
     repo = tmp_path / "agent-practice-demo"
     _init_repo(repo)
+
+    def _agy_stub(target_calls: list[list[str]]) -> dispatch_worker.Runner:
+        base_herdr = _herdr_stub([], target_calls)
+
+        def run(args: Sequence[str]) -> CommandResult:
+            if tuple(args[:2]) == ("agent", "read"):
+                target_calls.append(list(args))
+                return CommandResult(0, "───\n> \n───\n", "")
+            if tuple(args[:2]) == ("agent", "get"):
+                target_calls.append(list(args))
+                body = json.dumps({"result": {"agent": {"agent_status": "working"}}})
+                return CommandResult(0, body, "")
+            return base_herdr(args)
+
+        return run
+
     calls: list[list[str]] = []
     res = dispatch_worker.dispatch_worker(
         dispatch_worker.DispatchOptions(
             str(repo), "Brief division sys", scope="existing-module-fix"
         ),
-        runner=_herdr_stub([], calls),
+        runner=_agy_stub(calls),
     )
     assert res.error == ""
     records = dispatch_worktree.load_worktrees(state)
@@ -80,7 +96,7 @@ def test_dispatch_worker_isolates_build_and_keeps_readonly_in_main(
         ro_calls: list[list[str]] = []
         ro = dispatch_worker.dispatch_worker(
             dispatch_worker.DispatchOptions(str(repo), "Check logs", mode=ro_mode),
-            runner=_herdr_stub([], ro_calls),
+            runner=_agy_stub(ro_calls),
         )
         assert ro.error == ""
         ro_ws = next(c for c in ro_calls if c[:2] == ["workspace", "create"])
@@ -91,7 +107,7 @@ def test_dispatch_worker_isolates_build_and_keeps_readonly_in_main(
     p_calls: list[list[str]] = []
     p_res = dispatch_worker.dispatch_worker(
         dispatch_worker.DispatchOptions(str(plain), "No git", scope="docs-only"),
-        runner=_herdr_stub([], p_calls),
+        runner=_agy_stub(p_calls),
     )
     assert p_res.error == ""
     p_ws = next(c for c in p_calls if c[:2] == ["workspace", "create"])

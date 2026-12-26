@@ -27,6 +27,10 @@ def _fake_runner(
         for prefix, out in responses.items():
             if tuple(cmd[: len(prefix)]) == prefix:
                 return CommandResult(0, out, "")
+        if tuple(cmd[:2]) == ("agent", "read"):
+            return CommandResult(0, "───\n> \n───\n", "")
+        if tuple(cmd[:2]) == ("agent", "get"):
+            return CommandResult(0, _res(agent={"agent_status": "working"}), "")
         return CommandResult(0, "{}", "")
 
     return run

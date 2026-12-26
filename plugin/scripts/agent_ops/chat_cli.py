@@ -102,6 +102,7 @@ def _prepare(
         return str(exc)
     known = divisions.load_divisions()
     div = chat.bind_division(repos, explicit_div or found[2], known)
+    repos = chat_owner.resolve_repos(repos, div, known)
     opts = options_from_args(args, perm_fn)
     task = "\n".join(filter(None, (found[1], opts.task.strip())))
     return new_subject(subject, repos, div), replace(opts, task=task)

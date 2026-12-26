@@ -56,9 +56,9 @@ def subjects_file(state_dir: Path | None = None) -> Path:
     return interactive_store.resolve_state_dir(state_dir) / "chat-subjects.json"
 
 
-def chat_folder(state_dir: Path | None = None) -> Path:
-    """The shared working folder for chats with no repo or several repos."""
-    return interactive_store.resolve_state_dir(state_dir) / WORKSPACE
+def chat_folder(state_dir: Path | None = None, *, division: str = "") -> Path:
+    """The working folder for chats with no repo or several repos."""
+    return interactive_store.resolve_state_dir(state_dir) / WORKSPACE / division
 
 
 def text_of(path: Path) -> str:
@@ -146,10 +146,15 @@ def chat_task(row: Subject, task: str, archived: str) -> str:
     first = (
         f"First read {archived}, the last chat's unfinished state. " if archived else ""
     )
+    repos = ("", f"Repos: {', '.join(row.repos)}. ")[bool(row.repos)]
+    target = {"oversee": "the oversee desk"}.get(
+        div, f"the {div} division's overseer (not general oversee)"
+    )
     return (
-        f"{first}Owner chat session (not a normal worker) about {row.title}. "
+        f"{first}Owner chat session (not a normal worker) about {row.title} "
+        f"(division: {div}). {repos}"
         f"{task.strip()} Answers stay in this tab. Route owner orders, approvals, "
-        f'or work for a lead with `agent-ops handoff add {div} "<title>" "<message>"` '
+        f'or work to {target} with `agent-ops handoff add {div} "<title>" "<message>"` '
         "(allowed from owner chat; delivers and wakes when idle, never interrupts a busy desk). "
         f"Use `agent-ops brief add --division {div}` only for passive ledger notes "
         "(does not wake a desk)"
@@ -184,7 +189,7 @@ def open_chat(
     if len(row.repos) == 1:
         repo = Path(row.repos[0])
     else:
-        repo = chat_folder(state_dir)
+        repo = chat_folder(state_dir, division=row.division)
         repo.mkdir(parents=True, exist_ok=True)
     error, base = validate_build_metadata(opts, repo)
     if not error:

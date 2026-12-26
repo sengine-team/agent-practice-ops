@@ -100,6 +100,8 @@ def _desk(*agents: tuple[str, str]) -> Replies:
         ("workspace", "create"): _root("wC:p1"),
         ("tab", "create"): _root("wC:p2"),
         ("agent", "list"): _agents(*agents),
+        ("agent", "read"): CommandResult(0, "───\n> \n───\n", ""),
+        ("agent", "get"): _ok({"agent": {"agent_status": "working"}}),
     }
 
 
@@ -445,3 +447,58 @@ def test_division_flag_without_subject_defaults_to_owner_subject(env: Path) -> N
         "agent-practice-owner-chat",
         "custom",
     }
+
+
+def test_division_repos_and_cwd_fallback_and_prompt_routing(
+    env: Path, tmp_path: Path
+) -> None:
+    cfg = tmp_path / "cfg/agent-ops/config.toml"
+    r1, r2, r3 = (
+        tmp_path / "agent-practice-demo",
+        tmp_path / "agent-practice-docs",
+        tmp_path / "other-repo",
+    )
+    toml = (
+        f'[divisions.single]\nshort = "sg"\ncwd = "{r1}"\n\n'
+        f'[divisions.multi]\nshort = "ml"\nrepos = ["{r1}", "{r2}"]\n'
+        f'cwd = "{r3}"\n'
+    )
+    _ = cfg.write_text(toml, encoding="utf-8")
+
+    single_calls: Calls = []
+    assert _chat(["--division", "single", "--no-focus"], _desk(), single_calls) == 0
+    s_row = next(s for s in chat.load_subjects(env) if s.division == "single")
+    assert s_row.repos == (str(r1),)
+    s_tab = (
+        _has(single_calls, "tab", "create")
+        or _has(single_calls, "workspace", "create")
+        or []
+    )
+    assert s_tab[s_tab.index("--cwd") + 1] == str(r1)
+    s_prompt = _prompt(single_calls)
+    assert "(division: single)" in s_prompt
+    assert f"Repos: {r1}." in s_prompt
+    assert "the single division's overseer (not general oversee)" in s_prompt
+    assert 'agent-ops handoff add single "<title>" "<message>"' in s_prompt
+
+    multi_calls: Calls = []
+    opts = chat_cli.options_from_args(
+        argparse.Namespace(mode="investigate", kind="agy"), perm_spec
+    )
+    got = chat_owner.ensure_owner_chat(
+        "multi", "ml:ovr", opts, _stub(_desk(), multi_calls), state_dir=env
+    )
+    assert got.error == ""
+    assert got.row is not None
+    assert got.row.repos == (str(r1), str(r2))
+    m_tab = (
+        _has(multi_calls, "tab", "create")
+        or _has(multi_calls, "workspace", "create")
+        or []
+    )
+    assert m_tab[m_tab.index("--cwd") + 1] == str(
+        chat.chat_folder(env, division="multi")
+    )
+    m_prompt = _prompt(multi_calls)
+    assert f"Repos: {r1}, {r2}." in m_prompt
+    assert "the multi division's overseer (not general oversee)" in m_prompt
