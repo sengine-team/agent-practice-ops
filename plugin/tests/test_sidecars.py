@@ -69,6 +69,12 @@ def test_dispatch_injects_sidecar_and_garden_skips_upstream_repo(
                 ),
                 "",
             )
+        if head == ("agent", "read"):
+            return CommandResult(0, "───\n> \n───\n", "")
+        if head == ("agent", "get"):
+            return CommandResult(
+                0, json.dumps({"result": {"agent": {"agent_status": "working"}}}), ""
+            )
         return CommandResult(0, json.dumps({"result": {}}), "")
 
     res = dispatch_worker.dispatch_worker(

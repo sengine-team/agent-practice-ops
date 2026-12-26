@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import shlex
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from _worktree_merge_helpers import _git, _herdr_stub, _init_repo, _setup_env
@@ -18,6 +20,32 @@ from agent_ops import (
     oversee,
 )
 from agent_ops import release_auth as rg
+from agent_ops.commands import CommandResult
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from agent_ops.commands import Runner
+
+
+def _agy_herdr(
+    workspaces: list[dict[str, str]], calls: list[list[str]] | None = None
+) -> Runner:
+    base = _herdr_stub(workspaces, calls)
+
+    def run(args: Sequence[str]) -> CommandResult:
+        if tuple(args[:2]) == ("agent", "read"):
+            if calls is not None:
+                calls.append(list(args))
+            return CommandResult(0, "───\n> \n───\n", "")
+        if tuple(args[:2]) == ("agent", "get"):
+            if calls is not None:
+                calls.append(list(args))
+            body = json.dumps({"result": {"agent": {"agent_status": "working"}}})
+            return CommandResult(0, body, "")
+        return base(args)
+
+    return run
 
 
 def _release_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -40,7 +68,7 @@ def test_dispatch_release_pins_commit_in_env_and_brief(
     opts = dispatch_worker.DispatchOptions(
         str(repo), "Release v0.1.5", mode="release", release=flags
     )
-    res = dispatch_worker.dispatch_worker(opts, runner=_herdr_stub([], calls))
+    res = dispatch_worker.dispatch_worker(opts, runner=_agy_herdr([], calls))
     assert res.error == ""
     ws = next(c for c in calls if c[:2] == ["workspace", "create"])
     assert ws[ws.index("--cwd") + 1] == str(repo)

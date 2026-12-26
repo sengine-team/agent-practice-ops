@@ -22,6 +22,10 @@ def _stub(replies: dict[tuple[str, ...], CommandResult], calls: list[list[str]])
         for pfx, res in replies.items():
             if tuple(cmd[: len(pfx)]) == pfx:
                 return res
+        if tuple(cmd[:2]) == ("agent", "read"):
+            return CommandResult(0, "───\n> \n───\n", "")
+        if tuple(cmd[:2]) == ("agent", "get"):
+            return _ok({"agent": {"agent_status": "working"}})
         return CommandResult(0, "{}", "")
 
     return run

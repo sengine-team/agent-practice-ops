@@ -37,6 +37,25 @@ def chat_workspace(explicit: str, division: str) -> str:
     return explicit or home_workspace(division, divisions.load_divisions())
 
 
+def division_repos(
+    division: str, known: Mapping[str, divisions.Division]
+) -> tuple[Path, ...]:
+    """Configured repos for ``division``, falling back to its ``cwd``."""
+    entry = known.get(division)
+    if entry is None:
+        return ()
+    return entry.repos or ((entry.cwd,) if entry.cwd else ())
+
+
+def resolve_repos(
+    repos: list[Path], division: str, known: Mapping[str, divisions.Division]
+) -> list[Path]:
+    """Return ``repos`` if non-empty, else the configured repos for ``division``."""
+    if repos or not division:
+        return repos
+    return list(division_repos(division, known))
+
+
 def ensure_owner_chat(
     division: str,
     workspace: str,
@@ -50,7 +69,10 @@ def ensure_owner_chat(
     old = next((s for s in chat.load_subjects(state_dir) if s.subject == slug), None)
     name = division or "oversee"
     base = old or chat.Subject(slug, f"{name} owner chat", created=time.time())
-    row = replace(base, division=name)
+    repos = base.repos or tuple(
+        str(p) for p in division_repos(division, divisions.load_divisions())
+    )
+    row = replace(base, division=name, repos=repos)
     return chat.open_chat(row, opts, herdr, state_dir=state_dir, workspace=workspace)
 
 

@@ -14,14 +14,14 @@ from agent_ops.jsontypes import JsonObject, loads_object
 if TYPE_CHECKING:
     from agent_ops.commands import Runner
 
-_TURN_MARKS = ("\u276f", "❭", "\u203a")
+_TURN_MARKS = ("\u276f", "❭", "\u203a", ">")
 
 
 def _composer(screen: str) -> tuple[str | None, str]:
     sections = re.split(r"(?m)^[ \t]*─{3,}.*$", screen)
     if len(sections) >= 3:
         box = "".join(sections[-2].split())
-        if box[:1] in ("\u276f", "❭"):
+        if box[:1] in ("\u276f", "❭", ">"):
             return box[1:], "".join("".join(sections[:-2]).split())
     codex = re.search(
         r"(?m)^ *\u203a[ \t]*(?:Ask Codex to do anything)?[ \t]*\n(?:[ \t]*\n|\Z)(?=[^\u203a]*\Z)",
@@ -73,10 +73,10 @@ def _has_turn(history: str, text: str) -> bool:
 def prompt_dispatch(
     herdr: Runner, name: str, text: str, kind: str, *, recover: bool = False
 ) -> str:
-    """Deliver an initial brief, verifying Claude and Grok through their composers."""
+    """Deliver an initial brief, verifying Claude, Antigravity, and Grok through their composers."""
     if kind == "grok":
         return grok_prompt.send(herdr, name, text, recover=recover)
-    if kind != "claude" and not recover:
+    if kind not in ("claude", "agy") and not recover:
         return prompt_agent(herdr, name, text)
     before = _screen(herdr, name)
     box, history = _composer(before)
