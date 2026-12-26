@@ -317,14 +317,22 @@ def test_cited_dispatch_naming_the_item_covers_it(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("kwargs", "task"),
     [
-        ({"status": "merged"}, "h-77"),
+        ({"status": "reverted"}, "h-77"),
+        ({"status": "failed"}, "h-77"),
         ({}, "unrelated task h-770"),
         ({"division": "other"}, "h-77"),
     ],
 )
 def test_dispatch_refusals(tmp_path: Path, kwargs: dict[str, str], task: str) -> None:
     _ = _dispatch(tmp_path, "d-a", task, **kwargs)  # pyright: ignore[reportArgumentType]
-    assert guards.ready_ack_refusal(_notice(["handoff h-77"]), _ev(("d-a",)))
+    refusal = guards.ready_ack_refusal(_notice(["handoff h-77"]), _ev(("d-a",)))
+    assert "no cited active or completed" in refusal
+
+
+@pytest.mark.parametrize("status", ["done", "merged", "reaped"])
+def test_completed_worktree_dispatch_covers_item(tmp_path: Path, status: str) -> None:
+    _ = _dispatch(tmp_path, "d-a", "Do handoff h-77 now", status=status)
+    assert guards.ready_ack_refusal(_notice(["handoff h-77"]), _ev(("d-a",))) == ""
 
 
 def test_dispatch_started_before_the_notice_is_accepted(tmp_path: Path) -> None:
@@ -394,9 +402,8 @@ def test_launched_running_dispatch_without_worktree_covers_item(
         "dead-pane",
         "other-machine",
         "foreign",
-        "reported",
-        "reported-docs",
-        "review-mode",
+        "failed-kind",
+        "unresolved-blocker",
         "unnamed",
         "id-mismatch",
         "no-agent-kind",
@@ -408,20 +415,38 @@ def test_launched_dispatch_refusals(monkeypatch: pytest.MonkeyPatch, case: str) 
     extra = {
         "id-mismatch": {"dispatch_id": "d-other"},
         "no-agent-kind": {"agent_kind": ""},
+        "failed-kind": {"agent_kind": "failed"},
         "no-machine": {"machine": ""},
         "other-machine": {"machine": "laptop"},
     }.get(case, {})
-    mode = {"review-mode": "review", "reported-docs": "build"}.get(case, "garden")
     _launch(
-        "d-g", task, mode=mode, division="other" if case == "foreign" else DIV, **extra
+        "d-g",
+        task,
+        mode="garden",
+        division="other" if case == "foreign" else DIV,
+        **extra,
     )
     names = set[str]() if case == "dead-pane" else {"agent-d-g"}
     _ = _live(monkeypatch, {"local": names, "laptop": set()})
+    if case == "unresolved-blocker":
+        _ = briefs.add_brief(
+            briefs.BriefInput(DIV, "blocked", "still stuck", "blocker", run_id="d-g")
+        )
+    assert guards.ready_ack_refusal(_notice([ITEM]), _ev(("d-g",)))
+
+
+@pytest.mark.parametrize("case", ["reported", "reported-docs", "review-mode"])
+def test_launched_completed_dispatch_covers_item(
+    monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    mode = {"review-mode": "review", "reported-docs": "build"}.get(case, "garden")
+    _launch("d-g", "fix demo-notes", mode=mode)
+    _ = _live(monkeypatch, {"local": set()})
     if case.startswith("reported"):
         _ = briefs.add_brief(
             briefs.BriefInput(DIV, "done", "fixed it", "info", run_id="d-g")
         )
-    assert guards.ready_ack_refusal(_notice([ITEM]), _ev(("d-g",)))
+    assert guards.ready_ack_refusal(_notice([ITEM]), _ev(("d-g",))) == ""
 
 
 def test_path_like_dispatch_id_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -430,8 +455,8 @@ def test_path_like_dispatch_id_is_refused(monkeypatch: pytest.MonkeyPatch) -> No
     assert guards.ready_ack_refusal(_notice([ITEM]), _ev(("../dispatches/d-g",)))
 
 
-@pytest.mark.parametrize("status", ["merged", "reaped"])
-def test_launch_is_ignored_once_its_worktree_record_is_finished(
+@pytest.mark.parametrize("status", ["reverted", "failed"])
+def test_launch_is_ignored_once_its_worktree_record_is_failed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: str
 ) -> None:
     _ = _dispatch(tmp_path, "d-a", "h-77", status=status)

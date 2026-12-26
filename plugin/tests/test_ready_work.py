@@ -793,3 +793,42 @@ def test_alternating_subset_worker_churn_and_cooldown_suppress_rewake(
     later = NOW + 10 + desk_ready.REANNOUNCE_COOLDOWN_S + 10
     assert desk_ready.wake_idle_ready("ap", later - 1, herdr=with_worker) == []
     assert desk_ready.wake_idle_ready("ap", later, herdr=idle) == ["agent-practice"]
+
+
+def test_wake_idle_ready_retires_superseded_and_stale_unread_notices(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _init_repo(tmp_path / "repo")
+    _, loaded = _divs(repo)
+    _commit_plan(repo, "a.md", "---\nkind: plan\nstatus: active\n---\n", NOW - 600)
+    _commit_plan(repo, "b.md", "---\nkind: plan\nstatus: active\n---\n", NOW - 600)
+    monkeypatch.setattr(divisions, "load_divisions", lambda *_a, **_k: loaded)
+    idle = _herdr_runner([{"name": "ovr-ap", "agent_status": "idle"}])
+    old_body = desk_ready._format_wake_body(  # pyright: ignore[reportPrivateUsage]
+        "agent-practice", "111111111111", ("plan repo/docs/plans/a.md",)
+    )
+    new_body = desk_ready._format_wake_body(  # pyright: ignore[reportPrivateUsage]
+        "agent-practice", "222222222222", ("plan repo/docs/plans/b.md",)
+    )
+    older = handoffs.add_handoff(
+        handoffs.HandoffInput("agent-practice", "ready", old_body, inbox=True),
+        now=NOW + 1,
+        receipt="h-ready-older",
+    )
+    newer = handoffs.add_handoff(
+        handoffs.HandoffInput("agent-practice", "ready", new_body, inbox=True),
+        now=NOW + 2,
+        receipt="h-ready-newer",
+    )
+    assert desk_ready.wake_idle_ready("ap", NOW + 10, herdr=idle) == []
+    assert getattr(handoffs.find_handoff(older.id), "done", None) == NOW + 10
+    assert getattr(handoffs.find_handoff(newer.id), "done", None) is None
+
+    _commit_plan(
+        repo,
+        "b.md",
+        "---\nkind: plan\nstatus: active\nreadiness: parked\n---\n",
+        NOW - 500,
+    )
+    assert desk_ready.wake_idle_ready("ap", NOW + 20, herdr=idle) == []
+    assert getattr(handoffs.find_handoff(newer.id), "done", None) == NOW + 20

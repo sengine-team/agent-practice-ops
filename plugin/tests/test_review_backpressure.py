@@ -119,3 +119,60 @@ def test_stale_fulfilled_and_non_actionable_excluded(tmp_path: Path) -> None:
     _w(st / "briefs/ap.json", bs)
     v = bp.check_backpressure("ap", config_path=t / "c", state_dir=st, now=NOW)
     assert (v.counts, v.admitted) == (P(0, 0, 4), True)
+
+
+def test_git_state_uses_merge_base_ancestor_fallback(tmp_path: Path) -> None:
+    import subprocess
+
+    from agent_ops import review_backpressure_io as io
+
+    repo = tmp_path / "real-repo"
+    wt = repo / ".worktrees" / "d-1"
+    wt.mkdir(parents=True)
+
+    def git(*args: str) -> str:
+        proc = subprocess.run(
+            ["git", "-C", str(repo), *args],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return proc.stdout.strip()
+
+    _ = subprocess.run(["git", "init", "-q", "-b", "master", str(repo)], check=True)
+    _ = git("config", "user.name", "Test")
+    _ = git("config", "user.email", "test@example.invalid")
+    _w(repo / "a.txt", "1\n")
+    _ = git("add", "a.txt")
+    _ = git("commit", "-qm", "base")
+    base = git("rev-parse", "HEAD")
+
+    _ = git("checkout", "-qb", "dispatch/d-merged")
+    _w(repo / "a.txt", "2\n")
+    _ = git("commit", "-qam", "merged work")
+    _ = git("checkout", "-q", "master")
+    _ = git("merge", "--no-ff", "-qm", "merge branch", "dispatch/d-merged")
+    _w(repo / "b.txt", "3\n")
+    _ = git("add", "b.txt")
+    _ = git("commit", "-qm", "master moves ahead")
+
+    _ = git("checkout", "-qb", "dispatch/d-unmerged", base)
+    _w(repo / "c.txt", "4\n")
+    _ = git("add", "c.txt")
+    _ = git("commit", "-qm", "unmerged work")
+    _ = git("checkout", "-q", "master")
+
+    merged_row = {
+        "worktree": str(wt),
+        "repo": str(repo),
+        "branch": "dispatch/d-merged",
+        "base_commit": base,
+    }
+    unmerged_row = {
+        "worktree": str(wt),
+        "repo": str(repo),
+        "branch": "dispatch/d-unmerged",
+        "base_commit": base,
+    }
+    assert io.git_state(merged_row) == "merged"
+    assert io.git_state(unmerged_row) == "unmerged"

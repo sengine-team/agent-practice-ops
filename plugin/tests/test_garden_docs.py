@@ -99,6 +99,9 @@ def test_scan_commit_drift_real_git_repo(tmp_path: Path) -> None:
         "doc-drift (demo-cli): recent feature/CLI/config commits without doc updates x2"
     ]
 
+    _git_commit(repo, "AGENTS.md", "# agents\n", "Update AGENTS.md")
+    assert garden_docs.scan_commit_drift(repo, garden_scan.default_exec) == []
+
     _git_commit(repo, "docs/features/streaming.md", "# streaming\n", "Document feature")
     assert garden_docs.scan_commit_drift(repo, garden_scan.default_exec) == []
 

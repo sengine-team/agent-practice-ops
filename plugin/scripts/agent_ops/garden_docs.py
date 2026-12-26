@@ -25,7 +25,9 @@ _DRIFT_DOC_TYPES = (
     "legacy_unverified",
     "dangling",
 )
-_DOC_BASENAMES = frozenset({"readme.md", "manual.md", "changelog.md", "skill.md"})
+_DOC_BASENAMES = frozenset(
+    {"agents.md", "readme.md", "manual.md", "changelog.md", "skill.md"}
+)
 _NON_REF_DOC_DIRS = frozenset({"plans", "handoff", "handoffs"})
 _IGNORED_FILES = frozenset(
     {

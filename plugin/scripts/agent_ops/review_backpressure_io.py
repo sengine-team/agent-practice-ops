@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeGuard
@@ -122,16 +123,24 @@ def _ref_sha(gd: Path, ref: str) -> str:
 
 def git_state(row: Mapping[str, object]) -> str:
     wt, repo = txt(row, "worktree"), txt(row, "repo")
-    if not wt or not Path(wt).is_dir():
+    if not all((wt, Path(wt).is_dir())):
         return "missing"
-    if not repo or not (gd := Path(repo) / ".git").is_dir():
+    gd = Path(repo) / ".git"
+    if not all((repo, gd.is_dir())):
         return "unmerged"
     if not (br := _ref_sha(gd, f"refs/heads/{txt(row, 'branch')}")):
         return "missing"
     head = _read_text(gd / "HEAD")
     tip = _ref_sha(gd, head[5:].strip()) if head.startswith("ref:") else head
     bs = ("uncommitted", "unmerged")[row.get("status") == "conflict"]
-    return {tip: "merged", txt(row, "base_commit"): bs}.get(br, "unmerged")
+    if state := {tip: "merged", txt(row, "base_commit"): bs}.get(br, ""):
+        return state
+    try:
+        cmd = ["git", "-C", repo, "merge-base", "--is-ancestor", br, tip]
+        res = subprocess.run(cmd, capture_output=True, check=False, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return "unmerged"
+    return ("unmerged", "merged")[res.returncode == 0]
 
 
 def dispatch_closed(root: Path, did: str) -> bool:

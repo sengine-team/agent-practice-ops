@@ -70,22 +70,6 @@ def _item_ready(
     return last_busy > seen and (moment - seen) >= REANNOUNCE_COOLDOWN_S
 
 
-def _cooled_busy(
-    candidate_ids: Sequence[str],
-    latest: Mapping[str, float],
-    last_busy: float,
-    moment: float,
-) -> float:
-    return (
-        last_busy
-        if any(
-            n in latest and moment - latest[n] >= REANNOUNCE_COOLDOWN_S
-            for n in candidate_ids
-        )
-        else 0.0
-    )
-
-
 def _with_released_holds(
     division: str,
     checks: Sequence[tuple[float, str, str]],
@@ -102,6 +86,22 @@ def _with_released_holds(
     return merged
 
 
+def _ready_items(
+    div: divisions.Division,
+    loaded: Mapping[str, divisions.Division],
+    scope: leader_load.ReadyScope,
+    holds: set[str],
+) -> tuple[str, ...]:
+    raw = leader_load.ready_work_items(
+        div, loaded, replace(scope, held=frozenset(holds))
+    )
+    return tuple(
+        i
+        for i in raw
+        if not wake.is_garden_escalation(_item_id(i).removeprefix("handoff "))
+    )
+
+
 def _wake_ready_work(
     div: divisions.Division,
     loaded: Mapping[str, divisions.Division],
@@ -110,13 +110,7 @@ def _wake_ready_work(
     last_busy: float,
 ) -> bool:
     holds = ready_work_keys(div.name, scope.root)
-    items = tuple(
-        item
-        for item in leader_load.ready_work_items(
-            div, loaded, replace(scope, held=frozenset(holds))
-        )
-        if not wake.is_garden_escalation(_item_id(item).removeprefix("handoff "))
-    )
+    items = _ready_items(div, loaded, scope, holds)
     stem = handoffs.division_file(div.name, inbox=True, state_dir=scope.root).stem
     archive = scope.root / "archive" / "handoffs" / f"inbox-{stem}.jsonl"
     checks = tuple(desk_capacity.ready_checks(inbox, archive, _CHECK_PREFIX))
@@ -148,10 +142,17 @@ def _wake_ready_work(
     ):
         return False
     rearm_epoch = max((reconsider.get(n, 0.0) for n in candidate_ids), default=0.0)
-    wake_epoch = int(
-        max(rearm_epoch, _cooled_busy(candidate_ids, latest, last_busy, scope.moment))
+    cooled = any(
+        all(
+            (
+                n in latest,
+                scope.moment - latest.get(n, scope.moment) >= REANNOUNCE_COOLDOWN_S,
+            )
+        )
+        for n in candidate_ids
     )
-    dedupe_key = f"{key}:epoch:{wake_epoch}" if wake_epoch > 0 else key
+    wake_epoch = int(max(rearm_epoch, (0.0, last_busy)[cooled]))
+    dedupe_key = (key, f"{key}:epoch:{wake_epoch}")[wake_epoch > 0]
     opts = wake.WakeOptions(key=dedupe_key, now=scope.moment, pointer=True)
     review = review_backpressure.check_backpressure(
         div.name, state_dir=scope.root, now=scope.moment
@@ -163,16 +164,40 @@ def _wake_ready_work(
     return result.outcome == "queued"
 
 
-def _targets(
-    division: str, configured: Mapping[str, divisions.Division]
-) -> list[divisions.Division]:
-    paused = division_pause.paused()
-    found = divisions.find_desk(division, configured)
-    return [
-        d
-        for d in configured.values()
-        if d.name not in paused and (not division or d == found)
-    ]
+def _retire_superseded_ready_notices(
+    div: divisions.Division,
+    loaded: Mapping[str, divisions.Division],
+    scope: leader_load.ReadyScope,
+    inbox: Sequence[handoffs.Handoff],
+) -> tuple[handoffs.Handoff, ...]:
+    newest = (0.0, "")
+    unread: list[handoffs.Handoff] = []
+    for h in inbox:
+        if READY_WORK_MARK not in h.message:
+            continue
+        newest = max(newest, (h.created, h.id))
+        if all((h.delivered is None, h.done is None)):
+            unread.append(h)
+    if not unread:
+        return tuple(inbox)
+    ready = set(
+        map(
+            _item_id,
+            _ready_items(div, loaded, scope, ready_work_keys(div.name, scope.root)),
+        )
+    )
+    retired: set[str] = set()
+    for notice in unread:
+        members = checked_items(notice.message, div.name)
+        if any(
+            (
+                (notice.created, notice.id) < newest,
+                all((members, not (members & ready))),
+            )
+        ):
+            _ = handoffs.mark_done(notice.id, now=scope.moment)
+            retired.add(notice.id)
+    return tuple((h, replace(h, done=scope.moment))[h.id in retired] for h in inbox)
 
 
 def wake_idle_ready(
@@ -187,7 +212,12 @@ def wake_idle_ready(
     snap = desk_idle.Herdr.read(runner)
     desk_wake.record_activity(configured, snap, moment)
     desk_rearm.return_stale_leaders(configured, snap.agents, moment)
-    targets = _targets(division, configured)
+    paused, found = division_pause.paused(), divisions.find_desk(division, configured)
+    targets = [
+        d
+        for d in configured.values()
+        if all((d.name not in paused, any((not division, d == found))))
+    ]
     if not targets:
         return []
     root = divisions.state_path()
@@ -212,10 +242,11 @@ def wake_idle_ready(
         agent, inbox = divisions.agent_name(div), inboxes.get(div.name, ())
         status = statuses.get(agent, "")
         last_busy = desk_capacity.ready_capacity_epoch(div, machines, moment)
-        if status and status not in desk_idle.RESTING:
+        if all((status, status not in desk_idle.RESTING)):
             continue
+        inbox = _retire_superseded_ready_notices(div, configured, scope, inbox)
         unread = desk_rearm.rearm_unread(div.name, agent, inbox, owed=div.name in owed)
-        if unread or not status:
+        if any((unread, not status)):
             continue
         if _wake_ready_work(div, configured, scope, inbox, last_busy):
             woken.append(div.name)

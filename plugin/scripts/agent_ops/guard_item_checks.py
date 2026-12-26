@@ -40,8 +40,21 @@ class Ctx:
         if not ev.names(self.tasks[ident], item):
             return False
         if ident not in self.running:
-            self.running[ident] = self.in_flight(ident)
+            self.running[ident] = self.in_flight(ident) or self.completed(ident)
         return self.running[ident]
+
+    def completed(self, ident: str) -> bool:
+        """Whether the cited dispatch completed cleanly for this division."""
+        if any(r.dispatch_id == ident for r in self.records):
+            return any(
+                r.dispatch_id == ident
+                and r.division == self.division
+                and r.status in {"done", "merged", "reaped"}
+                for r in self.records
+            )
+        from agent_ops import guards_launch
+
+        return guards_launch.launch_completed(self.state, ident, self.division)
 
     def in_flight(self, ident: str) -> bool:
         """Whether the cited dispatch is active, or launched here and still running.
@@ -137,5 +150,5 @@ def item_refusal(ctx: Ctx, item: str, cited: ev.AckEvidence) -> str:
     why = [_hold_refusal(ctx, ident, item) for ident in cited.holds]
     if "" in why:
         return ""
-    head = f"{item}: no cited active {ctx.division} dispatch names it"
+    head = f"{item}: no cited active or completed {ctx.division} dispatch names it"
     return "; ".join([head, *why])

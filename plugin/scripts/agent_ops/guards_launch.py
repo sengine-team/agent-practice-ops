@@ -13,6 +13,8 @@ from agent_ops.jsontypes import JsonObject, loads_object
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from agent_ops.brief_records import Brief
+
     type Cache = dict[str, set[str] | None]
 
 _READ_ERRORS = (OSError, UnicodeError, ValueError, TypeError)
@@ -31,12 +33,30 @@ def _row(state: Path, ident: str) -> JsonObject | None:
     return row if row is not None and row.get("dispatch_id") == ident else None
 
 
-def _reported(state: Path, ident: str) -> bool:
+def _reports(state: Path, ident: str) -> list[Brief]:
     try:
         found = worker_reports(state, None)
     except _READ_ERRORS as exc:
         raise EvidenceError(f"worker reports for {ident}: {exc}") from exc
-    return any(b.run_id == ident and b.severity in {"info", "blocker"} for b in found)
+    return [b for b in found if b.run_id == ident]
+
+
+def _reported(state: Path, ident: str) -> bool:
+    return any(b.severity in {"info", "blocker"} for b in _reports(state, ident))
+
+
+def launch_completed(state: Path, ident: str, division: str) -> bool:
+    """Whether a division launch record filed an info report or finished cleanly."""
+    row = _row(state, ident)
+    if row is None or row.get("division") != division:
+        return False
+    if row.get("agent_kind") == "failed":
+        return False
+    reports = _reports(state, ident)
+    if any(b.severity == "blocker" and b.resolved is None for b in reports):
+        return False
+    has_info = any(b.severity == "info" for b in reports)
+    return has_info or dispatch_stale.finished(row, None, has_info)
 
 
 def _text(row: JsonObject, key: str) -> str:
