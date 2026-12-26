@@ -338,15 +338,14 @@ After the full scan, `agent-sprawl-full-scan.service` runs `agent-practice-spraw
 names the step. `roots` names folders whose direct children are Git repositories:
 
 ```toml
-# Scans the repositories directly under this folder.
-roots = ["~/.config/agent-practice-sprawl/portfolio-repos"]
-exclude = []
+# Scan direct children of a projects folder outside live configuration.
+roots = ["~/projects"]
+exclude = ["unrelated-repo"]
+vulnerability_lookup = false
 ```
 
-The file cannot turn off the osv.dev lookup, so the service does it for the scorecard step: it names a scanner that
-does not exist, sets `UV_OFFLINE` and `npm_config_offline`, and runs the step under `unshare -rn`, which needs
-unprivileged user namespaces. A tool that is not cached is reported unavailable. A manual
-`agent-practice-sprawl portfolio` has none of this and sends lockfile package names and versions to osv.dev.
+Set `vulnerability_lookup = false` to keep the portfolio from sending package names and versions to osv.dev.
+The service also runs the scorecard offline under `unshare -rn`, which needs unprivileged user namespaces.
 
 ### Release workers
 
