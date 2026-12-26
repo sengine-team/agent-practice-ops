@@ -25,6 +25,7 @@ _HOOK_LOAD_BANNER = re.compile(
     r"^[^\S\r\n]*Hooks loaded with \d+ errors?\. See /hooks or grok inspect\.[^\S\r\n]*$",
     re.MULTILINE,
 )
+_COMPOSER_PLACEHOLDERS = frozenset({"Typeamessage\u2026", "Typeamessage..."})
 _SIDEBAR_NEW_AGENT = re.compile(r"^[ \t]*▏?[ \t]*\+ New Agent[ \t]*│", re.MULTILINE)
 _SIDEBAR_PROJECTS = re.compile(r"Projects(?:[ \t]+\[\+\])?")
 _VISIBLE_SCREEN_ATTEMPTS = 31
@@ -55,15 +56,15 @@ class Composer:
         )
 
 
-def right_viewport(screen: str) -> tuple[str, bool]:
-    """Return the composer viewport and whether the sidebar has keyboard focus."""
+def right_viewport(screen: str) -> str:
+    """Return the composer viewport, cropping the unified sidebar when present."""
     new_agent = _SIDEBAR_NEW_AGENT.search(screen)
     if new_agent is None:
-        return screen, False
+        return screen
     divider = len(new_agent[0]) - 1
     lines = screen.split("\n")
     if any(line.strip() and line[divider : divider + 1] != "│" for line in lines):
-        return screen, False
+        return screen
     labels = [line[:divider].strip() for line in lines]
     projects = next(
         (
@@ -74,18 +75,14 @@ def right_viewport(screen: str) -> tuple[str, bool]:
         -1,
     )
     if projects < 0 or "Sessions" not in labels[projects + 1 :]:
-        return screen, False
+        return screen
     rows = [line[divider + 1 :] for line in lines]
-    header = next((row.lstrip() for row in rows if row.strip()), "")
-    focused = header == "[Sidebar]" or header.startswith("[Sidebar] ")
-    return "\n".join(rows), focused
+    return "\n".join(rows)
 
 
 def composer(screen: str) -> Composer | None:
     """Locate the last composer and separate its input, history, and footer."""
-    screen, sidebar_focused = right_viewport(screen)
-    if sidebar_focused:
-        return None
+    screen = right_viewport(screen)
     boxes = list(_GROK_BOX.finditer(screen))
     if not boxes:
         return None
@@ -94,6 +91,8 @@ def composer(screen: str) -> Composer | None:
     if not rows[0].startswith("\u276f"):
         return None
     value = "".join("".join(rows).split()).removeprefix("\u276f")
+    if value in _COMPOSER_PLACEHOLDERS:
+        value = ""
     return Composer(value, screen[: box.start()], screen[box.end() :])
 
 
