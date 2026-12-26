@@ -33,10 +33,15 @@ def test_unified_delivery_checks_focus_and_right_history(
         header = "[Sidebar] master" if delivery == "sidebar-focused" else "master"
         history = (
             ["Read /task and", "follow it."]
-            if sent and delivery == "wrapped"
+            if sent and delivery in {"wrapped", "sidebar-focused"}
             else ["", ""]
         )
-        rows = [header, *history, *_COMPOSER.splitlines(), "[unified]"]
+        composer_box = (
+            "╭───────────────────╮\n│ \u276f Type a message… │\n╰──── Grok 4.7 ─────╯"
+            if delivery == "sidebar-focused"
+            else _COMPOSER
+        )
+        rows = [header, *history, *composer_box.splitlines(), "[unified]"]
         sidebar = ["+ New Agent", "Projects  [+]", "Sessions", "", "", "", ""]
         if sent:
             sidebar[3] = text
@@ -50,8 +55,8 @@ def test_unified_delivery_checks_focus_and_right_history(
         )
 
     error = herdr_prompt.prompt_dispatch(runner, "worker", text, "grok")
-    assert bool(error) == (delivery != "wrapped")
-    assert sent == (delivery != "sidebar-focused")
+    assert bool(error) == (delivery == "sidebar-only")
+    assert sent
 
 
 @pytest.mark.parametrize(
