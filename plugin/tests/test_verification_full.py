@@ -8,13 +8,12 @@ import pytest
 from _unit_integration_helpers import git
 from agent_ops import cli, verification_merge_checks
 from agent_ops.verification_release import require_full
+from agent_ops.verification_scratch import Scratch
 from agent_ops.verification_scratch import command as real_command
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
-
-    from agent_ops.verification_scratch import Scratch
 
 _POLICY = "version = 1\nenabled = true\n"
 
@@ -117,3 +116,30 @@ def test_verify_full_rejects_diff_options(
     assert extra[0] in capsys.readouterr().err
     with pytest.raises(ValueError, match="Missing full"):
         _ = require_full(repo, head)
+
+
+def test_scratch_env_preserves_host_mise_dirs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("MISE_CONFIG_DIR", raising=False)
+    monkeypatch.delenv("MISE_DATA_DIR", raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "host-config"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "host-data"))
+    scratch = Scratch(
+        tmp_path / "root", tmp_path / "root/checkout", tmp_path / "root/home"
+    )
+
+    env = scratch.env()
+
+    assert env["HOME"] == str(scratch.home)
+    assert env["XDG_CONFIG_HOME"] == str(scratch.home / ".config")
+    assert env["MISE_CONFIG_DIR"] == str(tmp_path / "host-config" / "mise")
+    assert env["MISE_DATA_DIR"] == str(tmp_path / "host-data" / "mise")
+
+    monkeypatch.setenv("MISE_CONFIG_DIR", str(tmp_path / "custom-mise-config"))
+    monkeypatch.setenv("MISE_DATA_DIR", str(tmp_path / "custom-mise-data"))
+
+    custom_env = scratch.env()
+
+    assert custom_env["MISE_CONFIG_DIR"] == str(tmp_path / "custom-mise-config")
+    assert custom_env["MISE_DATA_DIR"] == str(tmp_path / "custom-mise-data")
