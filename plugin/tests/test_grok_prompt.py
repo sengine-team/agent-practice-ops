@@ -14,6 +14,46 @@ if TYPE_CHECKING:
 _COMPOSER = "╭─────────────╮\n│ \u276f           │\n╰── Grok 4.7 ─╯"
 
 
+@pytest.mark.parametrize("delivery", ["wrapped", "sidebar-only", "sidebar-focused"])
+def test_unified_delivery_checks_focus_and_right_history(
+    monkeypatch: pytest.MonkeyPatch, delivery: str
+) -> None:
+    monkeypatch.setattr(grok_prompt.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(grok_screen.time, "sleep", lambda _seconds: None)
+    text = "Read /task and follow it."
+    sent = False
+
+    def runner(args: Sequence[str]) -> CommandResult:
+        nonlocal sent
+        if args[:2] == ["agent", "prompt"]:
+            assert not sent
+            sent = True
+            return CommandResult(0, "{}", "")
+        assert args == ["agent", "read", "worker", "--source", "visible"]
+        header = "[Sidebar] master" if delivery == "sidebar-focused" else "master"
+        history = (
+            ["Read /task and", "follow it."]
+            if sent and delivery == "wrapped"
+            else ["", ""]
+        )
+        rows = [header, *history, *_COMPOSER.splitlines(), "[unified]"]
+        sidebar = ["+ New Agent", "Projects  [+]", "Sessions", "", "", "", ""]
+        if sent:
+            sidebar[3] = text
+        return CommandResult(
+            0,
+            "\n".join(
+                f" {label:<37} │  {row}"
+                for label, row in zip(sidebar, rows, strict=True)
+            ),
+            "",
+        )
+
+    error = herdr_prompt.prompt_dispatch(runner, "worker", text, "grok")
+    assert bool(error) == (delivery != "wrapped")
+    assert sent == (delivery != "sidebar-focused")
+
+
 @pytest.mark.parametrize(
     "delivery", ["submitted", "stuck", "dropped", "retry", "unreadable", "unrelated"]
 )

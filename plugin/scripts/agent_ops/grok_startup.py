@@ -6,7 +6,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from agent_ops import grok_screen
-from agent_ops.herdr_trust import has_unsafe_marker, is_folder_trust_prompt, trust_keys
+from agent_ops.herdr_trust import is_folder_trust_prompt, trust_keys
 
 if TYPE_CHECKING:
     from agent_ops.commands import Runner
@@ -24,13 +24,14 @@ def await_composer(
             if box.ready:
                 return screen, approved
             continue
-        if has_unsafe_marker(" ".join(screen.lower().split())):
+        viewport, sidebar_focused = grok_screen.right_viewport(screen)
+        if grok_screen.has_unsafe_screen_marker(viewport):
             break
-        if approved or not is_folder_trust_prompt(screen, "grok"):
+        if sidebar_focused or approved or not is_folder_trust_prompt(viewport, "grok"):
             continue
         if not approve_trust:
             break
-        sent = herdr(["agent", "send-keys", name, *trust_keys(screen)])
+        sent = herdr(["agent", "send-keys", name, *trust_keys(viewport)])
         if sent.returncode:
             break
         approved = True
