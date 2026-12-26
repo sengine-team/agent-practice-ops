@@ -56,7 +56,12 @@ class Scratch:
             for key, value in os.environ.items()
             if not key.startswith(_DROPPED_ENV)
         }
-        cache = os.environ.get("UV_CACHE_DIR") or str(Path.home() / ".cache" / "uv")
+        home = Path.home()
+        config_home = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
+        data_home = Path(os.environ.get("XDG_DATA_HOME") or home / ".local" / "share")
+        cache = os.environ.get("UV_CACHE_DIR") or str(home / ".cache" / "uv")
+        mise_config = os.environ.get("MISE_CONFIG_DIR") or str(config_home / "mise")
+        mise_data = os.environ.get("MISE_DATA_DIR") or str(data_home / "mise")
         return {
             **base,
             "HOME": str(self.home),
@@ -65,6 +70,8 @@ class Scratch:
             "XDG_CONFIG_HOME": str(self.home / ".config"),
             "XDG_CACHE_HOME": str(self.home / ".cache"),
             "UV_CACHE_DIR": cache,
+            "MISE_CONFIG_DIR": mise_config,
+            "MISE_DATA_DIR": mise_data,
             "PYTHONDONTWRITEBYTECODE": "1",
         }
 
