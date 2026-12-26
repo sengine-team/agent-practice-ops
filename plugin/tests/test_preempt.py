@@ -540,7 +540,10 @@ def test_offloaded_trigger_uses_remote_agent_status(
     )
     checked: list[str] = []
 
-    def live_agents(machine: str, _runner: object, _cache: object) -> set[str]:
+    def live_agents(
+        machine: str, _runner: object, _cache: object, *, ignore_done: bool = False
+    ) -> set[str]:
+        assert ignore_done is True
         checked.append(machine)
         return {"ao-d-hotfix-remote"} if machine == "laptop" else set()
 
@@ -742,3 +745,28 @@ def test_format_summary_and_status() -> None:
     assert status == [
         "Active below high (p-20261215-1500-a1b2): divisions=books,media runs=r-media-1(draining) dispatches=d-books-1 trigger=q-1 dispatch=d-hotfix-1"
     ]
+
+
+def test_reconcile_ignores_done_status_pane_agents(env_setup: Path) -> None:
+    _write_dispatch_record(
+        "d-high-done", "sys", env_setup / "sys-host", agent="ao-high-done"
+    )
+    res = preempt.preempt_below(
+        preempt.PreemptOptions(below="high", trigger_id="d-high-done", now=100.0)
+    )
+    assert res.record is not None
+
+    def done_herdr(_argv: Sequence[str]) -> CommandResult:
+        payload = {
+            "result": {
+                "agents": [
+                    {"name": "ao-high-done", "agent_status": "done"},
+                    {"name": "ao-other", "agent_status": "running"},
+                ]
+            }
+        }
+        return CommandResult(0, json.dumps(payload), "")
+
+    reconciled = preempt.reconcile_completed(now=150.0, queued_ids=(), herdr=done_herdr)
+    assert reconciled.resumed_ids == (res.record.id,)
+    assert preempt_store.load_records() == []

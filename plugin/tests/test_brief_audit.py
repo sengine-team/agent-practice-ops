@@ -219,12 +219,34 @@ def test_classify_after_merge(ledger: Path) -> None:
         == "review"
     )
     assert "work" not in rows["off"]
-    assert "work" not in rows["review"]
+    assert rows["review"]["work"] == "history"
     token = next((ledger / "brief-audits/tools").glob("*.json")).stem
     rows[_PASS]["summary"] = "new evidence"
     _ = path.write_text(json.dumps(list(rows.values())))
     with pytest.raises(ValueError, match="undo refused"):
         _ = store.undo(ledger, "tools", token)
+
+
+def test_after_merge_marks_non_hold_info_briefs(ledger: Path) -> None:
+    path = store.source(ledger, "tools")
+    rows = store.read(path)
+    base = dict(rows[_PASS])
+    plain = JsonObject(
+        base, id="plain-info", title="Completed cleanup", summary="All done."
+    )
+    held = JsonObject(
+        base,
+        id="held-info",
+        title="Completed cleanup",
+        summary="Done. hold: waiting for owner",
+    )
+    _ = path.write_text(json.dumps([*rows.values(), plain, held]))
+    registry = ledger / "dispatch-worktrees.json"
+    _ = registry.write_text(registry.read_text().replace("merged", "active"))
+    dispatch_worktree_store.finish_records(_RUN, "merged", ledger)
+    updated = store.read(path)
+    assert updated["plain-info"]["work"] == "history"
+    assert "work" not in updated["held-info"]
 
 
 def test_open_actions_across_views(

@@ -22,6 +22,11 @@ def owner_subject(division: str) -> str:
     return f"{division or 'oversee'}-owner-chat"
 
 
+def default_subject(raw: str, brief_title: str, division: str) -> str:
+    """Resolve subject from CLI arg, brief title, or ``division``'s owner chat."""
+    return raw or brief_title or (owner_subject(division) if division else "")
+
+
 def home_workspace(division: str, known: Mapping[str, divisions.Division]) -> str:
     """The desk workspace a chat bound to ``division`` opens in."""
     return divisions.workspace_label(known.get(division) if division else None)
@@ -50,15 +55,17 @@ def ensure_owner_chat(
 
 
 def owner_chat_hook(perm_fn: PermFn) -> Callable[[str], str]:
-    """Open or adopt the owner chat of the desk labelled ``workspace``."""
+    """Open or adopt the owner chat of the oversee desk only."""
 
     def ensure(workspace: str) -> str:
         known = divisions.load_divisions()
         labels = {divisions.workspace_label(d): n for n, d in known.items()}
+        division = labels.get(workspace, "")
+        if division or workspace != divisions.workspace_label(None):
+            return ""
         role = perm_fn("investigate", 1, None)
         opts = chat.DispatchOptions("", "", "investigate", permissions=role)
-        division = labels.get(workspace, "")
-        got = ensure_owner_chat(division, workspace, opts, make_runner("herdr"))
+        got = ensure_owner_chat("", workspace, opts, make_runner("herdr"))
         return got.error
 
     return ensure

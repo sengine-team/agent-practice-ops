@@ -70,7 +70,14 @@ def write_brief(
     entry: store.QueuedDispatch, title: str, summary: str, *, bad: bool
 ) -> briefs.Brief:
     sev: briefs.Severity = "blocker" if bad else "info"
-    item = briefs.BriefInput(entry.division, title, summary, sev, Path(entry.repo).name)
+    item = briefs.BriefInput(
+        entry.division,
+        title,
+        summary,
+        sev,
+        Path(entry.repo).name,
+        work="" if bad else "history",
+    )
     return briefs.add_brief(item)
 
 

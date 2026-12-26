@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import jsontypes
+from agent_ops.commands import TIMED_OUT
 from agent_ops.jsontypes import JsonObject as Obj
 
 if TYPE_CHECKING:
@@ -188,6 +189,8 @@ def scan_docs_check(repo: Path, run: ExecFn) -> list[str]:
     if not (repo / "agent-practice-docs.toml").is_file():
         return []
     res = run(["agent-practice-docs", "check", "--strict", "--json"], repo)
+    if res.returncode == TIMED_OUT:
+        return [f"{repo.name}: Docs check unavailable (exit {res.returncode})"]
     if res.returncode != 0:
         return [f"{repo.name}: agent-practice-docs check failed"]
     drifted = _count_drift_issues(res.stdout)

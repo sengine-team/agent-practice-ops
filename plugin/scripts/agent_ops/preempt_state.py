@@ -35,7 +35,7 @@ def live_agent_names(
 ) -> set[str] | None:
     """Return live Herdr agent names, or None when Herdr is unavailable."""
     runner = make_runner("herdr", seconds=3.0) if herdr is None else herdr
-    return dispatch_launch.live_agents(machine or "local", runner, {})
+    return dispatch_launch.live_agents(machine or "local", runner, {}, ignore_done=True)
 
 
 def finished_dispatch_ids() -> frozenset[str]:

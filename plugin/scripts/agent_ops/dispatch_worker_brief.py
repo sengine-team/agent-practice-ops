@@ -92,6 +92,11 @@ def worker_brief(ctx: DispatchContext, task: str, kind: str) -> str:
         else ""
     )
     desk = divisions.workspace_label(None if ctx.div.name == "oversee" else ctx.div)
+    work_note = (
+        " Include `--work history` for routine `--severity info` completions without holds."
+        if ctx.mode in ("investigate", "review")
+        else ""
+    )
     return (
         f"Dispatched `{ctx.mode}` worker `{ctx.dispatch_id}` in {loc} "
         f"(reports to `{desk}`). Task: {task.strip()}."
@@ -99,5 +104,5 @@ def worker_brief(ctx: DispatchContext, task: str, kind: str) -> str:
         f"When done or blocked, record a concise brief for division {ctx.div.name}, even if the task names another, with: "
         f"`agent-ops brief add --division {ctx.div.name} --repo {ctx.repo.name} "
         f'--run {ctx.dispatch_id} --severity info|decision|blocker --title "<short>" '
-        '--summary "<result>"`.'
+        f'--summary "<result>"`.{work_note}'
     )

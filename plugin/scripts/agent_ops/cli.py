@@ -63,6 +63,7 @@ from agent_ops import (
     transcript_archive_cli,
     units,
     verification_cli,
+    workshop_health,
 )
 from agent_ops import cli_parallel as par
 from agent_ops import message_cli as msg
@@ -211,6 +212,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     _ = resume.add_argument("id", nargs="?")
     preempt_cli.add_resume_flags(resume)
+    _ = sub.add_parser("workshop-health", help="check workshop systemd units")
     preempt_cli.register(sub)
     end = sub.add_parser("end", help="end a run")
     _ = end.add_argument("id")
@@ -444,6 +446,13 @@ def _consolidate(args: _Args, now: float) -> int:
     )
 
 
+def _division_pause_cmd(args: _Args) -> int:
+    status = division_pause.cmd_args(args)
+    if status == 0 and args.pause_cmd == "resume":
+        _ = workshop_health.report(workshop_health.stderr, include_watchdog=True)
+    return status
+
+
 def _resume_cmd(args: _Args, moment: float) -> int:
     if args.preempted:
         return preempt_cli.cmd_resume_preempted(args, moment, _out)
@@ -563,8 +572,11 @@ _COMMANDS: Mapping[str, _Handler] = {
     ),
     "layout": lambda a, _m, _c: oversee.cmd_layout_args(a),
     "relabel": lambda a, _m, _c: oversee.cmd_relabel_args(a),
+    "workshop-health": lambda _a, _m, _c: workshop_health.report(
+        workshop_health.stderr
+    ),
     "divisions": lambda a, _m, _c: (
-        division_pause.cmd_args(a)
+        _division_pause_cmd(a)
         if a.pause_cmd
         else division_status.cmd_divisions_report(a)
         if a.report

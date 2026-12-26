@@ -191,3 +191,76 @@ def test_action_origin_must_match_the_current_host() -> None:
         )[0]
         == "200"
     )
+
+
+def test_action_gateway_supports_multiple_proxy_origins_and_localhost() -> None:
+    receipt = Receipt(REQUEST_ID, "hold.release", "h-1", "now", "h-1", "released")
+    allowed = frozenset(
+        {
+            "https://host.example.invalid:8447",
+            "https://host:8447",
+            "https://alias.example.invalid:8447",
+        }
+    )
+    gateway = ActionGateway(
+        lambda _payload, _now: receipt,
+        lambda _request_id: ActionStatus(receipt),
+        lambda _view, _target: None,
+        "https://host.example.invalid:8447",
+        allowed_origins=allowed,
+    )
+    app = DashboardApplication(
+        DashboardSnapshot().read,
+        Access(
+            frozenset(
+                {
+                    HOST,
+                    "localhost:8765",
+                    "host.example.invalid:8447",
+                    "host:8447",
+                    "alias.example.invalid:8447",
+                }
+            ),
+            TOKEN,
+        ),
+        assets=ASSETS,
+    )
+    app.set_actions(gateway)
+    payload = {
+        "request_id": REQUEST_ID,
+        "kind": "hold.release",
+        "target_id": "h-1",
+        "expected_revision": "r1",
+        "input": {"note": "release"},
+    }
+    for host, origin in (
+        (
+            "host.example.invalid:8447",
+            "https://host.example.invalid:8447",
+        ),
+        ("host:8447", "https://host:8447"),
+        ("alias.example.invalid:8447", "https://alias.example.invalid:8447"),
+        ("localhost:8765", "http://localhost:8765"),
+    ):
+        assert (
+            request(
+                app,
+                "/api/v1/actions",
+                method="POST",
+                body=payload,
+                host=host,
+                origin=origin,
+            )[0]
+            == "200"
+        )
+    assert (
+        request(
+            app,
+            "/api/v1/actions",
+            method="POST",
+            body=payload,
+            host="host:8447",
+            origin="https://host.example.invalid:8447",
+        )[0]
+        == "403"
+    )

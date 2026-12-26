@@ -139,7 +139,7 @@ def _class_lines(
         if len(active) >= 3:
             findings.append((len(active), _class_finding(repo, key, active)))
     findings.sort(key=lambda item: -item[0])
-    if dropped := len(findings) - FINDINGS_PER_REPO:
+    if (dropped := len(findings) - FINDINGS_PER_REPO) > 0:
         gaps.append(f"{repo}: {dropped} smaller repair classes omitted")
     return [line for _, line in findings[:FINDINGS_PER_REPO]], gaps
 

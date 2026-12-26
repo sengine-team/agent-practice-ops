@@ -741,3 +741,55 @@ def test_prune_archives_delivery_notices_once_their_handoff_is_finished() -> Non
     remaining = {item.id for item in handoffs.list_handoffs("media", inbox=True)}
     assert remaining == {unique.id}
     assert notice.id not in remaining
+
+
+def test_fingerprint_canonicalizes_sorted_item_ids() -> None:
+    fp_a = desk_ready._fingerprint(("handoff h-2: Title B", "handoff h-1: Title A"))  # pyright: ignore[reportPrivateUsage]
+    fp_b = desk_ready._fingerprint(  # pyright: ignore[reportPrivateUsage]
+        ("handoff h-1: Different Title", "handoff h-2: Other Title")
+    )
+    assert fp_a == fp_b
+
+
+def test_alternating_subset_worker_churn_and_cooldown_suppress_rewake(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, with_worker: Runner
+) -> None:
+    repo = _init_repo(tmp_path / "repo")
+    _, loaded = _divs(repo)
+    _commit_plan(repo, "a.md", "---\nkind: plan\nstatus: active\n---\n", NOW - 600)
+    monkeypatch.setattr(divisions, "load_divisions", lambda *_a, **_k: loaded)
+    idle = _herdr_runner([{"name": "ovr-ap", "agent_status": "idle"}])
+
+    # Initial wake for {A}.
+    assert desk_ready.wake_idle_ready("ap", NOW, herdr=idle) == ["agent-practice"]
+    [first] = handoffs.list_handoffs("agent-practice", inbox=True)
+    assert handoffs.acknowledge(first, now=NOW + 5) is not None
+
+    # Add B so {A, B} wakes once.
+    _commit_plan(repo, "b.md", "---\nkind: plan\nstatus: active\n---\n", NOW - 500)
+    assert desk_ready.wake_idle_ready("ap", NOW + 10, herdr=idle) == ["agent-practice"]
+    [second] = [
+        h
+        for h in handoffs.list_handoffs("agent-practice", inbox=True)
+        if h.done is None
+    ]
+    assert handoffs.acknowledge(second, now=NOW + 15) is not None
+
+    # Alternating {A} <-> {A, B} with worker churn within cooldown must not re-wake.
+    for step in range(4):
+        tick = NOW + 30 + step * 60
+        status = "parked" if step % 2 == 0 else "ready"
+        readiness = f"readiness: {status}\n" if status == "parked" else ""
+        _commit_plan(
+            repo,
+            "b.md",
+            f"---\nkind: plan\nstatus: active\n{readiness}---\n",
+            NOW - 500,
+        )
+        assert desk_ready.wake_idle_ready("ap", tick, herdr=with_worker) == []
+        assert desk_ready.wake_idle_ready("ap", tick + 10, herdr=idle) == []
+
+    # After cooldown elapses and capacity frees, re-announcement is allowed once.
+    later = NOW + 10 + desk_ready.REANNOUNCE_COOLDOWN_S + 10
+    assert desk_ready.wake_idle_ready("ap", later - 1, herdr=with_worker) == []
+    assert desk_ready.wake_idle_ready("ap", later, herdr=idle) == ["agent-practice"]

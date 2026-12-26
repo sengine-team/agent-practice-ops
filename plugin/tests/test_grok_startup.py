@@ -32,15 +32,19 @@ def _unified(screen: str, *, focused: bool = False) -> str:
 
 
 @pytest.mark.parametrize("banner", ["", f"{HOOK_LOAD_BANNER}\n"])
-def test_unified_startup_waits_for_sidebar_to_lose_focus(
+def test_unified_startup_moves_focus_from_sidebar_to_composer(
     monkeypatch: pytest.MonkeyPatch, banner: str
 ) -> None:
     monkeypatch.setattr(grok_screen.time, "sleep", lambda _seconds: None)
     body = f"{banner}{COMPOSER}\n[unified]"
     ready = _unified(body)
     screens = iter([_unified(body, focused=True), ready])
+    keys: list[list[str]] = []
 
     def runner(args: Sequence[str]) -> CommandResult:
+        if args[:2] == ["agent", "send-keys"]:
+            keys.append(list(args[3:]))
+            return CommandResult(0, "{}", "")
         assert args == ["agent", "read", "worker", "--source", "visible"]
         return CommandResult(0, next(screens), "")
 
@@ -48,6 +52,51 @@ def test_unified_startup_waits_for_sidebar_to_lose_focus(
         ready,
         False,
     )
+    assert keys == [["esc"]]
+
+
+def test_unified_startup_falls_back_to_tab_and_bounds_sidebar_focus_keys(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(grok_screen.time, "sleep", lambda _seconds: None)
+    body = f"{COMPOSER}\n[unified]"
+    focused = _unified(body, focused=True)
+    ready = _unified(body)
+    screens = iter([focused, focused, ready])
+    keys: list[list[str]] = []
+
+    def runner(args: Sequence[str]) -> CommandResult:
+        if args[:2] == ["agent", "send-keys"]:
+            keys.append(list(args[3:]))
+            return CommandResult(0, "{}", "")
+        return CommandResult(0, next(screens), "")
+
+    assert grok_startup.await_composer(runner, "worker", approve_trust=True) == (
+        ready,
+        False,
+    )
+    assert keys == [["esc"], ["tab"]]
+
+
+def test_unified_startup_unfocuses_sidebar_before_approving_trust(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(grok_screen.time, "sleep", lambda _seconds: None)
+    ready = _unified(f"{COMPOSER}\n[unified]")
+    screens = iter([_unified(GROK_TRUST, focused=True), _unified(GROK_TRUST), ready])
+    keys: list[list[str]] = []
+
+    def runner(args: Sequence[str]) -> CommandResult:
+        if args[:2] == ["agent", "send-keys"]:
+            keys.append(list(args[3:]))
+            return CommandResult(0, "{}", "")
+        return CommandResult(0, next(screens), "")
+
+    assert grok_startup.await_composer(runner, "worker", approve_trust=True) == (
+        ready,
+        True,
+    )
+    assert keys == [["esc"], ["y", "enter"]]
 
 
 @pytest.mark.parametrize("missing", ["+ New Agent", "Projects", "Sessions", "│"])
@@ -60,13 +109,17 @@ def test_partial_sidebar_is_not_cropped(missing: str) -> None:
 @pytest.mark.parametrize(
     ("body", "focused", "expected_keys"),
     [
-        (GROK_TRUST, False, True),
-        (GROK_TRUST, True, False),
-        (f"{HOOK_LOAD_BANNER}\nHooks need review\n{GROK_TRUST}", False, False),
+        (GROK_TRUST, False, ["y", "enter"]),
+        (GROK_TRUST, True, ["esc"]),
+        (f"{HOOK_LOAD_BANNER}\nHooks need review\n{GROK_TRUST}", False, []),
+        (f"{HOOK_LOAD_BANNER}\nHooks need review\n{GROK_TRUST}", True, []),
     ],
 )
 def test_unified_startup_checks_active_dialog(
-    monkeypatch: pytest.MonkeyPatch, body: str, focused: bool, expected_keys: bool
+    monkeypatch: pytest.MonkeyPatch,
+    body: str,
+    focused: bool,
+    expected_keys: list[str],
 ) -> None:
     monkeypatch.setattr(grok_screen.time, "sleep", lambda _seconds: None)
     screen = _unified(body, focused=focused)
@@ -82,7 +135,7 @@ def test_unified_startup_checks_active_dialog(
         "",
         False,
     )
-    assert keys == (["y", "enter"] if expected_keys else [])
+    assert keys == expected_keys
 
 
 @pytest.mark.parametrize("start_code", ["", "agent_not_ready", "agent_wait_timeout"])

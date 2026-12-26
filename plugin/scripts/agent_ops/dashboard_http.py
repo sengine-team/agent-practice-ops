@@ -18,7 +18,7 @@ from agent_ops.dashboard_http_app import HOST_HEADER
 from agent_ops.dashboard_http_app import Access as Access
 from agent_ops.dashboard_http_app import DashboardApplication as DashboardApplication
 from agent_ops.dashboard_http_identity import ServeIdentity as ServeIdentity
-from agent_ops.dashboard_http_identity import configured_origin
+from agent_ops.dashboard_http_identity import configured_origin, dashboard_settings
 from agent_ops.dashboard_index import (
     DashboardIndex,
     DashboardIndexError,
@@ -118,7 +118,9 @@ def _collect_loop(
         _ = stop.wait(COLLECT_INTERVAL_SECONDS)
 
 
-def _actions(root: Path, origin: str) -> ActionGateway:
+def _actions(
+    root: Path, origin: str, *, allowed_origins: frozenset[str] = frozenset()
+) -> ActionGateway:
     from agent_ops.dashboard_actions import (
         ActionStatus,
         LiveStores,
@@ -135,31 +137,63 @@ def _actions(root: Path, origin: str) -> ActionGateway:
     def status(request_id: object) -> ActionStatus:
         return lookup(stores, request_id, actor="owner")
 
-    return ActionGateway(commit, status, stores.detail, origin)
+    return ActionGateway(
+        commit, status, stores.detail, origin, allowed_origins=allowed_origins
+    )
 
 
-def _proxy(args: argparse.Namespace) -> tuple[str, ServeIdentity | None]:
-    """The reverse proxy origin, and its caller identity when a socket serves it."""
+def _short_proxy_host(netloc: str) -> str | None:
+    host, sep, port = netloc.partition(":")
+    if "." not in host or host.replace(".", "").isdigit():
+        return None
+    return f"{host.split('.', 1)[0]}{sep}{port}"
+
+
+def _extra_hosts(path: Path) -> tuple[str, ...]:
+    raw: object = (
+        dashboard_settings(path).get("extra_hosts", ()) if path.is_file() else ()
+    )
+    if not isinstance(raw, list | tuple):
+        raise ValueError("Set dashboard.extra_hosts to a list of exact Host values")
+    entries = cast("list[object] | tuple[object, ...]", raw)
+    result: list[str] = []
+    for item in entries:
+        if not isinstance(item, str):
+            raise ValueError("Set dashboard.extra_hosts to a list of exact Host values")
+        result.append(_proxy_host(f"https://{item}"))
+    return tuple(result)
+
+
+def _proxy(
+    args: argparse.Namespace,
+) -> tuple[str, frozenset[str], ServeIdentity | None]:
+    """The reverse proxy origin, allowed proxy hosts, and caller identity."""
     config = Path(args.dashboard_config)
     origin = str(args.origin or configured_origin(config))
+    extra_hosts = _extra_hosts(config)
+    hosts: set[str] = set(extra_hosts)
+    if origin:
+        primary = _proxy_host(origin)
+        hosts.add(primary)
+        if short := _short_proxy_host(primary):
+            hosts.add(short)
     if not getattr(args, "serve_socket", False):
-        return origin, None
+        return origin, frozenset(hosts), None
     if not origin:
         raise ValueError("--serve-socket requires --origin or dashboard.origin")
-    _ = _proxy_host(origin)
-    return origin, ServeIdentity.load(config, origin)
+    identity = ServeIdentity.load(config, origin, extra_hosts=hosts)
+    return origin, identity.hosts, identity
 
 
 def _serve_command(args: argparse.Namespace) -> int:
     port = int(args.port)
-    hosts = {f"127.0.0.1:{port}"}
+    hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     try:
         adapter = _waitress_adapter()
         if not 1 <= port <= 65535:
             raise ValueError("invalid dashboard port")
-        origin, identity = _proxy(args)
-        if origin and identity is None:
-            hosts.add(_proxy_host(origin))
+        origin, allowed_proxy_hosts, identity = _proxy(args)
+        hosts.update(allowed_proxy_hosts)
         assets = Path(__file__).resolve().parents[2] / "dashboard_web"
         if not (assets / "index.html").is_file():
             raise OSError("Dashboard browser assets are missing")
@@ -178,7 +212,14 @@ def _serve_command(args: argparse.Namespace) -> int:
                 snapshot = DashboardSnapshot(usage.read)
                 access = Access.generate(frozenset(hosts))
                 local = f"http://127.0.0.1:{port}"
-                actions = _actions(root, origin or local) if args.actions else None
+                allowed_origins = frozenset(
+                    f"https://{host}" for host in allowed_proxy_hosts
+                )
+                actions = (
+                    _actions(root, origin or local, allowed_origins=allowed_origins)
+                    if args.actions
+                    else None
+                )
                 application = DashboardApplication(
                     snapshot.read,
                     access,

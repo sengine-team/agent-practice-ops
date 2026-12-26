@@ -254,3 +254,75 @@ def test_cli_refuses_scratch_that_holds_a_workspace_root(
     assert cli.main(argv) == 1
     assert "holds a workspace root; clean-scratch skipped" in capsys.readouterr().err
     assert root.is_dir()
+
+
+def test_cli_scratch_forwards_dry_run_or_apply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = tmp_path / "host.toml"
+    config.write_text("", encoding="utf-8")
+    monkeypatch.setenv("AGENT_OPS_TMP_ROOT", str(tmp_path / "empty-tmp"))
+    log = tmp_path / "scratch.log"
+    scratch = tmp_path / "clean-scratch"
+    scratch.write_text(
+        f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{log}"\necho "ran $1"\n',
+        encoding="utf-8",
+    )
+    scratch.chmod(0o700)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    assert cli.main(["host-clean", "--config", str(config), "--no-fetch"]) == 0
+    preview_out = capsys.readouterr().out
+    assert "clean-scratch: ran --dry-run" in preview_out
+    assert (
+        cli.main(["host-clean", "--config", str(config), "--no-fetch", "--apply"]) == 0
+    )
+    apply_out = capsys.readouterr().out
+    assert "clean-scratch: ran --apply" in apply_out
+    assert "preview only" not in apply_out
+    assert log.read_text(encoding="utf-8").splitlines() == [
+        f"--dry-run --config {config}",
+        f"--apply --config {config}",
+    ]
+
+
+def test_cli_light_skips_workspaces_fetch_and_scratch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, root, _ = _setup(tmp_path)
+    ws = _workspace(repo, root, "merged")
+    tmp_root = tmp_path / "agent-ops"
+    tmp_root.mkdir()
+    dead_lock = tmp_root / "99999999.lock"
+    dead_lock.write_text("", encoding="utf-8")
+    config = tmp_path / "host.toml"
+    config.write_text(
+        f'[host_clean]\nwarm_root = "{tmp_path / "Work"}"\n'
+        f'workspace_roots = ["{root}"]\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("AGENT_OPS_TMP_ROOT", str(tmp_root))
+    scratch = tmp_path / "clean-scratch"
+    scratch.write_text("#!/bin/sh\nexit 99\n", encoding="utf-8")
+    scratch.chmod(0o700)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+
+    def _forbid(*_args: object, **_kwargs: object) -> None:
+        msg = "light mode must not scan workspaces or fetch"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(host_clean, "run_host_clean", _forbid)
+    monkeypatch.setattr(host_clean, "default_runners", _forbid)
+    base = ["host-clean", "--light", "--config", str(config), "--json"]
+    assert cli.main(base) == 0
+    preview = json.loads(capsys.readouterr().out)
+    assert preview["dry_run"] is True
+    assert preview["removed"] == []
+    assert preview["scratch"] == []
+    assert preview["tmp"] == [str(dead_lock)]
+    assert dead_lock.exists()
+    assert cli.main([*base, "--apply"]) == 0
+    applied = json.loads(capsys.readouterr().out)
+    assert applied["dry_run"] is False
+    assert applied["tmp"] == [str(dead_lock)]
+    assert not dead_lock.exists()
+    assert ws.is_dir()

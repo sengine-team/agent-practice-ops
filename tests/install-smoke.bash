@@ -379,6 +379,20 @@ if [[ "$*" == '--user is-active --quiet agent-ops-dashboard.service' ]]; then
 	[[ -n ${AOPS_DASHBOARD_ACTIVE:-} ]]
 	exit
 fi
+case "$*" in
+'--user disable --now agent-ops-desk-sleep.timer')
+	rm -- "$XDG_CONFIG_HOME/systemd/user/timers.target.wants/agent-ops-desk-sleep.timer"
+	exit
+	;;
+'--user is-enabled agent-ops-desk-sleep.timer')
+	echo disabled
+	exit 1
+	;;
+'--user is-active agent-ops-desk-sleep.timer')
+	echo inactive
+	exit 3
+	;;
+esac
 [[ "$*" == '--user daemon-reload' || "$*" == '--user restart agent-ops-dashboard.service' ]]
 printf '%s\n' "$*" >>"$AOPS_SYSTEMCTL_CALLS"
 exit "${AOPS_SYSTEMCTL_STATUS:-0}"
@@ -437,6 +451,22 @@ for unit in agent-garden-refresh.service agent-garden-refresh.timer agent-ops-ti
 	[[ $(readlink "$units/$unit") == "$installed/plugin/systemd/${unit##*/}" ]]
 done
 [[ -f "$units/agent-garden.service" && ! -L "$units/agent-garden.service" ]]
+for unit in agent-ops-workshop.target agent-ops-workshop-health.service agent-ops-workshop-health.timer \
+	agent-ops-reap-panes.timer.d/workshop-target.conf; do
+	[[ -f "$units/$unit" && ! -L "$units/$unit" ]]
+	cmp "$installed/plugin/systemd/$unit" "$units/$unit"
+done
+[[ ! -e "$units/timers.target.wants/agent-ops-workshop-health.timer" ]]
+[[ ! -e "$units/default.target.wants/agent-ops-workshop.target" ]]
+for unit in agent-ops-tick.timer agent-ops-reap-panes.timer agent-ops-desk-sleep.timer \
+	agent-ops-cleanup.timer agent-ops-dashboard.service agent-ops-workshop-health.timer; do
+	grep -Eq "^Wants=.*\\b${unit//./\\.}\\b" "$units/agent-ops-workshop.target"
+	fragment="$installed/plugin/systemd/$unit"
+	if [[ $unit == agent-ops-reap-panes.timer ]]; then
+		fragment="$units/$unit.d/workshop-target.conf"
+	fi
+	grep -Fxq 'PartOf=agent-ops-workshop.target' "$fragment"
+done
 cmp "$installed/plugin/systemd/agent-garden.service" "$units/agent-garden.service"
 printf '%s\n' '# edited snapshot' >>"$installed/plugin/systemd/agent-garden.service"
 if cmp -s "$installed/plugin/systemd/agent-garden.service" "$units/agent-garden.service"; then exit 1; fi
@@ -467,10 +497,20 @@ ln -sfnT -- ../agent-ops-cleanup.timer "$units/timers.target.wants/agent-ops-cle
 ln -sfnT -- "$installed/plugin/systemd/agent-ops-cleanup.service" "$units/agent-ops-cleanup.service"
 ln -sfnT -- "$installed/plugin/systemd/agent-ops-cleanup.timer" "$units/agent-ops-cleanup.timer"
 
-# A plain install moves linked units to the new snapshot and restarts a running dashboard.
+# A plain install updates existing workshop units and installs missing definitions.
 : >"$AOPS_SYSTEMCTL_CALLS"
 git -C "$root" show HEAD:plugin/hooks/codex/hooks.json >"$snapshot/plugin/hooks/codex/hooks.json"
+sed -i '/^PartOf=agent-ops-workshop.target$/d' "$installed/plugin/systemd/agent-ops-dashboard.service"
+cp "$installed/plugin/systemd/agent-ops-dashboard.service" "$dashboard"
+rm -- "$units/agent-ops-workshop.target" "$units/agent-ops-workshop-health.service" \
+	"$units/agent-ops-workshop-health.timer" "$units/agent-ops-reap-panes.timer.d/workshop-target.conf"
 "$root/install.sh" --host none
+cmp "$snapshot/plugin/systemd/agent-ops-dashboard.service" "$dashboard"
+for unit in agent-ops-workshop.target agent-ops-workshop-health.service agent-ops-workshop-health.timer \
+	agent-ops-reap-panes.timer.d/workshop-target.conf; do
+	[[ ! -L "$units/$unit" ]]
+	cmp "$snapshot/plugin/systemd/$unit" "$units/$unit"
+done
 diff -u <(printf '%s\n' '--user daemon-reload') "$AOPS_SYSTEMCTL_CALLS"
 for unit in agent-ops-cleanup.service agent-ops-cleanup.timer; do
 	[[ $(readlink "$units/$unit") == "$snapshot/plugin/systemd/$unit" ]]
@@ -531,6 +571,61 @@ ln -sfnT -- "$installed/plugin/systemd/agent-ops-desk-sleep.timer" "$units/agent
 "$root/install.sh" --systemd
 [[ $(readlink "$units/agent-ops-desk-sleep.service") == "$snapshot/plugin/systemd/agent-ops-desk-sleep.service" ]]
 [[ $(readlink "$units/agent-ops-desk-sleep.timer") == "$snapshot/plugin/systemd/agent-ops-desk-sleep.timer" ]]
+"$root/install.sh" --disable-desk-sleep
+[[ ! -e "$units/timers.target.wants/agent-ops-desk-sleep.timer" ]]
+[[ -f "$units/.agent-ops-desk-sleep-disabled" ]]
+# A target Wants= can request even a disabled unit. Check systemd's start condition.
+grep -Eq '^Wants=.*\bagent-ops-desk-sleep\.timer\b' "$units/agent-ops-workshop.target"
+condition=$(grep -Fx 'ConditionPathExists=!%E/systemd/user/.agent-ops-desk-sleep-disabled' \
+	"$units/agent-ops-desk-sleep.timer")
+if command -v systemd-analyze >/dev/null; then
+	if systemd-analyze --user condition "$condition"; then
+		printf '%s\n' 'Workshop start would activate the opted-out desk sleep timer.' >&2
+		exit 1
+	fi
+fi
+rm -- "$units/.agent-ops-desk-sleep-disabled"
+if command -v systemd-analyze >/dev/null; then
+	systemd-analyze --user condition "$condition"
+fi
+
+# Give the test manager its own cgroup, bus, config, and unit search path.
+if [[ -x /usr/lib/systemd/systemd ]] && command -v dbus-run-session >/dev/null &&
+	/usr/bin/systemctl --user show --property=Version >/dev/null 2>&1; then
+	(
+		manager_root=$(mktemp -d /tmp/aops-manager.XXXXXXXX)
+		trap 'chmod -R u+rwx "$manager_root"; rm -rf -- "$manager_root"' EXIT
+		mkdir -p "$manager_root/run" "$manager_root/config/systemd/user" "$manager_root/units"
+		cp "$units/agent-ops-workshop.target" "$units/agent-ops-desk-sleep.timer" "$manager_root/units/"
+		printf '[Unit]\nDescription=Smoke test default target\n' >"$manager_root/units/default.target"
+		printf '[Service]\nExecStart=/usr/bin/true\n' >"$manager_root/units/agent-ops-desk-sleep.service"
+		systemd-run --user --wait --pipe --collect --property=Delegate=yes \
+			--property=RuntimeMaxSec=30s \
+			--setenv="XDG_RUNTIME_DIR=$manager_root/run" \
+			--setenv="XDG_CONFIG_HOME=$manager_root/config" \
+			--setenv="SYSTEMD_UNIT_PATH=$manager_root/units:/usr/lib/systemd/user" \
+			/usr/bin/dbus-run-session -- /usr/bin/bash -eu <<'BASH'
+/usr/lib/systemd/systemd --user --log-target=console &
+manager=$!
+trap 'kill "$manager" 2>/dev/null || :; wait "$manager" || :' EXIT
+for attempt in {1..100}; do
+	if /usr/bin/systemctl --user show --property=Version >/dev/null 2>&1; then break; fi
+	sleep 0.05
+done
+marker="$XDG_CONFIG_HOME/systemd/user/.agent-ops-desk-sleep-disabled"
+touch "$marker"
+/usr/bin/systemctl --user start agent-ops-workshop.target
+[[ $(/usr/bin/systemctl --user show --property=ActiveState --value agent-ops-desk-sleep.timer) == inactive ]]
+/usr/bin/systemctl --user stop agent-ops-workshop.target
+rm -- "$marker"
+/usr/bin/systemctl --user start agent-ops-workshop.target
+/usr/bin/systemctl --user is-active agent-ops-desk-sleep.timer
+/usr/bin/systemctl --user exit
+BASH
+	)
+else
+	printf '%s\n' 'Skipping disposable workshop user manager: systemd user session or D-Bus unavailable.'
+fi
 "$root/install.sh" --uninstall --desk-sleep-timer
 [[ ! -e "$units/agent-ops-desk-sleep.service" ]]
 [[ ! -e "$units/agent-ops-desk-sleep.timer" ]]

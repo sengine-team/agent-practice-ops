@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -12,6 +13,7 @@ if TYPE_CHECKING:
 
 PROC_ROOT = Path("/proc")
 TMP_ENV_KEYS = (b"TMPDIR", b"AGENT_QUOTA_TMP_PARENT", b"AGENT_OPS_TMPDIR")
+_NON_PANE_DAEMONS = frozenset({b"systemd", b"(sd-pam)", b"seat-agent-proxy"})
 
 
 @dataclass
@@ -50,12 +52,13 @@ def _read(path: Path, *, strict: bool) -> bytes:
 
 
 def _process_paths(pid_dir: Path, use: ProcUse, *, strict: bool) -> Iterator[Path]:
-    if (cwd := _readlink(pid_dir / "cwd", strict=strict)) is not None:
-        yield cwd
+    cwd = _readlink(pid_dir / "cwd", strict=strict)
+    yield from filter(None, (cwd,))
     try:
-        for fd in (pid_dir / "fd").iterdir():
-            if (target := _readlink(fd, strict=strict)) is not None:
-                yield target
+        yield from filter(
+            None,
+            (_readlink(fd, strict=strict) for fd in (pid_dir / "fd").iterdir()),
+        )
     except OSError:
         if strict:
             raise
@@ -72,21 +75,44 @@ def _environment(pid_dir: Path, cwd: Path | None, *, strict: bool) -> Iterator[P
         key, _, value = item.partition(b"=")
         if key in keys and value:
             path = Path(os.fsdecode(value))
-            if path.is_absolute() or (strict and cwd is not None):
-                yield cwd / path if cwd is not None else path
+            if path.is_absolute():
+                yield path
+            elif strict and cwd is not None:
+                yield cwd / path
 
 
 def _strict_paths(pid_dir: Path, cwd: Path, argv: list[bytes]) -> Iterator[Path]:
-    for name in ("root", "exe"):
-        yield pid_dir.joinpath(name).readlink()
-    for arg in argv:
-        if arg:
-            value = arg.split(b"=", 1)[-1] if arg.startswith(b"-") else arg
-            yield cwd / os.fsdecode(value)
+    yield (pid_dir / "root").readlink()
+    yield (pid_dir / "exe").readlink()
+    for arg in filter(None, argv):
+        value = arg.split(b"=", 1)[-1] if arg.startswith(b"-") else arg
+        yield cwd / os.fsdecode(value)
     for row in (pid_dir / "maps").read_bytes().splitlines():
         fields = row.split(maxsplit=5)
         if len(fields) == 6 and fields[5].startswith(b"/"):
             yield Path(os.fsdecode(fields[5].replace(b"\\012", b"\n")))
+
+
+def _is_skippable_strict_error(pid_dir: Path, exc: OSError, use: ProcUse) -> bool:
+    if isinstance(exc, (FileNotFoundError, ProcessLookupError)):
+        _, _, rest = _read(pid_dir / "stat", strict=False).rpartition(b") ")
+        return not pid_dir.exists() or rest.split()[:1] in ([b"Z"], [b"X"])
+    if not isinstance(exc, PermissionError):
+        return False
+    try:
+        if pid_dir.stat().st_uid != os.getuid():
+            return True
+    except OSError as stat_exc:
+        return isinstance(stat_exc, FileNotFoundError)
+    root_cwd = False
+    with suppress(OSError):
+        root_cwd = (pid_dir / "cwd").lstat().st_uid == 0
+    comm = (
+        _read(pid_dir / "comm", strict=False).strip()
+        or _read(pid_dir / "stat", strict=False).partition(b"(")[2].rpartition(b")")[0]
+    )
+    use.argv.update(_read(pid_dir / "cmdline", strict=False).split(b"\0"))
+    return root_cwd or comm in _NON_PANE_DAEMONS
 
 
 def scan_processes(
@@ -109,6 +135,6 @@ def scan_processes(
                 )
             use.paths.update(paths)
         except OSError as exc:
-            if not isinstance(exc, FileNotFoundError) or pid_dir.exists():
+            if not _is_skippable_strict_error(pid_dir, exc, use):
                 return None
     return use

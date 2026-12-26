@@ -23,6 +23,7 @@ class ActionGateway:
     detail: Callable[[str, str], dict[str, object] | None]
     origin: str
     require_origin: bool = False
+    allowed_origins: frozenset[str] = frozenset()
 
     @staticmethod
     def matches(path: str) -> bool:
@@ -43,15 +44,18 @@ class ActionGateway:
 
     def _same_origin(self, environ: Mapping[str, object]) -> bool:
         origin, host = environ.get("HTTP_ORIGIN"), environ.get("HTTP_HOST")
+        allowed = self.allowed_origins or (
+            frozenset((self.origin,)) if self.origin else frozenset()
+        )
         if self.require_origin:
             return isinstance(host, str) and _is_configured_origin(
-                origin, host, self.origin
+                origin, host, allowed
             )
         if origin is None:
             return True
         if not isinstance(host, str):
             return False
-        return _is_configured_origin(origin, host, self.origin) or _is_loopback_origin(
+        return _is_configured_origin(origin, host, allowed) or _is_loopback_origin(
             origin, host
         )
 
@@ -88,12 +92,16 @@ def _object(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
-def _is_configured_origin(origin: object, host: str, configured: str) -> bool:
-    return origin == configured and host == configured.removeprefix("https://")
+def _is_configured_origin(
+    origin: object, host: str, configured: frozenset[str]
+) -> bool:
+    return (
+        isinstance(origin, str) and origin in configured and origin == f"https://{host}"
+    )
 
 
 def _is_loopback_origin(origin: object, host: str) -> bool:
-    return host.startswith("127.0.0.1:") and origin == f"http://{host}"
+    return host.startswith(("127.0.0.1:", "localhost:")) and origin == f"http://{host}"
 
 
 def _valid_length(length: object) -> bool:

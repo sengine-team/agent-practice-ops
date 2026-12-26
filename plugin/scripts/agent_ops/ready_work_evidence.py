@@ -49,6 +49,26 @@ def _decisions(records: list[briefs.Brief]) -> list[tuple[briefs.Brief, list[str
     ]
 
 
+def _classify_deferral(
+    brief: briefs.Brief,
+    fields: list[str],
+    sources: dict[str, set[str]],
+    handoffs: set[str],
+) -> tuple[str, str, float]:
+    """Classify one defer line as ('edge', src, created), ('wait', '', 0), or ('retry', '', ts)."""
+    _, reason, ref, item = fields
+    active = (
+        brief.resolved is None
+        and ref not in (brief.id, item.split()[-1])
+        and ref in sources.get(reason, set())
+    )
+    if not active:
+        return ("retry", "", brief.resolved or brief.created)
+    if reason == "dependency" and ref in handoffs and item.startswith("handoff "):
+        return ("edge", f"handoff {ref}", brief.created)
+    return ("wait", "", 0.0)
+
+
 def deferrals(division: str, root: Path) -> Deferrals:
     """A decision may defer only named items while the cited record stays open."""
     waiting: set[str] = set()
@@ -61,25 +81,23 @@ def deferrals(division: str, root: Path) -> Deferrals:
     reasons = {f[1] for b, f in lines if b.resolved is None}
     sources, handoffs = _sources(records, reasons, root, division)
     kinds = ("handoff ", "blocker ", "brief ", "plan ", "garden fixes for ")
-    for brief, (_, reason, ref, item) in lines:
+    for brief, fields in lines:
+        item = fields[3]
         if not item.startswith(kinds):
             continue
-        if (
-            brief.resolved is None
-            and ref not in (brief.id, item.split()[-1])
-            and ref in sources.get(reason, set())
-        ):
-            linked = reason == "dependency" and ref in handoffs
-            if linked and item.startswith("handoff "):
-                edges[f"handoff {ref}"].append(item)
-                starts[item] = max(starts.get(item, 0), brief.created)
-            else:
-                waiting.add(item)
+        kind, src, ts = _classify_deferral(brief, fields, sources, handoffs)
+        if kind == "edge":
+            edges[src].append(item)
+            starts[item] = max(starts.get(item, 0), ts)
+        elif kind == "wait":
+            waiting.add(item)
         else:
-            retry[item] = max(retry.get(item, 0), brief.resolved or brief.created)
+            retry[item] = max(retry.get(item, 0), ts)
     _propagate(edges, waiting, set(starts))
     for item in starts.keys() - waiting:
         retry[item] = max(retry.get(item, 0), starts[item])
+    for item in waiting:
+        retry.pop(item, None)
     return Deferrals(frozenset(waiting), retry)
 
 
@@ -87,5 +105,18 @@ def ready_work_keys(division: str, state_dir: Path) -> set[str]:
     """Preserve explicit holds. A decision alone cannot suppress every item."""
     try:
         return {h.key for h in merge_holds.load_holds(state_dir) if h.released is None}
+    except (merge_holds.HoldStoreError, OSError, UnicodeError):
+        return set()
+
+
+def released_ready_work_keys(division: str, state_dir: Path) -> set[str]:
+    """Return released ready-work hold keys for this division."""
+    prefix = f"ready-work:{division}:"
+    try:
+        return {
+            h.key
+            for h in merge_holds.load_holds(state_dir)
+            if h.released is not None and h.key.startswith(prefix)
+        }
     except (merge_holds.HoldStoreError, OSError, UnicodeError):
         return set()

@@ -141,3 +141,56 @@ def reconcile(
         for r in page
     )
     return "\n".join(lines)
+
+
+def is_routine_review(item: Brief, evidence: brief_records.WorkEvidence) -> bool:
+    """True for a non-hold info brief in review that is safe to mark history."""
+    unprotected_run = not item.run_id or item.run_id not in evidence.protected
+    return all(
+        (
+            not evidence.incomplete,
+            evidence.classify(item) == "review",
+            item.severity == "info",
+            item.resolved is None,
+            not item.work,
+            not item.handoff_id,
+            not item.merged_into,
+            not item.needs_attention,
+            item.id not in evidence.protected,
+            unprotected_run,
+        )
+    )
+
+
+def reconcile_apply_ids(
+    items: Sequence[Brief], evidence: brief_records.WorkEvidence
+) -> dict[str, list[str]]:
+    """Group routine [info | review] brief IDs by division for history promotion."""
+    grouped: dict[str, list[str]] = {}
+    for item in (b for b in items if is_routine_review(b, evidence)):
+        grouped.setdefault(item.division, []).append(item.id)
+    return grouped
+
+
+def format_reconcile_apply(
+    promoted: Mapping[str, Sequence[str]],
+    evidence: brief_records.WorkEvidence,
+    *,
+    json_out: bool,
+) -> str:
+    total = sum(len(ids) for ids in promoted.values())
+    if json_out:
+        return json.dumps(
+            {
+                "preview": False,
+                "applied": total,
+                "divisions": {div: list(ids) for div, ids in sorted(promoted.items())},
+                "incomplete": evidence.incomplete,
+            },
+            sort_keys=True,
+        )
+    if evidence.incomplete:
+        return "Incomplete evidence from " + ", ".join(evidence.incomplete)
+    parts = ", ".join(f"{div} {len(ids)}" for div, ids in sorted(promoted.items()))
+    suffix = f" ({parts})" if parts else ""
+    return f"Promoted {total} routine info briefs to history{suffix}."

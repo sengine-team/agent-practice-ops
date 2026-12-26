@@ -155,6 +155,66 @@ def apply(
     return _apply(root, path, proposal)
 
 
+def _merge_history_eligible(
+    item: briefs.Brief,
+    row: JsonObject,
+    repo: str,
+    evidence: briefs.WorkEvidence,
+) -> bool:
+    return all(
+        (
+            not item.repo or item.repo in (repo, Path(repo).name),
+            item.severity == "info",
+            row.get("resolved") is None,
+            item.resolved is None,
+            row.get("handoff_id") in (None, ""),
+            not item.handoff_id,
+            not item.merged_into,
+            not item.has_hold,
+            not item.work,
+            "work" not in row,
+            item.id not in evidence.protected,
+            item.run_id not in evidence.protected,
+        )
+    )
+
+
+def _after_merge_edits(
+    rows: Mapping[str, JsonObject],
+    evidence: briefs.WorkEvidence,
+    merged: Mapping[tuple[str, str], str],
+    ids: frozenset[str],
+) -> dict[str, JsonObject]:
+    """Mark non-hold info briefs of merged dispatches as history."""
+    if evidence.incomplete:
+        return {}
+    commit_proofs: dict[str, JsonObject] = {}
+    plain_edits: dict[str, JsonObject] = {}
+    for key, row in rows.items():
+        item = briefs.brief_from_json(row)
+        repo = merged.get((item.division, item.run_id)) if item else None
+        if item is None or not repo or item.run_id not in ids:
+            continue
+        if not _merge_history_eligible(item, row, repo, evidence):
+            continue
+        if sha := brief_records.receipt_commit(item):
+            commit_proofs[key] = _proof(item, row, repo, sha)
+        else:
+            plain_edits[key] = JsonObject(
+                repo=repo, dispatch=item.run_id, before=digest(row)
+            )
+    if commit_proofs:
+        brief_audit_git.verify(commit_proofs)
+        plain_edits.update(
+            {
+                key: proof
+                for key, proof in commit_proofs.items()
+                if proof.get("ancestry") == "on master"
+            }
+        )
+    return plain_edits
+
+
 def after_merge(root: Path, ids: frozenset[str]) -> None:
     """A completed merge stays complete even if the receipt needs manual review."""
     try:
@@ -169,7 +229,7 @@ def after_merge(root: Path, ids: frozenset[str]) -> None:
         try:
             path = source(root, division)
             rows = read(path)
-            edits = _edits(rows, evidence, merged, ids)
+            edits = _after_merge_edits(rows, evidence, merged, ids)
             if edits:
                 proposal = _Proposal(division, digest(edits), evidence, merged, edits)
                 _ = _apply(root, path, proposal)

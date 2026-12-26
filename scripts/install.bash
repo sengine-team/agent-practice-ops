@@ -108,11 +108,21 @@ manage_desk_timer() {
 		fi
 	done
 	if [[ $desk_control == disable-desk-sleep ]]; then
+		mkdir -p -- "$units"
+		touch -- "$desk_disabled"
 		systemctl --user disable --now "$timer"
 		expected=disabled
 	else
 		copy_timer_units 'desk sleep' "$service" "$timer"
-		systemctl --user enable --now "$timer"
+		local was_disabled=0
+		if [[ -e $desk_disabled ]]; then
+			was_disabled=1
+			rm -- "$desk_disabled"
+		fi
+		if ! systemctl --user enable --now "$timer"; then
+			if ((was_disabled)); then touch -- "$desk_disabled"; fi
+			die 'Could not enable and start the desk sleep timer.'
+		fi
 		expected=enabled
 	fi
 	local enabled active
@@ -126,7 +136,6 @@ manage_desk_timer() {
 				die "Unexpected $unit source."
 			cmp -s -- "$snapshot/plugin/systemd/$unit" "$units/$unit" || die "Stale $unit."
 		done
-		rm -f -- "$desk_disabled"
 		python3 -IB - "$(hostname)" "${snapshot##*/}" <<'PYTHON'
 import json, sys
 print(json.dumps(dict(host=sys.argv[1], revision=sys.argv[2],
@@ -134,8 +143,6 @@ print(json.dumps(dict(host=sys.argv[1], revision=sys.argv[2],
 PYTHON
 	else
 		[[ $active == inactive ]] || die "Desk sleep timer is $active."
-		mkdir -p -- "$units"
-		touch -- "$desk_disabled"
 	fi
 	printf 'Desk sleep %s %s for %s.\n' "$enabled" "$active" "${snapshot##*/}"
 }
@@ -172,6 +179,23 @@ refresh_systemd() {
 			copy_sources+=("$target")
 			copy_dests+=("$units/$unit")
 		fi
+	fi
+
+	if [[ -f $snapshot/plugin/systemd/agent-ops-workshop.target ]]; then
+		for unit in agent-ops-workshop.target agent-ops-workshop-health.service agent-ops-workshop-health.timer \
+			agent-ops-reap-panes.timer.d/workshop-target.conf; do
+			target="$snapshot/plugin/systemd/$unit"
+			[[ -f $target && ! -L $target ]] || die "Missing unit $target."
+			link="$units/$unit"
+			[[ ! -L ${link%/*} ]] || die "Refusing to copy through symlink ${link%/*}."
+			if [[ -e $link || -L $link ]]; then
+				managed_copied_unit "$link" "$unit" || die "Refusing to replace locally managed $unit."
+			fi
+			if ! cmp -s -- "$target" "$link"; then
+				copy_sources+=("$target")
+				copy_dests+=("$link")
+			fi
+		done
 	fi
 
 	for directory in "$units"/*.wants "$units"/*.requires "$units"/*.upholds; do
@@ -215,10 +239,21 @@ refresh_systemd() {
 		fi
 	done
 
+	for unit in agent-ops-dashboard.service agent-ops-tick.timer agent-ops-desk-sleep.timer agent-ops-cleanup.timer; do
+		link="$units/$unit"
+		target="$snapshot/plugin/systemd/$unit"
+		if [[ -f $target && ! -L $target ]] && ! cmp -s -- "$target" "$link" &&
+			managed_copied_unit "$link" "$unit"; then
+			copy_sources+=("$target")
+			copy_dests+=("$link")
+		fi
+	done
+
 	for index in "${!links[@]}"; do
 		link_over "${targets[index]}" "${links[index]}"
 	done
 	for index in "${!copy_dests[@]}"; do
+		mkdir -p -- "$(dirname -- "${copy_dests[index]}")"
 		copy_unit_file "${copy_sources[index]}" "${copy_dests[index]}"
 	done
 	systemctl --user daemon-reload
@@ -232,11 +267,17 @@ follow_installed_units() {
 	command -v systemctl >/dev/null || return 0
 	if ((! systemd)); then
 		for link in "$units"/*; do
-			# The copied full scan units follow too, with or without any linked unit.
-			if [[ ${link##*/} != agent-sprawl-full-scan.* || -L $link ]]; then
-				[[ -L $link ]] || continue
+			if [[ -L $link ]]; then
 				previous=$(readlink -- "$link")
 				[[ $previous == "$providers"/*/plugin/systemd/* ]] || continue
+			else
+				case ${link##*/} in
+				agent-sprawl-full-scan.* | agent-ops-workshop.target) ;;
+				agent-ops-dashboard.service | agent-ops-tick.timer | agent-ops-desk-sleep.timer | agent-ops-cleanup.timer)
+					managed_copied_unit "$link" "${link##*/}" || continue
+					;;
+				*) continue ;;
+				esac
 			fi
 			refresh_systemd
 			break

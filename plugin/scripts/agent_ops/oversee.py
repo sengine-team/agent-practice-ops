@@ -14,6 +14,7 @@ from agent_ops import (
     quota_select,
     rotate,
     rotate_herdr,
+    workshop_health,
 )
 from agent_ops.commands import Runner, make_runner
 from agent_ops.dispatch_cli import cmd_batch as cmd_batch
@@ -191,6 +192,7 @@ def cmd_oversee(opts: OverseeOptions) -> int:
     try:
         if opts.rotate or opts.handoff_pane:
             return _rotate_cmd(opts)
+        _ = workshop_health.report(workshop_health.stderr, include_watchdog=True)
         res = ensure_oversee(opts)
     except (OverseeError, quota_select.OverrideError) as exc:
         _ = sys.stderr.write(f"agent-ops: {exc}\n")

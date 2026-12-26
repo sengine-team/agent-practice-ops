@@ -504,6 +504,30 @@ def test_recurrence_scan_stays_bounded_on_large_history(tmp_path: Path) -> None:
     assert garden_recurrence_batch._rank(line)[0] == -rec.HISTORY_LIMIT  # pyright: ignore[reportPrivateUsage]
 
 
+@pytest.mark.parametrize("class_count", [0, 2])
+def test_recurrence_scan_omits_dropped_note_below_limit(
+    tmp_path: Path, class_count: int
+) -> None:
+    from agent_ops import garden_loop_health_recurrence as rec
+
+    repo = tmp_path / f"small-{class_count}"
+    (repo / ".git").mkdir(parents=True)
+    records = [
+        f"\0{index:040x}\0fix: churn\0\0\0mod-{cls}.py\0"
+        for cls in range(class_count)
+        for index in range(cls * 3, cls * 3 + 3)
+    ]
+
+    def git(args: Sequence[str]) -> tuple[int, str]:
+        if args[0] == "rev-parse":
+            return 0, "false\n"
+        return 0, "".join(records)
+
+    findings, notes = rec.scan_recurrence(repo, (), git)
+    assert len(findings) == class_count
+    assert not any("smaller repair classes omitted" in note for note in notes)
+
+
 def test_queue_review_same_path_new_commits_same_id() -> None:
     def review(commits: str) -> list[str]:
         line = (

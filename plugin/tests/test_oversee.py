@@ -737,3 +737,23 @@ def test_owner_chat_opens_before_the_lead_tab() -> None:
     again = oversee.OverseeOptions(owner_chat=lambda label: hooked.append(label) or "")
     assert _run_ensure(again, rep)[0].action == "running"
     assert hooked == []
+
+
+def test_open_owner_chat_skips_non_oversee_division_lead() -> None:
+    from agent_ops import divisions, oversee_herdr, oversee_target
+
+    div = divisions.Division(name="agent-practice", short="ap")
+    target = oversee_target.division_target(div, {"agent-practice": div})
+    hooked: list[str] = []
+    calls: list[list[str]] = []
+
+    def run(args: Sequence[str]) -> CommandResult:
+        calls.append(list(args))
+        return CommandResult(0, "{}", "")
+
+    found = oversee_herdr.open_owner_chat(
+        run, target, lambda label: hooked.append(label) or "", ("wA", 1)
+    )
+    assert found == ("wA", 1)
+    assert hooked == []
+    assert calls == []

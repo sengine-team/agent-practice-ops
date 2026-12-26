@@ -71,9 +71,15 @@ def configure_brief_parser(cmd: argparse.ArgumentParser) -> None:
     brief_list_view.configure_brief_list_parser(list_cmd)
 
     preview = sub.add_parser(
-        "reconcile", help="preview brief dispositions without changing the ledger"
+        "reconcile",
+        help="preview or apply safe brief dispositions across divisions",
     )
     _ = preview.add_argument("--division", default="")
+    _ = preview.add_argument(
+        "--apply",
+        action="store_true",
+        help="promote routine [info | review] briefs to history",
+    )
     _ = preview.add_argument("--json", action="store_true", dest="json_out")
     for flag, default in (("--limit", 25), ("--offset", 0)):
         _ = preview.add_argument(
@@ -139,6 +145,34 @@ def _division_rows(*, json_out: bool) -> list[dict[str, object]]:
             }
         )
     return rows
+
+
+def apply_reconcile(
+    ledger: list[briefs.Brief], evidence: briefs.WorkEvidence, *, json_out: bool
+) -> int:
+    """Promote routine [info | review] briefs to history across divisions."""
+    promoted: dict[str, list[str]] = {}
+    root = divisions.state_path() / "briefs"
+    for div, ids in brief_list_view.reconcile_apply_ids(ledger, evidence).items():
+        path = root / f"{div}.json"
+        if not path.is_file():
+            continue
+        wanted = set(ids)
+        with divisions.file_lock(path):
+            rows = divisions.read_json_list(path)
+            changed = [
+                str(row["id"])
+                for row in rows
+                if str(row.get("id", "")) in wanted
+                and "work" not in row
+                and row.get("resolved") is None
+                and row.__setitem__("work", "history") is None
+            ]
+            if changed:
+                divisions.write_json_list(path, rows)
+                promoted[div] = changed
+    out(brief_list_view.format_reconcile_apply(promoted, evidence, json_out=json_out))
+    return 0
 
 
 def cmd_divisions(*, json_out: bool = False) -> int:

@@ -1,0 +1,8 @@
+[Unit]
+Description=Check Agent Ops workshop health
+
+[Service]
+Type=oneshot
+TimeoutStartSec=15s
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:%h/.local/share/mise/shims
+ExecStart=%h/.local/bin/agent-ops workshop-health

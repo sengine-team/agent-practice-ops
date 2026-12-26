@@ -1,0 +1,9 @@
+[Unit]
+Description=Check Agent Ops workshop health every 5 minutes
+PartOf=agent-ops-workshop.target
+
+[Timer]
+OnCalendar=*:0/5
+
+[Install]
+WantedBy=timers.target

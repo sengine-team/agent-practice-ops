@@ -8,14 +8,17 @@ from agent_ops import (
     desk_screen,
     divisions,
     message_delivery,
+    oversee_sessions,
     wake,
 )
 from agent_ops.runs import log_event
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
+    from pathlib import Path
 
     from agent_ops.commands import Runner
+    from agent_ops.jsontypes import JsonObject
     from agent_ops.rotate_policy import Leader
 
 
@@ -89,6 +92,92 @@ def sleep_desks(
     for div in waiting:
         run.add(_finish(div, run, requested=True))
     return run.lines
+
+
+def _chat_agent(
+    agents: Sequence[JsonObject], pane: str, name: str
+) -> JsonObject | None:
+    wanted = {(pane, ""), (pane, name)}
+    return next(
+        (a for a in agents if (a.get("pane_id"), a.get("name", "")) in wanted), None
+    )
+
+
+def _chat_ready(agent: JsonObject, runner: Runner, pane: str) -> tuple[str, str, bool]:
+    status = str(agent.get("agent_status", "")).lower()
+    token = f"{status}:{agent.get('completion_seq')}"
+    dialog, draft, _ = desk_screen.read_screen(runner, pane, str(agent.get("kind", "")))
+    return status, token, not any((status not in desk_idle.RESTING, dialog, draft))
+
+
+def _close_owner_chat(
+    row: tuple[str, str, str, str], runner: Runner, token: str, idle_s: float
+) -> str:
+    sub, div, pane, name = row
+    again = _chat_agent(desk_idle.Herdr.read(runner).agents, pane, name)
+    if again is None or _chat_ready(again, runner, pane)[1:] != (token, True):
+        return f"kept owner chat {sub} (activity before close)"
+    if runner(["pane", "close", pane]).returncode:
+        return f"failed to close owner chat {sub} ({div})"
+    log_event(
+        "owner-chat-sleep",
+        subject=sub,
+        division=div,
+        pane=pane,
+        idle_s=round(idle_s, 1),
+    )
+    return f"closed owner chat {sub} ({div})"
+
+
+def _sleep_one_chat(
+    raw: JsonObject,
+    herdr: desk_idle.Herdr,
+    opts: SleepOptions,
+    allowed: set[str],
+    idle_after_s: float,
+) -> str:
+    sub, div = str(raw.get("subject", "")), str(raw.get("division", ""))
+    pane, name = str(raw.get("pane_id", "")), str(raw.get("agent", ""))
+    if not all((pane, sub != "oversee-owner-chat", div in allowed)):
+        return ""
+    agent = _chat_agent(herdr.agents, pane, name)
+    if agent is None:
+        return ""
+    status, token, ready = _chat_ready(agent, herdr.runner, pane)
+    idle_s = oversee_sessions.idle_seconds(
+        f"owner-chat:{sub}",
+        token,
+        resting=status in desk_idle.RESTING,
+        now=opts.clock(),
+    )
+    if not all((ready, idle_s >= idle_after_s)):
+        return ""
+    if opts.dry_run:
+        return f"would close owner chat {sub} ({div})"
+    return _close_owner_chat((sub, div, pane, name), herdr.runner, token, idle_s)
+
+
+def sleep_owner_chats(
+    targets: Sequence[divisions.Division],
+    runner: Runner,
+    opts: SleepOptions,
+    *,
+    idle_after_s: float = 3600.0,
+    state_dir: Path | None = None,
+) -> list[str]:
+    """Close idle non-oversee owner-chat tabs after ``idle_after_s`` seconds."""
+    herdr = desk_idle.Herdr.read(runner)
+    if not herdr.workspaces:
+        return []
+    allowed = {d.name for d in targets} - {"", "oversee"}
+    path = (state_dir or divisions.state_path()) / "chat-subjects.json"
+    lines: list[str] = []
+    for raw in divisions.read_json_list(path):
+        line = _sleep_one_chat(raw, herdr, opts, allowed, idle_after_s)
+        if line:
+            lines.append(line)
+            _ = opts.say(line)
+    return lines
 
 
 def start_cmd[T](

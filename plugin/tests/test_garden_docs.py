@@ -153,6 +153,13 @@ def test_scan_docs_check_stale_and_failure(tmp_path: Path) -> None:
     assert fail_res == ["docs-app: agent-practice-docs check failed"]
     assert garden_docs.is_doc_finding(fail_res[0]) is True
 
+    timeout_res = garden_docs.scan_docs_check(
+        repo,
+        lambda _a, _c: CommandResult(124, stderr="skipped: garden repo budget spent"),
+    )
+    assert timeout_res == ["docs-app: Docs check unavailable (exit 124)"]
+    assert garden_docs.is_doc_finding(timeout_res[0]) is False
+
     stale_json = json.dumps(
         {
             "summary": {

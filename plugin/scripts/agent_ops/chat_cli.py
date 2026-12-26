@@ -89,10 +89,11 @@ def _prepare(
     args: argparse.Namespace, perm_fn: PermFn
 ) -> tuple[chat.Subject, DispatchOptions] | str:
     raw, bid = str(args.subject or "").strip(), str(args.from_brief or "").strip()
+    explicit_div = str(args.division or "").strip()
     found = _find_brief(bid) if bid else ("", "", "")
     if found is None:
         return f"brief not found: {bid}"
-    subject = raw or found[0]
+    subject = chat_owner.default_subject(raw, found[0], explicit_div)
     if not subject:
         return "pass SUBJECT or --from-brief"
     try:
@@ -100,7 +101,7 @@ def _prepare(
     except ValueError as exc:
         return str(exc)
     known = divisions.load_divisions()
-    div = chat.bind_division(repos, str(args.division) or found[2], known)
+    div = chat.bind_division(repos, explicit_div or found[2], known)
     opts = options_from_args(args, perm_fn)
     task = "\n".join(filter(None, (found[1], opts.task.strip())))
     return new_subject(subject, repos, div), replace(opts, task=task)

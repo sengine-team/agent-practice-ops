@@ -119,3 +119,45 @@ def test_deadline_runner_caps_then_skips() -> None:
     assert skipped.returncode == TIMED_OUT
     assert "budget" in skipped.stderr
     assert caps == [70.0]
+
+
+def test_repo_scan_budget_scales_with_repo_count() -> None:
+    assert garden_repos.repo_scan_budget(0) == garden_repos.REPO_SCAN_SECONDS
+    assert garden_repos.repo_scan_budget(5) == garden_repos.REPO_SCAN_SECONDS
+    large = garden_repos.repo_scan_budget(157)
+    assert large == 157 * garden_repos.PER_REPO_SCAN_SECONDS
+    assert large > garden_repos.REPO_SCAN_SECONDS
+
+
+def test_collect_repos_scales_deadline_for_large_fleet(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_ops.garden_scan import GardenScope
+
+    repos = [tmp_path / f"repo-{i}" for i in range(160)]
+    for repo in repos:
+        repo.mkdir()
+
+    seen_deadlines: list[float] = []
+    real_deadline = garden_repos.deadline_runner
+
+    def spy_deadline(
+        run: garden_repos.CheckRunner, deadline: float, *, label: str
+    ) -> garden_repos.CheckRunner:
+        seen_deadlines.append(deadline)
+        return real_deadline(run, deadline, label=label)
+
+    monkeypatch.setattr(garden_repos, "deadline_runner", spy_deadline)
+    monkeypatch.setattr(garden_repos.time, "monotonic", lambda: 1000.0)
+
+    scope = GardenScope(
+        day="2026-12-25",
+        now=1_700_000_000.0,
+        cutoff=1_699_900_000.0,
+        loaded={},
+        target=None,
+        repos=tuple(repos),
+        allowed=None,
+    )
+    _ = list(garden_repos.collect_repos(scope, lambda _argv, _cwd: CommandResult(0)))
+    assert seen_deadlines == [1000.0 + garden_repos.repo_scan_budget(160)]

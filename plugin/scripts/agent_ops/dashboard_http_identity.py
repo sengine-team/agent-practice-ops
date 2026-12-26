@@ -11,7 +11,7 @@ from email.header import decode_header
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterable, Mapping
     from pathlib import Path
 
 
@@ -84,13 +84,20 @@ class ServeIdentity:
     origin: str
     operator: str
     capability: str = ""
+    extra_hosts: frozenset[str] = frozenset()
 
     @property
     def hosts(self) -> frozenset[str]:
-        return frozenset((self.origin.removeprefix("https://"),))
+        return frozenset((self.origin.removeprefix("https://"), *self.extra_hosts))
+
+    @property
+    def origins(self) -> frozenset[str]:
+        return frozenset(f"https://{host}" for host in self.hosts)
 
     @classmethod
-    def load(cls, path: Path, origin: str) -> ServeIdentity:
+    def load(
+        cls, path: Path, origin: str, *, extra_hosts: Iterable[str] = ()
+    ) -> ServeIdentity:
         settings = dashboard_settings(path)
         login = settings.get("serve_operator_login")
         cap = settings.get("serve_app_cap", "")
@@ -103,7 +110,27 @@ class ServeIdentity:
             raise ValueError(
                 "Set dashboard.serve_operator_login and check dashboard.serve_app_cap"
             )
-        return cls(origin, login, cap)
+        return cls(origin, login, cap, frozenset(extra_hosts))
+
+    def _api_allows(self, environ: Mapping[str, object]) -> bool:
+        site = environ.get("HTTP_SEC_FETCH_SITE")
+        origin = environ.get("HTTP_ORIGIN")
+        host = environ.get("HTTP_HOST")
+        same_origin = (
+            isinstance(host, str)
+            and origin == f"https://{host}"
+            and origin in self.origins
+        )
+        same_site_get = (
+            origin is None
+            and site == "same-origin"
+            and environ.get("REQUEST_METHOD") == "GET"
+        )
+        return (
+            environ.get("HTTP_X_AGENT_OPS_DASHBOARD") == "1"
+            and site in (None, "same-origin")
+            and (same_origin or same_site_get)
+        )
 
     def allows(self, environ: Mapping[str, object]) -> bool:
         login = environ.get("HTTP_TAILSCALE_USER_LOGIN")
@@ -117,14 +144,4 @@ class ServeIdentity:
             return False
         if not str(environ.get("PATH_INFO")).startswith("/api/"):
             return True
-        origin = environ.get("HTTP_ORIGIN")
-        site = environ.get("HTTP_SEC_FETCH_SITE")
-        return (
-            environ.get("HTTP_X_AGENT_OPS_DASHBOARD") == "1"
-            and site in (None, "same-origin")
-            and origin in (None, self.origin)
-            and (
-                origin == self.origin
-                or (site == "same-origin" and environ.get("REQUEST_METHOD") == "GET")
-            )
-        )
+        return self._api_allows(environ)

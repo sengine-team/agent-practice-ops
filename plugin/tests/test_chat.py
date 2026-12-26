@@ -395,3 +395,53 @@ def test_scheduler_rotates_desks_without_touching_owner_chats(
     assert {c[2] for c in calls if c[:2] == ["pane", "close"]} == {"wA:desk", "wO:desk"}
     assert not any(":chat" in arg for call in calls for arg in call)
     assert chat.load_subjects(env) == before
+
+
+def test_owner_chat_hook_only_opens_for_oversee(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del env
+    opened: list[tuple[str, str]] = []
+
+    def fake_ensure(
+        division: str,
+        workspace: str,
+        _opts: object,
+        _herdr: object,
+        *,
+        state_dir: Path | None = None,
+    ) -> chat.Opened:
+        del state_dir
+        opened.append((division, workspace))
+        return chat.Opened(None)
+
+    monkeypatch.setattr(chat_owner, "ensure_owner_chat", fake_ensure)
+    hook = chat_owner.owner_chat_hook(perm_spec)
+    assert hook("ap:ovr") == ""
+    assert hook("unknown:ovr") == ""
+    assert opened == []
+    assert hook("oversee") == ""
+    assert opened == [("", "oversee")]
+
+
+def test_division_flag_without_subject_defaults_to_owner_subject(env: Path) -> None:
+    calls: Calls = []
+    assert _chat(["--division", "agent-practice", "--no-focus"], _desk(), calls) == 0
+    row = chat.load_subjects(env)[0]
+    assert (row.subject, row.division) == (
+        "agent-practice-owner-chat",
+        "agent-practice",
+    )
+    tab = _has(calls, "tab", "create") or []
+    assert "ap:ovr-int-agent-practice-owner-chat" in tab
+    explicit: Calls = []
+    assert (
+        _chat(
+            ["custom", "--division", "agent-practice", "--no-focus"], _desk(), explicit
+        )
+        == 0
+    )
+    assert {s.subject for s in chat.load_subjects(env)} == {
+        "agent-practice-owner-chat",
+        "custom",
+    }

@@ -241,3 +241,58 @@ def test_browser_client_fixture_passes_under_node():
         ["node", str(script)], capture_output=True, text=True, check=False
     )
     assert done.returncode == 0, done.stderr
+
+
+def test_serve_command_populates_proxy_hosts_with_serve_socket(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import argparse
+    from contextlib import nullcontext
+
+    from agent_ops import dashboard_http_socket
+
+    config = tmp_path / "config.toml"
+    _ = config.write_text(
+        "[dashboard]\n"
+        'origin = "https://host.example.invalid:8447"\n'
+        'serve_operator_login = "operator@example.invalid"\n'
+        'extra_hosts = ["alias.example.invalid:8447"]\n',
+        encoding="utf-8",
+    )
+    captured: dict[str, object] = {}
+
+    def adapter(app: DashboardApplication, *, host: str, port: int) -> None:
+        captured["tcp_app"] = app
+        captured["bind"] = (host, port)
+
+    def fake_listener(socket_app: DashboardApplication | None):
+        captured["socket_app"] = socket_app
+        return nullcontext()
+
+    monkeypatch.setattr(dashboard_http, "_waitress_adapter", lambda: adapter)
+    monkeypatch.setattr(dashboard_http, "dashboard_root", lambda: tmp_path / "state")
+    monkeypatch.setattr(dashboard_http, "_collect_loop", lambda *_args: None)
+    monkeypatch.setattr(dashboard_http_socket, "listener", fake_listener)
+
+    parser = argparse.ArgumentParser()
+    dashboard_http.register(parser, config_file=config)
+    args = parser.parse_args(["--serve-socket", "--actions"])
+    assert args.dashboard_handler(args) == 0
+    assert captured["bind"] == ("127.0.0.1", 8765)
+
+    tcp_app = captured["tcp_app"]
+    socket_app = captured["socket_app"]
+    assert isinstance(tcp_app, DashboardApplication)
+    assert isinstance(socket_app, DashboardApplication)
+    expected_proxy = frozenset(
+        {
+            "host.example.invalid:8447",
+            "host:8447",
+            "alias.example.invalid:8447",
+        }
+    )
+    assert tcp_app._access.hosts == expected_proxy | {
+        "127.0.0.1:8765",
+        "localhost:8765",
+    }
+    assert socket_app._access.hosts == expected_proxy

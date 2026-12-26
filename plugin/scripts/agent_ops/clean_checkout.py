@@ -72,3 +72,53 @@ def dirty_checkout(git: Runner, cwd: str) -> bool:
         if parent.is_mount():
             break
     return False
+
+
+def _primary_identity(git: Runner, path: Path) -> tuple[str, str] | None:
+    result = git(
+        [
+            "--no-optional-locks",
+            "-C",
+            str(path),
+            "rev-parse",
+            "--path-format=absolute",
+            "--show-toplevel",
+            "--absolute-git-dir",
+            "--git-common-dir",
+        ]
+    )
+    lines = result.stdout.splitlines()
+    if result.returncode or len(lines) != 3:
+        return None
+    top, git_dir, common_dir = lines
+    root = Path(top)
+    inside = root.is_absolute() and path.is_relative_to(root)
+    primary = Path(git_dir).is_absolute() and git_dir == common_dir
+    return (top, git_dir) if inside and primary else None
+
+
+def primary_checkout(git: Runner, repo: str, cwds: tuple[str, ...]) -> bool:
+    """Verify every pane path belongs to the launch repo's primary checkout."""
+    paths = tuple(Path(cwd) for cwd in (repo, *cwds))
+    if not cwds or not all(path.is_absolute() for path in paths):
+        return False
+    try:
+        launch, *locations = (path.resolve(strict=True) for path in paths)
+    except (OSError, RuntimeError, ValueError):
+        return False
+    expected = _primary_identity(git, launch)
+    if expected is None or any(
+        _primary_identity(git, path) != expected for path in set(locations) - {launch}
+    ):
+        return False
+    status = git(
+        [
+            "--no-optional-locks",
+            "-C",
+            expected[0],
+            "status",
+            "--porcelain",
+            "--untracked-files=normal",
+        ]
+    )
+    return status.returncode == 0

@@ -118,7 +118,13 @@ def _deliver(root: Path, check: Mapping[str, object], dispatch: str, tip: str) -
     )
     return briefs.add_brief(
         briefs.BriefInput(
-            division, title, body, "info", repo=str(check["repo"]), notify=False
+            division,
+            title,
+            body,
+            "info",
+            repo=str(check["repo"]),
+            notify=False,
+            work="history",
         ),
         state_dir=root,
     ).id

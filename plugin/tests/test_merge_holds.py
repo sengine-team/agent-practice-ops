@@ -137,6 +137,45 @@ def test_live_config_symlink_holds_merge_until_released(tmp_path: Path) -> None:
     assert _tick().outcome == "merged"
 
 
+def test_portfolio_repos_symlink_does_not_hold_merge(tmp_path: Path) -> None:
+    _ = _dispatch(tmp_path, {"app.txt": "new\n"})
+    link = Path(
+        os.environ["XDG_CONFIG_HOME"],
+        "agent-practice-sprawl",
+        "portfolio-repos",
+        "repo",
+    )
+    link.parent.mkdir(parents=True)
+    link.symlink_to(tmp_path / "repo", target_is_directory=True)
+    assert _tick().outcome == "merged"
+    assert merge_holds.load_holds() == []
+
+
+def test_runtime_symlink_still_holds_when_portfolio_repos_present(
+    tmp_path: Path,
+) -> None:
+    did = _dispatch(tmp_path, {"plugin/Bar.qml": "Item {}\n"})
+    portfolio = Path(
+        os.environ["XDG_CONFIG_HOME"],
+        "agent-practice-sprawl",
+        "portfolio-repos",
+        "repo",
+    )
+    portfolio.parent.mkdir(parents=True)
+    portfolio.symlink_to(tmp_path / "repo", target_is_directory=True)
+    link = Path(os.environ["XDG_CONFIG_HOME"], "omarchy", "plugins", "bar")
+    link.parent.mkdir(parents=True)
+    link.symlink_to(tmp_path / "repo" / "plugin", target_is_directory=True)
+    (tmp_path / "repo" / "plugin").mkdir()
+    held = _tick()
+    assert held.outcome == "pending"
+    [hold] = merge_holds.load_holds()
+    assert (hold.key, hold.reason, hold.authority) == (did, "live-config", "owner")
+    assert hold.detail == f"plugin/Bar.qml live through {link}"
+    _release(hold.id)
+    assert _tick().outcome == "merged"
+
+
 @pytest.mark.parametrize("authority", ["lead", "owner"])
 def test_standing_codex_desk_retains_identity_for_hold_release(
     monkeypatch: pytest.MonkeyPatch,

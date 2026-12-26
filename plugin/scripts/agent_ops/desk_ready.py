@@ -18,7 +18,7 @@ from agent_ops import (
 )
 from agent_ops.commands import Runner, make_runner
 from agent_ops.merge_hold_gate import ready_work_keys
-from agent_ops.ready_work_evidence import deferrals
+from agent_ops.ready_work_evidence import deferrals, released_ready_work_keys
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -32,9 +32,12 @@ from agent_ops.desk_ready_snapshot import format_wake_body as _format_wake_body
 from agent_ops.desk_ready_snapshot import item_id as _item_id
 from agent_ops.desk_ready_snapshot import snapshot_items as snapshot_items
 
+REANNOUNCE_COOLDOWN_S = 1800.0
+
 
 def _fingerprint(items: tuple[str, ...]) -> str:
-    return hashlib.sha256("\n".join(items).encode()).hexdigest()[:12]
+    ids = sorted({_item_id(item) for item in items})
+    return hashlib.sha256("\n".join(ids).encode()).hexdigest()[:12]
 
 
 def _announcements(
@@ -59,6 +62,46 @@ def _announcements(
     return held, latest, last[1]
 
 
+def _item_ready(
+    seen: float | None, rearm: float, last_busy: float, moment: float
+) -> bool:
+    if seen is None or rearm > seen:
+        return True
+    return last_busy > seen and (moment - seen) >= REANNOUNCE_COOLDOWN_S
+
+
+def _cooled_busy(
+    candidate_ids: Sequence[str],
+    latest: Mapping[str, float],
+    last_busy: float,
+    moment: float,
+) -> float:
+    return (
+        last_busy
+        if any(
+            n in latest and moment - latest[n] >= REANNOUNCE_COOLDOWN_S
+            for n in candidate_ids
+        )
+        else 0.0
+    )
+
+
+def _with_released_holds(
+    division: str,
+    checks: Sequence[tuple[float, str, str]],
+    released_keys: set[str],
+    reconsider: Mapping[str, float],
+) -> dict[str, float]:
+    merged = dict(reconsider)
+    for since, _, body in checks:
+        check_fp = body[len(_CHECK_PREFIX) :].partition("]")[0]
+        if f"ready-work:{division}:{check_fp}" not in released_keys:
+            continue
+        for member in checked_items(body, division):
+            merged[member] = max(merged.get(member, 0.0), since + 1.0)
+    return merged
+
+
 def _wake_ready_work(
     div: divisions.Division,
     loaded: Mapping[str, divisions.Division],
@@ -76,8 +119,8 @@ def _wake_ready_work(
     )
     stem = handoffs.division_file(div.name, inbox=True, state_dir=scope.root).stem
     archive = scope.root / "archive" / "handoffs" / f"inbox-{stem}.jsonl"
-    checks = desk_capacity.ready_checks(inbox, archive, _CHECK_PREFIX)
-    held, latest, receipt = _announcements(div.name, checks, holds)
+    checks = tuple(desk_capacity.ready_checks(inbox, archive, _CHECK_PREFIX))
+    held, latest, _ = _announcements(div.name, checks, holds)
     if f"ready-work:{div.name}:{_fingerprint(items)}" in holds:
         return False
     deferred = deferrals(div.name, scope.root)
@@ -90,13 +133,26 @@ def _wake_ready_work(
         return False
     fp = _fingerprint(candidates)
     key = f"ready-work:{div.name}:{fp}"
-    if key in holds or all(
-        latest.get(name, -1.0) >= max(last_busy, deferred.reconsider.get(name, 0.0))
-        for name in map(_item_id, candidates)
+    if key in holds:
+        return False
+    reconsider = _with_released_holds(
+        div.name,
+        checks,
+        released_ready_work_keys(div.name, scope.root),
+        deferred.reconsider,
+    )
+    candidate_ids = tuple(map(_item_id, candidates))
+    if not any(
+        _item_ready(latest.get(n), reconsider.get(n, 0.0), last_busy, scope.moment)
+        for n in candidate_ids
     ):
         return False
-    receipt_key = f"{key}:after:{receipt}"
-    opts = wake.WakeOptions(key=receipt_key, now=scope.moment, pointer=True)
+    rearm_epoch = max((reconsider.get(n, 0.0) for n in candidate_ids), default=0.0)
+    wake_epoch = int(
+        max(rearm_epoch, _cooled_busy(candidate_ids, latest, last_busy, scope.moment))
+    )
+    dedupe_key = f"{key}:epoch:{wake_epoch}" if wake_epoch > 0 else key
+    opts = wake.WakeOptions(key=dedupe_key, now=scope.moment, pointer=True)
     review = review_backpressure.check_backpressure(
         div.name, state_dir=scope.root, now=scope.moment
     )

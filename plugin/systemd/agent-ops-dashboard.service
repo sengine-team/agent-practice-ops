@@ -1,5 +1,6 @@
 [Unit]
 Description=Agent Ops dashboard
+PartOf=agent-ops-workshop.target
 
 [Service]
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:%h/.local/share/mise/shims

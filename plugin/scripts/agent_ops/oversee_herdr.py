@@ -142,8 +142,9 @@ def open_owner_chat(
     hook: Callable[[str], str] | None,
     found: tuple[str | None, int | None],
 ) -> tuple[str | None, int | None]:
-    """Open the desk's owner chat before its lead tab; return the workspace again."""
-    if hook is None:
+    """Open the oversee desk's owner chat before its lead tab; return the workspace again."""
+    division = dict(target.env).get("AGENT_OPS_DIVISION", "")
+    if hook is None or division or not target.pin_top:
         return found
     err = hook(target.workspace_label)
     if err:

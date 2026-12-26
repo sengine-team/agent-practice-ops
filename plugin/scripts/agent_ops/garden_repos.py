@@ -32,10 +32,17 @@ if TYPE_CHECKING:
 
 
 _SPRAWL_FAIL_RE = re.compile(r"(\d+)\s+fail,\s+(\d+)\s+warn")
-# All repo checks in one garden pass share this budget. It must stay below the
-# agent-garden.service TimeoutStartSec, which also covers `agent-ops clean`.
+# Base repo-scan budget for small passes (fits agent-garden.service
+# TimeoutStartSec with headroom for `agent-ops clean`). Larger fleets scale
+# with repo count so later repos are not starved with TIMED_OUT.
 REPO_SCAN_SECONDS = 180.0
+PER_REPO_SCAN_SECONDS = 15.0
 type CheckRunner = Callable[[Sequence[str], Path | None], CommandResult]
+
+
+def repo_scan_budget(repo_count: int) -> float:
+    """Return the shared repo-scan budget in seconds for ``repo_count`` repos."""
+    return max(REPO_SCAN_SECONDS, repo_count * PER_REPO_SCAN_SECONDS)
 
 
 class RepoScan(NamedTuple):
@@ -122,7 +129,9 @@ def collect_repos(
 ) -> Iterator[RepoFindings]:
     """Read repository checks and any in-scope Sprawl debt."""
     exec_fn = deadline_runner(
-        exec_fn, time.monotonic() + REPO_SCAN_SECONDS, label="garden repo budget"
+        exec_fn,
+        time.monotonic() + repo_scan_budget(len(scope.repos)),
+        label="garden repo budget",
     )
     for repo, owners, owner, scan in garden_report.scan_grouped(
         scope.repos, scope.loaded, lambda repo: scan_repo(repo, exec_fn, now=scope.now)

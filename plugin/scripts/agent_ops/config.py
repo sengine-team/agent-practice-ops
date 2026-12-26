@@ -10,6 +10,7 @@ The file is ``$XDG_CONFIG_HOME/agent-ops/config.toml``::
     max_agents = 400
     [desks]
     sleep_after_minutes = 20    # idle time before a division desk may sleep
+    owner_chat_idle_minutes = 60  # idle time before a non-oversee owner chat closes
     [guards]
     owner_question = "enforce"  # or "observe" / "off"; also ready_ack
     owner_question_codex = "observe"  # Codex; observe by default
@@ -128,6 +129,7 @@ class Config:
     reread_min_lines: int = 1500
     reread_count: int = 4
     desk_sleep_minutes: int = 20
+    owner_chat_idle_minutes: int = 60
     oversee_inbox_pointer: bool = True
     guards: Mapping[str, object] = field(default_factory=dict[str, object])
 
@@ -237,6 +239,7 @@ def load_config(path: Path | None = None) -> Config:
             continue
         modes[rule] = mode
     undeclared = _table(raw, "undeclared")
+    desks = _table(raw, "desks")
     return Config(
         default_mode=default_mode,
         modes=modes,
@@ -244,7 +247,8 @@ def load_config(path: Path | None = None) -> Config:
         permissions=parse_permissions(_table(raw, "permissions")),
         undeclared_idle_minutes=_positive(undeclared, "idle_minutes", 120),
         undeclared_max_agents=_positive(undeclared, "max_agents", 400),
-        desk_sleep_minutes=_positive(_table(raw, "desks"), "sleep_after_minutes", 20),
+        desk_sleep_minutes=_positive(desks, "sleep_after_minutes", 20),
+        owner_chat_idle_minutes=_positive(desks, "owner_chat_idle_minutes", 60),
         oversee_inbox_pointer=_table(raw, "oversee").get("inbox_pointer") is not False,
         guards=_table(raw, "guards"),
     )

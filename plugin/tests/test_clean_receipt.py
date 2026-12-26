@@ -22,7 +22,9 @@ if TYPE_CHECKING:
     from agent_ops.commands import CommandResult
 
 
-def _write_launch(st_dir: Path, did: str, pane: str, agent: str) -> None:
+def _write_launch(
+    st_dir: Path, did: str, pane: str, agent: str, **details: object
+) -> None:
     folder = st_dir / "dispatches"
     folder.mkdir(parents=True, exist_ok=True)
     row = {
@@ -30,6 +32,7 @@ def _write_launch(st_dir: Path, did: str, pane: str, agent: str) -> None:
         "division": "agent-practice",
         "agent": agent,
         "pane": pane,
+        **details,
     }
     _ = (folder / f"{did}.json").write_text(json.dumps(row), "utf-8")
 
@@ -309,6 +312,66 @@ def test_clean_ignores_agent_mcp_helpers_and_zombies_but_holds_real_children(
         "skipped wAO:p-ruff (live background task or child process)",
         "skipped wAO:p-dirty (uncommitted worktree changes)",
     )
+
+
+def test_clean_closes_read_only_panes_in_dirty_primary_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    st_dir, repo, linked = (tmp_path / name for name in ("state", "repo", "linked"))
+    configure_divisions(monkeypatch, tmp_path / "cfg", {"sys": [repo]})
+    _init_repo(repo, "README.md")
+    _ = _git(repo, "worktree", "add", "-q", "-b", "linked", str(linked))
+    subdir = repo / "subdir"
+    subdir.mkdir()
+    _ = (repo / "README.md").write_text("primary edit\n", "utf-8")
+    _ = (linked / "README.md").write_text("linked edit\n", "utf-8")
+    workers = (
+        ("review", "review", repo, subdir, []),
+        ("investigate", "investigate", subdir, repo, []),
+        ("build", "build", repo, repo, ["README.md"]),
+        ("scoped-review", "review", repo, repo, ["README.md"]),
+        ("linked", "review", linked, linked, []),
+        ("mixed", "review", repo, linked, []),
+        ("uncertain", "review", repo, repo / "missing", []),
+    )
+    panes = [_pane("wAO:p-unknown", cwd=repo)]
+    for name, mode, cwd, foreground, write_paths in workers:
+        did, pid = f"d-{name}", f"wAO:p-{name}"
+        _write_launch(
+            st_dir,
+            did,
+            pid,
+            f"ao-{name}",
+            repo=str(cwd),
+            mode=mode,
+            write_paths=write_paths,
+            machine="local",
+        )
+        _ = briefs.add_brief(
+            briefs.BriefInput("agent-practice", "Finished", "Done", "info", run_id=did),
+            state_dir=st_dir,
+        )
+        panes.append(_pane(pid, cwd=cwd, foreground_cwd=str(foreground)))
+
+    herdr = _Herdr(panes=panes)
+    result = clean.run_clean(now=1000.0, runner=herdr, state_dir=st_dir)
+
+    assert result.closed_panes == ("wAO:p-review", "wAO:p-investigate")
+    assert herdr.closed == list(result.closed_panes)
+    assert set(result.held_lines) == {
+        f"skipped wAO:p-{name} (uncommitted worktree changes)"
+        for name in (
+            "build",
+            "scoped-review",
+            "linked",
+            "mixed",
+            "uncertain",
+            "unknown",
+        )
+    }
+    assert result.dirty_lines
+    assert (repo / "README.md").read_text("utf-8") == "primary edit\n"
+    assert (linked / "README.md").read_text("utf-8") == "linked edit\n"
 
 
 def test_clean_routes_dirty_reports_to_division_lead_and_oversee_fallback(

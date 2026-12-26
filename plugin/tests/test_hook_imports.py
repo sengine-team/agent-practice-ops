@@ -112,7 +112,9 @@ def test_event_loads_only_what_it_needs(
 ENTRY = Path("hooks/common/hook.py")
 # CI names its Python 3.15 here, so the lazy cases fail there instead of skipping.
 LAZY_ENV = "TEST_LAZY_PYTHON"
-_HAS_LAZY = "import sys; sys.exit(sys.version_info < (3, 15))"
+_HAS_LAZY = (
+    "import sys; sys.exit(1) if sys.version_info < (3, 15) else print(sys.executable)"
+)
 # Standard library modules no tool call needs, with what each brings along.
 _UNUSED_STDLIB = {
     "tempfile",  # shutil, random and the archive codecs
@@ -135,25 +137,36 @@ _LAZY_CEILINGS = {
 }
 
 
-def _is_lazy(python: str | None) -> bool:
+def _resolve_lazy(python: str | None) -> str | None:
     found = shutil.which(python) if python else None
-    return bool(found) and not subprocess.run([found, "-c", _HAS_LAZY]).returncode
+    if not found:
+        return None
+    done = subprocess.run(
+        [found, "-c", _HAS_LAZY],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    resolved = done.stdout.strip()
+    return resolved if done.returncode == 0 and resolved else None
 
 
 def _find_lazy_python(required: str | None) -> str:
     """A Python that can put off imports. ``required``, when set, must be one."""
     if required is not None:
-        if not _is_lazy(required):
+        resolved = _resolve_lazy(required)
+        if resolved is None:
             pytest.fail(f"{LAZY_ENV}={required!r} is not Python 3.15 or later")
-        return required
+        return resolved
     on_path = (
         shutil.which(name, path=folder)
         for name in ("python3.15", "python3")
         for folder in os.get_exec_path()
     )
     for python in (sys.executable, *on_path):
-        if python and _is_lazy(python):
-            return python
+        resolved = _resolve_lazy(python)
+        if resolved is not None:
+            return resolved
     pytest.skip("needs Python 3.15 or later")
 
 

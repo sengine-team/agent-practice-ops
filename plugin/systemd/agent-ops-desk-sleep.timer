@@ -1,5 +1,7 @@
 [Unit]
 Description=Check for idle agent-ops division desks every 5 minutes
+PartOf=agent-ops-workshop.target
+ConditionPathExists=!%E/systemd/user/.agent-ops-desk-sleep-disabled
 
 [Timer]
 OnCalendar=*:0/5

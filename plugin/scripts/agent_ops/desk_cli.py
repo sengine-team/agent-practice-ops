@@ -113,8 +113,9 @@ def _sleep(args: argparse.Namespace) -> int:
     if isinstance(targets, str):
         print(f"agent-ops: {targets}", file=sys.stderr)
         return 2
+    cfg = config.load_config()
     opts = desk_sleep.SleepOptions(
-        config.load_config().desk_sleep_minutes * 60.0,
+        cfg.desk_sleep_minutes * 60.0,
         max(0.0, float(getattr(args, "wait", 300.0))),
         dry_run=bool(getattr(args, "dry_run", False)),
         say=lambda line: print(line, flush=True),
@@ -127,6 +128,9 @@ def _sleep(args: argparse.Namespace) -> int:
             print(f"agent-ops: {exc}", file=sys.stderr)
     herdr, loaded = make_runner("herdr"), divisions.load_divisions()
     _ = desk_sleep.sleep_desks(targets, herdr, loaded, opts)
+    _ = desk_sleep.sleep_owner_chats(
+        targets, herdr, opts, idle_after_s=cfg.owner_chat_idle_minutes * 60.0
+    )
     return 0
 
 

@@ -60,6 +60,7 @@ class LiveReporter:
                 repo=record.repo,
                 run_id=record.id,
                 notify=False,
+                work="history",
             )
         )
         return filed.id

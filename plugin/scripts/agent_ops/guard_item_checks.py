@@ -67,9 +67,30 @@ class Ctx:
             None,
         )
 
+    def hold_owner(self, key: str) -> DispatchWorktree | None:
+        """The cited dispatch when active, or finished and held by an open hold."""
+        if (owner := self.active(key)) is not None:
+            return owner
+        owner = next(
+            (
+                r
+                for r in self.records
+                if r.division == self.division and key in {r.dispatch_id, r.branch}
+            ),
+            None,
+        )
+        if owner is None or owner.status in {"merged", "reaped", "reverted"}:
+            return None
+        held_keys = {owner.dispatch_id, owner.branch}
+        return (
+            owner
+            if any(h.released is None and h.key in held_keys for h in self.holds)
+            else None
+        )
+
 
 def _hold_refusal(ctx: Ctx, ident: str, item: str) -> str:
-    """Empty when an open hold proves ``item`` waits on files an active dispatch edits."""
+    """Empty when an open hold proves ``item`` waits on files a dispatch edits."""
     hold = next((h for h in ctx.holds if h.id == ident and h.released is None), None)
     if hold is None:
         return f"hold {ident} is not open"
@@ -77,14 +98,17 @@ def _hold_refusal(ctx: Ctx, ident: str, item: str) -> str:
     listed = {ev.token(i) for i in ev.detail_list(hold.detail, "items")}
     if not files or ev.token(item) not in listed:
         return f"hold {ident} detail needs `files:` and an `items:` line naming {item}"
-    owner = ctx.active(hold.key)
+    owner = ctx.hold_owner(hold.key)
     if owner is None:
-        return f"hold {ident} key {hold.key} is not an active {ctx.division} dispatch"
-    if hold.key not in ctx.edits:
-        ctx.edits[hold.key] = ev.changed_files(
+        return (
+            f"hold {ident} key {hold.key} is not an active or held"
+            f" {ctx.division} dispatch"
+        )
+    if owner.dispatch_id not in ctx.edits:
+        ctx.edits[owner.dispatch_id] = ev.changed_files(
             Path(owner.worktree), owner.base_commit, ctx.git
         )
-    changed = ctx.edits[hold.key]
+    changed = ctx.edits[owner.dispatch_id]
     extra = ", ".join(sorted(set(files) - changed))
     return (
         f"hold {ident} lists files {owner.dispatch_id} does not change: {extra}"

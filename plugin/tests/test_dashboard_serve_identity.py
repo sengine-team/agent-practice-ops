@@ -225,3 +225,47 @@ def test_configured_origin_applies_unless_the_flag_is_given(
     assert args.dashboard_handler(args) == 1
     assert seen == [flag or "http://config.example"]
     assert "stop before serving" in capsys.readouterr().err
+
+
+def test_serve_identity_accepts_short_and_extra_hosts_and_refuses_mismatch(
+    tmp_path: Path,
+) -> None:
+    config = tmp_path / "config.toml"
+    _ = config.write_text(
+        "[dashboard]\n"
+        'serve_operator_login = "operator@example.invalid"\n'
+        'extra_hosts = ["alias.example.invalid:8447"]\n',
+        encoding="utf-8",
+    )
+    parser = argparse.ArgumentParser()
+    dashboard_http.register(parser, config_file=config)
+    args = parser.parse_args(["--serve-socket", "--origin", ORIGIN])
+    _origin, _hosts, identity = dashboard_http._proxy(args)
+    assert identity is not None
+    assert identity.hosts == frozenset(
+        {HOST, "host:8447", "alias.example.invalid:8447"}
+    )
+    app = DashboardApplication(lambda *_: {"data": {}}, identity, assets=ASSETS)
+    receipt = Receipt("id", "decision.answer", "b-1", "now", "b-1", "recorded")
+    app.set_actions(
+        ActionGateway(
+            lambda *_: receipt,
+            lambda _: ActionStatus(receipt, "routed"),
+            lambda *_: None,
+            ORIGIN,
+            require_origin=True,
+            allowed_origins=identity.origins,
+        )
+    )
+    for host in (HOST, "host:8447", "alias.example.invalid:8447"):
+        origin = f"https://{host}"
+        assert _call(app, READ, HTTP_HOST=host, HTTP_ORIGIN=origin) == 200
+        assert _call(app, WRITE, HTTP_HOST=host, HTTP_ORIGIN=origin) == 200
+    assert _call(app, WRITE, HTTP_HOST=HOST, HTTP_ORIGIN="https://host:8447") == 403
+    assert (
+        _call(
+            app, READ, HTTP_HOST="localhost:8765", HTTP_ORIGIN="http://localhost:8765"
+        )
+        == 403
+    )
+    assert dashboard_http._short_proxy_host("192.0.2.1:8447") is None

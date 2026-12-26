@@ -1,0 +1,6 @@
+[Unit]
+Description=Agent Ops workshop
+Wants=agent-ops-tick.timer agent-ops-reap-panes.timer agent-ops-desk-sleep.timer agent-ops-cleanup.timer agent-ops-dashboard.service agent-ops-workshop-health.timer
+
+[Install]
+WantedBy=default.target

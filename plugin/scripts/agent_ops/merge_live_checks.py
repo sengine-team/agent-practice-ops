@@ -24,6 +24,20 @@ _LIVE_PLACES = (
     ".claude/skills",
     ".agents/skills",
 )
+_EXCLUDED_CONFIG_DIRS = (Path("agent-practice-sprawl/portfolio-repos"),)
+
+
+def _config_home() -> Path:
+    return divisions.xdg_path("XDG_CONFIG_HOME", (".config",)).parent
+
+
+def _excluded_paths() -> tuple[Path, ...]:
+    config = _config_home()
+    return tuple(config / rel for rel in _EXCLUDED_CONFIG_DIRS)
+
+
+def _is_excluded(path: Path, excluded: Sequence[Path]) -> bool:
+    return any(path.is_relative_to(item) for item in excluded)
 
 
 def _repo_relative(target: Path, repo: os.stat_result) -> str | None:
@@ -46,7 +60,7 @@ def _symlinks(root: Path) -> list[Path]:
 
 def live_roots() -> tuple[Path, ...]:
     """Config and runtime symlink roots checked by the live-config backstop."""
-    config = divisions.xdg_path("XDG_CONFIG_HOME", (".config",)).parent
+    config = _config_home()
     home = Path.home()
     roots = [config]
     for place in _LIVE_PLACES:
@@ -73,8 +87,11 @@ def live_config_targets(repo: Path, roots: Sequence[Path]) -> dict[str, str]:
     if not repo.is_dir():
         return {}
     identity = repo.stat()
+    excluded = _excluded_paths()
     found: dict[str, str] = {}
     for link in (p for root in roots for p in _symlinks(root)):
+        if _is_excluded(link, excluded):
+            continue
         target = _resolve_target(link)
         rel = None if target is None else _repo_relative(target, identity)
         if rel is not None:

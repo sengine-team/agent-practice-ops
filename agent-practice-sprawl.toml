@@ -876,6 +876,7 @@ consumers = [
     "agent_ops.verification_links",
     "agent_ops.verification_run",
     "agent_ops.worker_models",
+    "agent_ops.workshop_health",
     "agent_ops.workspace_layout",
     "agent_ops.worktree_records",
 ]
@@ -2550,6 +2551,7 @@ may_import = [
     "agent_ops.quota_select",
     "agent_ops.tools",
     "agent_ops.worker_spawn",
+    "agent_ops.workshop_health",
     "agent_ops.workspace_layout",
     "agent_ops.worktree_records",
 ]
@@ -3227,6 +3229,7 @@ may_import = [
     "agent_ops.worker_admission",
     "agent_ops.worker_models",
     "agent_ops.worker_spawn",
+    "agent_ops.workshop_health",
     "agent_ops.worktree_records",
 ]
 consumers = ["agent_ops.message"]
@@ -4219,6 +4222,7 @@ consumers = [
     "agent_ops.preempt",
     "agent_ops.ready_plans",
     "agent_ops.workers",
+    "agent_ops.workshop_health",
     "agent_ops.worktree_merge",
     "agent_ops.worktree_records",
 ]
@@ -7802,6 +7806,7 @@ consumers = [
     "agent_ops.usage_records",
     "agent_ops.verification",
     "agent_ops.worker_admission",
+    "agent_ops.workshop_health",
 ]
 public = ["plugin/scripts/agent_ops/paths.py"]
 
@@ -8444,3 +8449,22 @@ may_import = [
 ]
 consumers = ["agent_ops.cli"]
 public = ["plugin/scripts/agent_ops/clean_cli.py"]
+
+[[module]]
+name = "agent_ops.workshop_health"
+paths = ["plugin/scripts/agent_ops/workshop_health.py"]
+tests = ["plugin/tests/test_workshop_health.py"]
+budget_lines = 290
+reason = "Bounded read-only workshop diagnostics for the watchdog, explicit division resume, and oversee preflight."
+owns = "Read host health settings and report the state of required systemd user units when configured divisions can work."
+capabilities = ["subprocess"]
+may_import = [
+    "agent_ops.division_pause",
+    "agent_ops.divisions",
+    "agent_ops.runtime_paths",
+]
+consumers = [
+    "agent_ops.cli",
+    "agent_ops.oversee",
+]
+public = ["plugin/scripts/agent_ops/workshop_health.py"]

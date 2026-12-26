@@ -1,5 +1,6 @@
 [Unit]
 Description=Run Agent Practice Ops T0 dispatcher every 30 seconds
+PartOf=agent-ops-workshop.target
 
 [Timer]
 OnBootSec=1min

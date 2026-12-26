@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 
+from agent_ops.division_commands import apply_reconcile as _apply_reconcile
 from agent_ops.division_commands import cmd_divisions as cmd_divisions
 from agent_ops.division_commands import configure_brief_parser as configure_brief_parser
 from agent_ops.division_commands import (
@@ -190,10 +191,15 @@ def dispatch_brief(
             str(args.division), bypass_env=False, loaded=loaded
         )
         ledger = list_briefs(target, include_resolved=True, divisions=loaded)
+        evidence = briefs.work_evidence()
+        if getattr(args, "apply", False):
+            return _apply_reconcile(
+                ledger, evidence, json_out=bool(getattr(args, "json_out", False))
+            )
         _out(
             brief_list_view.reconcile(
                 ledger,
-                briefs.work_evidence(),
+                evidence,
                 briefs.merged_dispatches(),
                 brief_list_view.list_format.view_from_brief_args(args),
             )

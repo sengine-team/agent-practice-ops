@@ -872,3 +872,104 @@ def test_owner_answer_wakes_a_verified_sleeping_desk(
     decision_routes.route_dialog(row, {}, time.time())
 
     assert launches == ["ap"]
+
+
+def test_sleep_owner_chats_closes_idle_division_chat_and_exempts_oversee(
+    divs: Divs, tmp_path: Path
+) -> None:
+    from agent_ops import chat, config
+
+    assert config.load_config().owner_chat_idle_minutes == 60
+    cfg_file = tmp_path / "custom-config.toml"
+    _ = cfg_file.write_text("[desks]\nowner_chat_idle_minutes = 90\n", encoding="utf-8")
+    assert config.load_config(cfg_file).owner_chat_idle_minutes == 90
+
+    chat.save_subject(
+        chat.Subject(
+            "agent-practice-owner-chat",
+            "agent-practice owner chat",
+            division="agent-practice",
+            pane_id="wA1:c1",
+            agent="ao-ap-chat",
+        )
+    )
+    chat.save_subject(
+        chat.Subject(
+            "oversee-owner-chat",
+            "oversee owner chat",
+            division="oversee",
+            pane_id="wO1:c1",
+            agent="ao-ov-chat",
+        )
+    )
+
+    closed: list[str] = []
+    now = [10_000.0]
+
+    def runner(args: Sequence[str]) -> CommandResult:
+        if list(args[:2]) == ["workspace", "list"]:
+            return CommandResult(
+                0,
+                json.dumps(
+                    {
+                        "result": {
+                            "workspaces": [
+                                {"workspace_id": "wA1", "label": "ap:ovr"},
+                                {"workspace_id": "wO1", "label": "oversee"},
+                            ]
+                        }
+                    }
+                ),
+            )
+        if list(args[:2]) == ["agent", "list"]:
+            return CommandResult(
+                0,
+                json.dumps(
+                    {
+                        "result": {
+                            "agents": [
+                                {
+                                    "pane_id": "wA1:c1",
+                                    "name": "ao-ap-chat",
+                                    "agent_status": "idle",
+                                    "completion_seq": 1,
+                                    "kind": "agy",
+                                },
+                                {
+                                    "pane_id": "wO1:c1",
+                                    "name": "ao-ov-chat",
+                                    "agent_status": "idle",
+                                    "completion_seq": 1,
+                                    "kind": "agy",
+                                },
+                            ]
+                        }
+                    }
+                ),
+            )
+        if list(args[:2]) == ["agent", "read"]:
+            return CommandResult(0, "> \n")
+        if list(args[:2]) == ["pane", "close"]:
+            closed.append(args[2])
+            return CommandResult(0, "{}")
+        return CommandResult(0, "{}")
+
+    opts = _opts(clock=lambda: now[0])
+    # First observation records start of idle period; not idle for 3600s yet.
+    assert desk_sleep.sleep_owner_chats([divs["agent-practice"]], runner, opts) == []
+    now[0] += 59 * MIN
+    assert desk_sleep.sleep_owner_chats([divs["agent-practice"]], runner, opts) == []
+    assert closed == []
+
+    # At 60m, dry-run reports without closing.
+    now[0] += 1 * MIN
+    dry = desk_sleep.sleep_owner_chats(
+        [divs["agent-practice"]], runner, _opts(dry_run=True, clock=lambda: now[0])
+    )
+    assert dry == ["would close owner chat agent-practice-owner-chat (agent-practice)"]
+    assert closed == []
+
+    # Real run closes non-oversee owner chat and leaves oversee-owner-chat untouched.
+    real = desk_sleep.sleep_owner_chats([divs["agent-practice"]], runner, opts)
+    assert real == ["closed owner chat agent-practice-owner-chat (agent-practice)"]
+    assert closed == ["wA1:c1"]

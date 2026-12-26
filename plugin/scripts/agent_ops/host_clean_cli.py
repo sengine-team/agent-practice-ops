@@ -28,6 +28,11 @@ def configure_parser(cmd: argparse.ArgumentParser) -> None:
     add = cmd.add_argument
     _ = add("--apply", action="store_true", help="delete what the preview lists")
     _ = add("--json", dest="json_out", action="store_true", help="JSON report")
+    _ = add(
+        "--light",
+        action="store_true",
+        help="lightweight pass: dead tmp and stale locks/sockets only",
+    )
     _ = add("--no-fetch", action="store_true", help="skip git fetch of warm clones")
     _ = add("--no-scratch", action="store_true", help="skip clean-scratch")
     _ = add("--config", type=Path, default=None, help="host.toml path")
@@ -55,10 +60,9 @@ def _scratch(
     exe = shutil.which("clean-scratch")
     if exe is None:
         return ["clean-scratch: not installed, skipped"], []
-    done = make_runner(exe, seconds=600.0)(["--dry-run", "--config", str(config)])
+    flag = "--apply" if apply else "--dry-run"
+    done = make_runner(exe, seconds=600.0)([flag, "--config", str(config)])
     lines = [f"clean-scratch: {ln}" for ln in done.stdout.splitlines() if ln.strip()]
-    if apply:
-        lines.insert(0, "clean-scratch: preview only to preserve guarded temp paths")
     if done.returncode != 0:
         return lines, [f"clean-scratch exited {done.returncode}: {done.stderr.strip()}"]
     return lines, []
@@ -70,24 +74,29 @@ def cmd_args(args: argparse.Namespace) -> int:
         _ = sys.stderr.write(f"agent-ops: {denied}\n")
         return 1
     apply = bool(getattr(args, "apply", False))
+    light = bool(getattr(args, "light", False))
     raw_config: object = getattr(args, "config", None)
     config = (
         raw_config if isinstance(raw_config, Path) else host_config.host_config_path()
     )
-    cfg = host_clean.load_config(config)
-    runners = host_clean.default_runners(fetch=not getattr(args, "no_fetch", False))
-    rep = host_clean.run_host_clean(cfg, runners, dry_run=not apply)
     tmp = cleanup_tmp.clean_host_tmp(
         host_config.load_host_config(config), dry_run=not apply
     )
-    scratch, scratch_errors = (
-        ([], [])
-        if getattr(args, "no_scratch", False)
-        else _scratch(apply, config, cfg.workspace_roots)
-    )
+    if light:
+        rep = host_clean.HostCleanReport(dry_run=not apply)
+        scratch, scratch_errors = [], []
+    else:
+        cfg = host_clean.load_config(config)
+        runners = host_clean.default_runners(fetch=not getattr(args, "no_fetch", False))
+        rep = host_clean.run_host_clean(cfg, runners, dry_run=not apply)
+        scratch, scratch_errors = (
+            ([], [])
+            if getattr(args, "no_scratch", False)
+            else _scratch(apply, config, cfg.workspace_roots)
+        )
+        if not cfg.workspace_roots and cfg.warm_root is None:
+            rep.notes.append(f"no [host_clean] table in {config}: workspaces skipped")
     rep.errors.extend((*tmp.errors, *scratch_errors))
-    if not cfg.workspace_roots and cfg.warm_root is None:
-        rep.notes.append(f"no [host_clean] table in {config}: workspaces skipped")
     tmp_lines = [str(p) for p in tmp.removed]
     if getattr(args, "json_out", False):
         body = {

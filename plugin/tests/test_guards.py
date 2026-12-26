@@ -490,6 +490,24 @@ def test_exact_file_hold_covers_item(tmp_path: Path) -> None:
     assert reason == ""
 
 
+@pytest.mark.parametrize("status", ["returned", "conflict", "failed"])
+def test_exact_file_hold_covers_item_for_held_finished_dispatch(
+    tmp_path: Path, status: str
+) -> None:
+    _ = _dispatch(tmp_path, "d-a", "h-77", status=status, edit="a.py")
+    hold = _hold("d-a", "a.py")
+    reason = guards.ready_ack_refusal(_notice(["handoff h-88"]), _ev(holds=(hold.id,)))
+    assert reason == ""
+
+
+@pytest.mark.parametrize("status", ["merged", "reaped", "reverted"])
+def test_exact_file_hold_refuses_terminal_dispatch(tmp_path: Path, status: str) -> None:
+    _ = _dispatch(tmp_path, "d-a", "h-77", status=status, edit="a.py")
+    hold = _hold("d-a", "a.py")
+    reason = guards.ready_ack_refusal(_notice(["handoff h-88"]), _ev(holds=(hold.id,)))
+    assert "not an active or held" in reason
+
+
 def test_hold_listing_a_file_the_dispatch_does_not_change_is_refused(
     tmp_path: Path,
 ) -> None:

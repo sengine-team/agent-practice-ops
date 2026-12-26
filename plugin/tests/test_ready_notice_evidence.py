@@ -145,3 +145,54 @@ def test_incomplete_queue_row_cannot_hide_work(tmp_path):
         state_dir=root,
     )
     assert ready.deferrals(DIV, root).reconsider == {"handoff h-a": NOW}
+
+
+def test_active_deferral_strips_resolved_reconsider_on_unchanged_open_authority(
+    tmp_path,
+):
+    root = tmp_path / "state"
+    decision = briefs.add_brief(
+        briefs.BriefInput(DIV, "Owner decision", "choose scope", "decision"),
+        now=NOW - 100,
+        state_dir=root,
+    )
+    blocker = briefs.add_brief(
+        briefs.BriefInput(DIV, "Open blocker", "still open", "blocker"),
+        now=NOW - 100,
+        state_dir=root,
+    )
+    old_auth = briefs.add_brief(
+        briefs.BriefInput(
+            DIV, "defer1", f"defer authority {decision.id} handoff h-a", "decision"
+        ),
+        now=NOW - 50,
+        state_dir=root,
+    )
+    old_dep = briefs.add_brief(
+        briefs.BriefInput(
+            DIV, "defer2", f"defer dependency {blocker.id} handoff h-b", "decision"
+        ),
+        now=NOW - 50,
+        state_dir=root,
+    )
+    assert briefs.resolve_brief(old_auth.id, now=NOW + 10, state_dir=root)
+    assert briefs.resolve_brief(old_dep.id, now=NOW + 10, state_dir=root)
+    briefs.add_brief(
+        briefs.BriefInput(
+            DIV, "defer1-new", f"defer authority {decision.id} handoff h-a", "decision"
+        ),
+        now=NOW + 15,
+        state_dir=root,
+    )
+    briefs.add_brief(
+        briefs.BriefInput(
+            DIV, "defer2-new", f"defer dependency {blocker.id} handoff h-b", "decision"
+        ),
+        now=NOW + 15,
+        state_dir=root,
+    )
+
+    evidence = ready.deferrals(DIV, root)
+    assert evidence.waiting == {"handoff h-a", "handoff h-b"}
+    assert "handoff h-a" not in evidence.reconsider
+    assert "handoff h-b" not in evidence.reconsider

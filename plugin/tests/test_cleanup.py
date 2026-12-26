@@ -6,6 +6,7 @@ import socket
 import subprocess
 import time
 from contextlib import chdir
+from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
@@ -24,8 +25,6 @@ from agent_ops import (
 from agent_ops.commands import make_runner
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     import pytest
 
 from cleanup_state_helpers import aged as _aged
@@ -171,7 +170,7 @@ def test_host_tmp_cli_holds_panes_until_opted_in(
     _ = config.write_text(base, encoding="utf-8")
     monkeypatch.setenv("AGENT_OPS_TMP_ROOT", str(root))
     scratch = tmp_path / "clean-scratch"
-    _ = scratch.write_text('#!/bin/sh\ntest "$1" = --dry-run\n', encoding="utf-8")
+    _ = scratch.write_text('#!/bin/sh\ntest "$1" = --apply\n', encoding="utf-8")
     scratch.chmod(0o700)
     monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
     args = ["host-clean", "--config", str(config), "--apply", "--json", "--no-fetch"]
@@ -259,6 +258,94 @@ def test_strict_tmp_process_evidence(tmp_path: Path) -> None:
     (pid / "maps").unlink()
     assert pane_tmp_locks.scan_processes(tmp_path, strict=True) is None
     assert pane_tmp_locks.scan_processes(tmp_path) is not None
+
+
+def test_strict_scan_skips_zombies_other_uid_and_nondumpable_daemons(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _make_live(pid_name: str, target: Path) -> Path:
+        pid = tmp_path / pid_name
+        (pid / "fd").mkdir(parents=True)
+        for name in ("cwd", "root", "exe", "fd/1"):
+            (pid / name).symlink_to(target)
+        (pid / "environ").write_bytes(b"")
+        (pid / "cmdline").write_bytes(b"live\0")
+        (pid / "maps").write_bytes(b"")
+        (pid / "stat").write_bytes(f"{pid_name} (live) S 1 1\n".encode())
+        return pid
+
+    _make_live("10", tmp_path / "live")
+
+    # (a) Defunct/dead zombies (Z and X) missing maps/cwd are skipped.
+    for pid_name, state in (("11", b"Z"), ("12", b"X")):
+        zpid = tmp_path / pid_name
+        zpid.mkdir()
+        (zpid / "stat").write_bytes(
+            f"{pid_name} (defunct proc) ".encode() + state + b" 1 1\n"
+        )
+
+    # (b) Other-UID process raising PermissionError is skipped.
+    other = tmp_path / "13"
+    other.mkdir()
+    (other / "cwd").symlink_to(tmp_path / "other")
+
+    # (c1) Non-dumpable same-UID process with root-owned cwd records cmdline.
+    nondump = tmp_path / "14"
+    nondump.mkdir()
+    (nondump / "cwd").symlink_to(tmp_path / "nondump")
+    (nondump / "cmdline").write_bytes(b"/usr/bin/helper\0--root=/nd/path\0")
+    (nondump / "comm").write_bytes(b"helper\n")
+
+    # (c2) Known non-pane daemons with same-UID PermissionError record cmdline.
+    for idx, daemon in enumerate((b"systemd", b"(sd-pam)", b"seat-agent-proxy"), 15):
+        dpid = tmp_path / str(idx)
+        dpid.mkdir()
+        (dpid / "cwd").symlink_to(tmp_path / f"daemon-{idx}")
+        (dpid / "cmdline").write_bytes(daemon + b"\0--dir=/d/" + daemon + b"\0")
+        (dpid / "comm").write_bytes(daemon + b"\n")
+
+    real_readlink = Path.readlink
+    real_stat = Path.stat
+    real_lstat = Path.lstat
+    uid = os.getuid()
+
+    def fake_readlink(self: Path) -> Path:
+        if self.parent.name == "12":
+            raise ProcessLookupError("no such process")
+        if self.parent.name in {"13", "14", "15", "16", "17", "18"}:
+            raise PermissionError("denied")
+        return real_readlink(self)
+
+    def fake_stat(
+        self: Path, *, follow_symlinks: bool = True
+    ) -> os.stat_result | SimpleNamespace:
+        if self.name == "13":
+            return SimpleNamespace(st_uid=uid + 1)
+        return real_stat(self, follow_symlinks=follow_symlinks)
+
+    def fake_lstat(self: Path) -> os.stat_result | SimpleNamespace:
+        if self.parent.name == "14" and self.name == "cwd":
+            return SimpleNamespace(st_uid=0)
+        return real_lstat(self)
+
+    monkeypatch.setattr(Path, "readlink", fake_readlink)
+    monkeypatch.setattr(Path, "stat", fake_stat)
+    monkeypatch.setattr(Path, "lstat", fake_lstat)
+
+    used = pane_tmp_locks.scan_processes(tmp_path, strict=True)
+    assert used is not None
+    assert used.uses(tmp_path / "live")
+    assert b"--root=/nd/path" in used.argv
+    assert b"--dir=/d/systemd" in used.argv
+    assert b"--dir=/d/(sd-pam)" in used.argv
+    assert b"--dir=/d/seat-agent-proxy" in used.argv
+
+    # Live dumpable same-UID process with unexpected PermissionError fails closed.
+    unexpected = tmp_path / "18"
+    unexpected.mkdir()
+    (unexpected / "cwd").symlink_to(tmp_path / "unexpected")
+    (unexpected / "comm").write_bytes(b"python3\n")
+    assert pane_tmp_locks.scan_processes(tmp_path, strict=True) is None
 
 
 def test_bound_relative_socket_holds_candidate(tmp_path: Path) -> None:
