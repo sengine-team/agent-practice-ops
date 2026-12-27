@@ -72,6 +72,7 @@ class FailureSpec:
     address: str = ""
     wake_id: str = ""
     refused_walkytalky: bool = False
+    exit_code: int = 1
 
 
 @dataclass(frozen=True)
@@ -151,7 +152,7 @@ def failure(target: str, kind: str, spec: FailureSpec) -> MessageResult:
         spec.address,
         spec.wake_id,
         refused_walkytalky=spec.refused_walkytalky,
-        exit_code=1,
+        exit_code=spec.exit_code,
     )
 
 

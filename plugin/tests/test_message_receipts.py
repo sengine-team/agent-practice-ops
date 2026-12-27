@@ -162,12 +162,39 @@ def test_idle_cli_records_held_receipt(
 ) -> None:
     _ = install_herdr(tmp_path, monkeypatch)
     args = ("message", f"member/{PANE}", "--subject", SUBJECT, "--body", BODY, "--json")
-    code, out, _err = run_cli(capsys, *args)
+    code, out, err = run_cli(capsys, *args)
     payload = json.loads(out)
-    assert code == 1
-    assert payload["receipt_state"] == "held"
-    missing = send(DeliveryRequest("no-such", SUBJECT, BODY))
-    assert missing.receipt_state == "held"
+    assert (code, err, payload["receipt_state"]) == (0, "", "held")
+    plain_code, plain_out, plain_err = run_cli(
+        capsys, "message", f"member/{PANE}", "--subject", SUBJECT, "--body", BODY
+    )
+    assert (plain_code, plain_err) == (0, "")
+    assert "held until the pane is idle" in plain_out
+    missing_code, missing_out, missing_err = run_cli(
+        capsys, "message", "no-such", "--subject", SUBJECT, "--body", BODY
+    )
+    assert (missing_code, missing_out) == (1, "")
+    assert "could not be resolved" in missing_err
+    missing_json_code, missing_json_out, _ = run_cli(
+        capsys, "message", "no-such", "--subject", SUBJECT, "--body", BODY, "--json"
+    )
+    assert (missing_json_code, json.loads(missing_json_out)["receipt_state"]) == (
+        1,
+        "held",
+    )
+    forced_code, _forced_out, forced_err = run_cli(
+        capsys,
+        "message",
+        "no-such",
+        "--subject",
+        SUBJECT,
+        "--body",
+        BODY,
+        "--delivery",
+        "force",
+    )
+    assert forced_code == 1
+    assert "no Herdr agent matched" in forced_err
 
 
 def test_idle_pane_delivers_and_marks_receipt(

@@ -111,11 +111,15 @@ def send(req: DeliveryRequest, options: SendOptions | None = None) -> TrackedRes
         )
 
 
-def _retryable(req: DeliveryRequest, detail: str) -> MessageResult:
+def _retryable(
+    req: DeliveryRequest, detail: str, *, exit_code: int = 1
+) -> MessageResult:
     return _msg.failure(
         req.target,
         req.kind,
-        _msg.FailureSpec(detail, retryable=True, status="retryable"),
+        _msg.FailureSpec(
+            detail, retryable=True, status="retryable", exit_code=exit_code
+        ),
     )
 
 
@@ -142,7 +146,7 @@ def _route(
     if not hold and opts.direct_idle and agent.get("interactive_ready") is not True:
         hold = f"{req.target} is not interactive-ready"
     if hold:
-        return _retryable(req, hold)
+        return _retryable(req, hold, exit_code=0)
     return (
         deliver_idle(req, target_herdr, resolved)
         if machine or opts.direct_idle
