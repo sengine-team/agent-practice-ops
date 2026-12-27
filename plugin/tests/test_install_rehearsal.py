@@ -12,7 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
@@ -60,6 +60,7 @@ class Host:
     """One scratch machine: a checkout, its bare origin and an empty HOME."""
 
     root: Path
+    _verified: set[str] = field(default_factory=set, repr=False, compare=False)
 
     @property
     def repo(self) -> Path:
@@ -112,8 +113,13 @@ class Host:
         """The commit the installed command runs, or None when there is none."""
         if not self.command.is_symlink():
             return None
-        assert subprocess.run([self.command, "--help"], check=False).returncode == 0
-        return self.command.readlink().parents[2].name
+        commit = self.command.readlink().parents[2].name
+        assert self.command.is_file()
+        assert os.access(self.command, os.X_OK)
+        if commit not in self._verified:
+            assert subprocess.run([self.command, "--help"], check=False).returncode == 0
+            self._verified.add(commit)
+        return commit
 
     def receipts(self, mode: str, commit: str) -> list[str]:
         path = self.state / "verification/receipts.jsonl"
@@ -142,10 +148,40 @@ def _set_rules(host: Host, mode: str) -> None:
     _ = path.write_text(f"[rules]\n{lines}", encoding="utf-8")
 
 
+@pytest.fixture(scope="module")
+def _template_origin(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    root = tmp_path_factory.mktemp("install-rehearsal-template")
+    repo, origin = root / "r", root / "o.git"
+    repo.mkdir()
+    skip = shutil.ignore_patterns("tests", "__pycache__", "dashboard_web")
+    for name in (".claude-plugin", ".agents/plugins", "plugin"):
+        _ = shutil.copytree(_SOURCE / name, repo / name, ignore=skip)
+    (repo / "scripts").mkdir()
+    for name in ("install.sh", "scripts/install.bash"):
+        _ = shutil.copy2(_SOURCE / name, repo / name)
+    _ = subprocess.run(
+        ["git", "init", "-q", "--bare", "-b", "master", str(origin)], check=True
+    )
+    for args in (
+        ("init", "-q", "-b", "master"),
+        ("config", "user.name", "Test"),
+        ("config", "user.email", "test@example.invalid"),
+        ("remote", "add", "origin", str(origin)),
+        ("add", "-A"),
+        ("commit", "-qm", "base"),
+        ("push", "-q", "origin", "master"),
+    ):
+        _ = subprocess.run(["git", "-C", str(repo), *args], check=True)
+    shutil.rmtree(repo)
+    return origin
+
+
 @pytest.fixture
-def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Host:
+def host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _template_origin: Path
+) -> Host:
     made = Host(tmp_path)
-    for path in (made.repo, made.home, tmp_path / "b", tmp_path / "t"):
+    for path in (made.home, tmp_path / "b", tmp_path / "t"):
         path.mkdir()
     for name in tuple(os.environ):
         if name.startswith(("XDG_", "AOPS_", "GIT_")):
@@ -161,20 +197,16 @@ def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Host:
     for name in ("agy", "herdr"):
         made.shim(name, f'printf "%s\\n" "$*" >>"{tmp_path}/{name}.log"')
     _set_rules(made, "enforce")
-    skip = shutil.ignore_patterns("tests", "__pycache__", "dashboard_web")
-    for name in (".claude-plugin", ".agents/plugins", "plugin"):
-        _ = shutil.copytree(_SOURCE / name, made.repo / name, ignore=skip)
-    (made.repo / "scripts").mkdir()
-    for name in ("install.sh", "scripts/install.bash"):
-        _ = shutil.copy2(_SOURCE / name, made.repo / name)
     origin = tmp_path / "o.git"
     _ = subprocess.run(
-        ["git", "init", "-q", "--bare", "-b", "master", str(origin)], check=True
+        ["git", "clone", "-q", "--bare", "--local", str(_template_origin), str(origin)],
+        check=True,
     )
-    _ = made.git("init", "-q", "-b", "master")
+    _ = subprocess.run(
+        ["git", "clone", "-q", "--local", str(origin), str(made.repo)], check=True
+    )
     _ = made.git("config", "user.name", "Test")
     _ = made.git("config", "user.email", "test@example.invalid")
-    _ = made.git("remote", "add", "origin", str(origin))
     return made
 
 
@@ -611,7 +643,7 @@ def test_install_warns_about_a_timeout_on_a_plan_it_does_not_deliver(
     commit = host.publish(
         {
             str(limits.relative_to(host.repo)): text.replace(
-                "check_seconds: float = 300.0", "check_seconds: float = 3.0"
+                "check_seconds: float = 300.0", "check_seconds: float = 1.0"
             ),
             str(entry.relative_to(host.repo)): body.replace(
                 head,
@@ -663,7 +695,7 @@ def test_hanging_installed_command_rolls_back_even_when_nothing_is_delivered(
         {
             str(limits.relative_to(host.repo)): limits.read_text(
                 encoding="utf-8"
-            ).replace("check_seconds: float = 300.0", "check_seconds: float = 3.0"),
+            ).replace("check_seconds: float = 300.0", "check_seconds: float = 1.0"),
             str(entry.relative_to(host.repo)): entry.read_text(
                 encoding="utf-8"
             ).replace("import sys\n", f"import sys\n{hang}"),

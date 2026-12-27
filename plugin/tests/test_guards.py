@@ -19,8 +19,10 @@ from agent_ops import (
     garden_scan,
     guards,
     handoff_identity,
-    handoff_reminders,
+    handoff_list_view,
     handoffs,
+    handoffs_cli,
+    handoffs_deliver,
     hook,
     merge_holds,
     paths,
@@ -616,22 +618,34 @@ def test_batch_ack_skips_uncovered_check_and_exits_1(
     plain = Handoff(division=DIV, title="t", message="hi", id="h-ok", created=1.0)
     acked: list[str] = []
 
-    def ack(item: Handoff) -> Handoff:
+    def ack(item: Handoff, *, now: float | None = None) -> Handoff:
+        _ = now
         acked.append(item.id)
         return item
 
+    monkeypatch.setattr(
+        handoff_list_view,
+        "batch_inbox_items",
+        lambda _d, _m, *, new_only: (DIV, [plain, _notice(["handoff h-77"])]),
+    )
+    monkeypatch.setattr(handoffs_deliver, "acknowledge_receipt", ack)
     args = Namespace(
-        ids=[], new_only=True, all_inbox=False, division=DIV, dispatched=[], hold=[]
+        handoff_command="ack",
+        ids=[],
+        new_only=True,
+        all_inbox=False,
+        division=DIV,
+        dispatched=[],
+        hold=[],
     )
-    code, payload, error = handoff_reminders.run_ack(
-        args,
-        select_fn=lambda _d, _n: (DIV, [plain, _notice(["handoff h-77"])]),
-        ack_item_fn=ack,
-        ack_id_fn=lambda _h: None,
-    )
-    assert (code, acked, error) == (1, ["h-ok"], "")
-    assert payload == {"acknowledged": [plain.to_dict()], "count": 1}
-    assert "skipped h-n1" in capsys.readouterr().err
+    code = handoffs_cli.run(args, 10.0)
+    captured = capsys.readouterr()
+    assert (code, acked) == (1, ["h-ok"])
+    assert json.loads(captured.out) == {
+        "acknowledged": [plain.to_dict()],
+        "count": 1,
+    }
+    assert "skipped h-n1" in captured.err
 
 
 def test_ack_flags_reach_the_evidence() -> None:

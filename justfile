@@ -28,6 +28,16 @@ clean *args:
 test *args:
     #!/usr/bin/env bash
     set -euo pipefail
+    has_workers=0
+    read -ra addopts <<<"${PYTEST_ADDOPTS:-}"
+    for arg in ${addopts[@]+"${addopts[@]}"} "$@"; do
+        case "$arg" in
+        -n | -n[0-9]* | -nauto | -nlogical | --numprocesses | --numprocesses=*) has_workers=1 ;;
+        esac
+    done
+    if ((! has_workers)) && [[ -x .venv/bin/python ]] && .venv/bin/python -c 'import xdist' 2>/dev/null; then
+        export PYTEST_ADDOPTS="${PYTEST_ADDOPTS:+$PYTEST_ADDOPTS }-n auto"
+    fi
     if [[ -n ${OPS_CI_TMP:-} && $OPS_CI_TMP == "${TMPDIR:-}" ]]; then
         exec uv run --locked pytest "$@"
     fi
@@ -148,7 +158,7 @@ docs-scoped *paths:
     just sprawl
 
 sprawl *args:
-    agent-practice-sprawl check --strict --no-update "$@"
+    agent-practice-sprawl check --strict --no-update --budget-seconds 120 "$@"
 
 # Run read-only Sprawl audit against per-language base standards and integration-point complexity.
 sprawl-audit *args:

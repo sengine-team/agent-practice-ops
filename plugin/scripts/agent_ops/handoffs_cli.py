@@ -24,7 +24,7 @@ from agent_ops import (
     handoff_ready_cli as ready,
 )
 from agent_ops import handoffs_deliver as _deliver
-from agent_ops.guards import guard_ack_id
+from agent_ops.guards import guard_ack_id, split_ready
 from agent_ops.handoff_add_cli import cmd_add as _cmd_add
 from agent_ops.handoff_add_cli import out as _out
 from agent_ops.handoff_delivery_args import (
@@ -119,11 +119,17 @@ def _cmd_session(args: argparse.Namespace, _moment: float) -> int:
 
 def _cmd_ack(args: argparse.Namespace, moment: float) -> int:
     direction = _direction(args)
+
+    def select(div: str, new_only: bool) -> tuple[str, list[handoffs.Handoff], bool]:
+        target, items = handoff_list_view.batch_inbox_items(
+            div, moment, new_only=new_only
+        )
+        kept, skipped = split_ready(items, guards_evidence.evidence_from(args))
+        return target, kept, skipped
+
     code, payload, error = handoff_reminders.run_ack(
         args,
-        select_fn=lambda d, n: handoff_list_view.batch_inbox_items(
-            d, moment, new_only=n
-        ),
+        select_fn=select,
         ack_item_fn=lambda it: _deliver.acknowledge_receipt(it, now=moment),
         ack_id_fn=guard_ack_id(
             lambda h: ready.ack_one(h, moment, direction), args, handoffs.find_handoff
