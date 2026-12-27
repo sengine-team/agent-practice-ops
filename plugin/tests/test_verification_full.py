@@ -143,3 +143,151 @@ def test_scratch_env_preserves_host_mise_dirs(
 
     assert custom_env["MISE_CONFIG_DIR"] == str(tmp_path / "custom-mise-config")
     assert custom_env["MISE_DATA_DIR"] == str(tmp_path / "custom-mise-data")
+
+
+def _commit_file(repo: Path, name: str, content: str, message: str) -> str:
+    _ = (repo / name).write_text(content, encoding="utf-8")
+    _ = git(repo, "add", name)
+    _ = git(
+        repo,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-qm",
+        message,
+    )
+    return git(repo, "rev-parse", "HEAD").strip()
+
+
+def test_verify_batch_clear_archives_orphaned_batch_and_unblocks_verify_full(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from agent_ops import verification_batch
+    from agent_ops.commands import make_runner
+
+    repo = _repo(tmp_path, monkeypatch, 0)
+    base = git(repo, "rev-parse", "HEAD").strip()
+    orphaned = _commit_file(repo, "orphan.txt", "stale\n", "orphaned batch merge")
+    _ = git(repo, "reset", "--hard", "-q", base)
+
+    batch = verification_batch.tracked_batch(repo, "master", make_runner("git"))
+    assert batch is not None
+    member = verification_batch.Member("d-stale", base, orphaned, orphaned)
+    batch.record_member("merged-unverified", member)
+
+    assert cli.main(["verify", "--full", "--repo", str(repo)]) == 2
+    assert "pending" in capsys.readouterr().err
+
+    assert cli.main(["verify-batch", "clear", "--repo", str(repo)]) == 0
+    out = capsys.readouterr().out
+    assert "Cleared stale verification batch" in out
+    assert not batch.pending()
+    archives = list((batch.folder / "archive").glob("stale-*.jsonl"))
+    assert len(archives) == 1
+    assert "d-stale" in archives[0].read_text(encoding="utf-8")
+    assert any(entry.kind == "stale-cleared" for entry in batch.entries())
+
+    assert cli.main(["verify", "--full", "--repo", str(repo)]) == 0
+
+
+def test_verify_batch_clear_refuses_ancestor_dirty_and_locked(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from agent_ops import verification_batch
+    from agent_ops.commands import make_runner
+
+    repo = _repo(tmp_path, monkeypatch, 0)
+    base = git(repo, "rev-parse", "HEAD").strip()
+    merged = _commit_file(repo, "landed.txt", "ok\n", "landed merge")
+
+    batch = verification_batch.tracked_batch(repo, "master", make_runner("git"))
+    assert batch is not None
+    batch.record_member(
+        "merged-unverified",
+        verification_batch.Member("d-live", base, merged, merged),
+    )
+
+    assert cli.main(["verify-batch", "clear", "--repo", str(repo)]) == 2
+    assert "ancestor" in capsys.readouterr().err
+    assert len(batch.pending()) == 1
+
+    _ = (repo / "dirty.txt").write_text("untracked\n", encoding="utf-8")
+    assert cli.main(["verify-batch", "clear", "--repo", str(repo)]) == 2
+    assert "not clean" in capsys.readouterr().err
+    (repo / "dirty.txt").unlink()
+
+    with batch.lease():
+        assert cli.main(["verify-batch", "clear", "--repo", str(repo)]) == 2
+        assert "another integration owns master" in capsys.readouterr().err
+
+
+def test_batch_blocker_dedupes_and_cools_down_held_briefs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import time
+
+    from agent_ops import (
+        briefs,
+        dispatch_worktree_batch_finish,
+        dispatch_worktree_store,
+        verification_batch,
+    )
+    from agent_ops.commands import make_runner
+
+    repo = _repo(tmp_path, monkeypatch, 0)
+    base = git(repo, "rev-parse", "HEAD").strip()
+    state_dir = tmp_path / "state" / "agent-ops"
+    batch = verification_batch.tracked_batch(repo, "master", make_runner("git"))
+    assert batch is not None
+    batch.record_member(
+        "merged-unverified",
+        verification_batch.Member("d-held", base, base, base),
+    )
+    rec = dispatch_worktree_store.DispatchWorktree(
+        dispatch_id="d-held",
+        division="agent-practice",
+        repo=str(repo),
+        worktree=str(repo),
+        branch="dispatch/d-held",
+        base_commit=base,
+        agent="worker-1",
+        created_at=0.0,
+    )
+
+    now = time.time()
+    first = dispatch_worktree_batch_finish.batch_blocker(
+        batch, rec, "Integration target moved.", state_dir, now=now
+    )
+    second = dispatch_worktree_batch_finish.batch_blocker(
+        batch, rec, "Integration target moved.", state_dir, now=now + 30.0
+    )
+    assert first.brief_id
+    assert second.brief_id == first.brief_id
+    assert len(briefs.list_briefs("agent-practice", state_dir=state_dir)) == 1
+
+    assert briefs.resolve_brief(first.brief_id, state_dir=state_dir) is not None
+    third = dispatch_worktree_batch_finish.batch_blocker(
+        batch, rec, "Integration target moved.", state_dir, now=now + 60.0
+    )
+    assert third.brief_id == first.brief_id
+    assert not briefs.list_briefs("agent-practice", state_dir=state_dir)
+
+    fourth = dispatch_worktree_batch_finish.batch_blocker(
+        batch,
+        rec,
+        "Integration target moved.",
+        state_dir,
+        now=now + dispatch_worktree_batch_finish.HELD_BRIEF_COOLDOWN_S + 10.0,
+    )
+    assert fourth.brief_id
+    assert fourth.brief_id != first.brief_id
+    assert len(briefs.list_briefs("agent-practice", state_dir=state_dir)) == 1

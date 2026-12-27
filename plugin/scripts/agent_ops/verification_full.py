@@ -82,3 +82,46 @@ def _run_full(repo: Path) -> int:
         print(f"agent-ops verify: {exc}", file=sys.stderr)
         return 2
     return 0
+
+
+def cmd_clear_stale_batch(repo: Path) -> int:
+    """Safely archive and clear an orphaned pending verification batch."""
+    git = make_runner("git")
+    try:
+        status = git(
+            ["-C", str(repo), "status", "--porcelain", "--untracked-files=normal"]
+        )
+        if status.returncode:
+            raise ValueError(f"cannot read the checkout at {repo}")
+        if status.stdout.strip():
+            raise ValueError("the tree is not clean; commit or remove every change")
+        batch = verification_batch.tracked_batch(repo, "master", git)
+        if batch is None:
+            raise ValueError("cannot resolve repository verification state")
+        with batch.lease():
+            members = batch.pending()
+            if not members:
+                raise ValueError("no pending verification batch on master")
+            head = batch.tip()
+            for member in members:
+                commit = member.merge or member.candidate
+                code, _ = batch.run("merge-base", "--is-ancestor", commit, head)
+                if code == 0:
+                    raise ValueError(
+                        f"batch commit {commit[:12]} is an ancestor of {batch.target} "
+                        f"HEAD {head[:12]}; refusing to clear"
+                    )
+            archive_path = verification_batch.archive_stale(batch, head, members)
+        print(
+            f"Cleared stale verification batch on {batch.target} "
+            f"({len(members)} member(s)); archived to {archive_path}"
+        )
+    except BlockingIOError:
+        print(
+            "agent-ops verify-batch: another integration owns master", file=sys.stderr
+        )
+        return 2
+    except (OSError, ValueError) as exc:
+        print(f"agent-ops verify-batch: {exc}", file=sys.stderr)
+        return 2
+    return 0

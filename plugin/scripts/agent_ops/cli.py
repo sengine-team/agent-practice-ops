@@ -636,6 +636,9 @@ _COMMANDS: Mapping[str, _Handler] = {
     "offload": lambda a, _m, _c: offload_cli.cmd_args(a),
     "plan": lambda a, _m, c: verification_cli.cmd(a, Path(_here(c))),
     "verify": lambda a, _m, c: verification_cli.cmd_verify(a, Path(_here(c))),
+    "verify-batch": lambda a, _m, c: verification_cli.cmd_verify_batch(
+        a, Path(_here(c))
+    ),
     "auth": lambda a, _m, _c: auth_cmd.cmd_args(a),
     "dispatch-queue": lambda a, _m, _c: dispatch_queue.cmd_args(a, par.perm_spec),
     "scope": lambda a, m, _c: _scope_verdict(a, m),

@@ -10,7 +10,11 @@ from typing import TYPE_CHECKING
 from agent_ops import briefs, ledger, verification_batch_checks
 from agent_ops import dispatch_worktree_store as _store
 from agent_ops.dispatch_worktree_batch_disposition import (
+    HELD_BRIEF_COOLDOWN_S as HELD_BRIEF_COOLDOWN_S,
+)
+from agent_ops.dispatch_worktree_batch_disposition import (
     prepare_rollback,
+    recent_held_brief,
     record_terminal_hold,
     rollback_policy_matches,
     terminal_detail,
@@ -35,9 +39,14 @@ def batch_blocker(
     rec: DispatchWorktree,
     detail: str,
     state_dir: Path | None,
+    *,
+    now: float | None = None,
 ) -> IntegrateResult:
     members = batch.pending()
     tip = members[-1].merge if members else batch.tip()
+    prior = recent_held_brief(batch, tip, time.time() if now is None else now)
+    if prior:
+        return rec.result("pending", detail, brief_id=prior)
     brief = briefs.add_brief(
         briefs.BriefInput(
             rec.division,
@@ -48,7 +57,9 @@ def batch_blocker(
             rec.dispatch_id,
         ),
         state_dir=state_dir,
+        reuse_open=True,
     )
+    batch.record("held-batch-blocker", commit=tip, brief_id=brief.id)
     return rec.result("pending", detail, brief_id=brief.id)
 
 

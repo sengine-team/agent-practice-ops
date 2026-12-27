@@ -68,6 +68,14 @@ def configure_subparsers(sub: _Subparsers) -> None:
         help="run and record the full check of a clean HEAD",
     )
     _ = verify.add_argument("--json", dest="json_out", action="store_true")
+    verify_batch = sub.add_parser(
+        "verify-batch", help="manage pending verification-batch state"
+    )
+    vb_sub = verify_batch.add_subparsers(dest="verify_batch_command", required=True)
+    vb_clear = vb_sub.add_parser(
+        "clear", help="safely archive and clear an orphaned pending verification batch"
+    )
+    _ = vb_clear.add_argument("--repo", help="repository path (default: current repo)")
 
 
 def configure_parser(parser: argparse.ArgumentParser) -> None:
@@ -185,6 +193,14 @@ def _verify_master(repo: Path, candidate: str) -> int | None:
         print(f"Cannot verify master: {exc}", file=sys.stderr)
         return 2
     return None
+
+
+def cmd_verify_batch(args: argparse.Namespace, cwd: Path) -> int:
+    if getattr(args, "verify_batch_command", "") != "clear":
+        _ = sys.stderr.write("agent-ops verify-batch: unknown command\n")
+        return 2
+    repo = _path(getattr(args, "repo", None) or cwd, cwd)
+    return verification_full.cmd_clear_stale_batch(repo)
 
 
 def cmd_verify(args: argparse.Namespace, cwd: Path) -> int:

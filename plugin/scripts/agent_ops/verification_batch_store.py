@@ -72,7 +72,7 @@ class Batch:
     def active_events(self) -> list[ledger.Entry]:
         events = self.entries()
         for index in range(len(events) - 1, -1, -1):
-            if events[index].kind in ("published", "reverted"):
+            if events[index].kind in ("published", "reverted", "stale-cleared"):
                 return events[index + 1 :]
         return events
 

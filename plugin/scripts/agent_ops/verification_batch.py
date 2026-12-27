@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import time
 import tomllib
 from typing import TYPE_CHECKING
 
@@ -40,3 +42,30 @@ def enabled(batch: Batch) -> bool:
         return False
     policy = tomllib.loads(raw)
     return policy.get("version") == 1 and policy.get("enabled") is True
+
+
+def archive_stale(
+    batch: Batch, head: str, members: list[Member], now: float | None = None
+) -> Path:
+    """Archive active stale events and append a terminal stale-cleared marker."""
+    moment = time.time() if now is None else now
+    archive_dir = batch.folder / "archive"
+    archive_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    archive_path = archive_dir / f"stale-{int(moment)}-{head[:12]}.jsonl"
+    lines = [
+        json.dumps(
+            {"time": entry.time, "kind": entry.kind, **entry.fields},
+            default=str,
+        )
+        for entry in batch.active_events()
+    ]
+    _ = archive_path.write_text("\n".join(lines) + ("\n" if lines else ""))
+    archive_path.chmod(0o600)
+    batch.record(
+        "stale-cleared",
+        head=head,
+        commits=[m.merge or m.candidate for m in members],
+        dispatches=[m.dispatch for m in members],
+        archive=str(archive_path),
+    )
+    return archive_path

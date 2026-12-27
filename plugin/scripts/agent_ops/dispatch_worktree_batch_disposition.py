@@ -92,3 +92,21 @@ def prepare_rollback(
     ):
         return existing
     return revert(batch, members, permit=lambda: permit(existing or failed))
+
+
+HELD_BRIEF_COOLDOWN_S = 1800.0
+
+
+def recent_held_brief(batch: Batch, commit: str, now: float) -> str:
+    """Return a prior held-batch brief ID if emitted within the cooldown window."""
+    for row in reversed(batch.active_events()):
+        if row.kind == "held-batch-blocker" and row.fields.get("commit") == commit:
+            prior = row.fields.get("brief_id")
+            if (
+                isinstance(prior, str)
+                and prior
+                and now - row.time < HELD_BRIEF_COOLDOWN_S
+            ):
+                return prior
+            break
+    return ""
