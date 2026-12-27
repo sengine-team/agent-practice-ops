@@ -159,11 +159,20 @@ def parse_json(out: str) -> dict[str, object]:
     return payload
 
 
-@pytest.mark.parametrize("expected", ["delivered", "expired"])
+@pytest.mark.parametrize(
+    ("moment", "becomes_idle", "expected"),
+    [
+        (609.0, True, "delivered"),
+        (610.0, True, "delivered"),
+        (610.0, False, "held"),
+    ],
+)
 def test_handoff_deliver_processes_held_worker_message(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    moment: float,
+    becomes_idle: bool,
     expected: str,
 ) -> None:
     busy = worker_agent(status="working", ready=False)
@@ -172,18 +181,21 @@ def test_handoff_deliver_processes_held_worker_message(
     req = DeliveryRequest(WORKER_NAME, SUBJECT, BODY)
     sent = send(req, SendOptions(timeout_minutes=10, now=10.0))
     assert sent.receipt_state == "held"
-    idle = worker_agent(status="idle", ready=True)
-    _ = (logdir / "agent.json").write_text(json.dumps({"result": {"agent": idle}}))
-    moment = 610.0 if expected == "expired" else 609.0
+    if becomes_idle:
+        idle = worker_agent(status="idle", ready=True)
+        _ = (logdir / "agent.json").write_text(json.dumps({"result": {"agent": idle}}))
     assert cli.main(["handoff", "deliver", "--skip-messages"], now=moment) == 0
     assert "message:" not in capsys.readouterr().out
-    scope = ["--division", "OVERSEE"] if expected == "expired" else []
+    scope = ["--division", "OVERSEE"] if moment >= 610.0 else []
     assert cli.main(["handoff", "deliver", *scope], now=moment) == 0
     receipt = rec.load_receipt(sent.receipt_id)
     assert receipt is not None
     assert receipt.state == expected
-    assert f"message: {expected}" in capsys.readouterr().out
-    assert send(req, SendOptions(receipt_id=sent.receipt_id)).receipt_state == expected
+    out = capsys.readouterr().out
+    if expected == "delivered":
+        assert "message: delivered" in out
+    else:
+        assert "message: expired" not in out
     assert len(_has(logdir, "herdr", ["agent", "prompt"])) == int(
         expected == "delivered"
     )

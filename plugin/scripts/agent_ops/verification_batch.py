@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from agent_ops.commands import git_common_dir
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from agent_ops.commands import Runner
@@ -42,6 +43,60 @@ def enabled(batch: Batch) -> bool:
         return False
     policy = tomllib.loads(raw)
     return policy.get("version") == 1 and policy.get("enabled") is True
+
+
+def blocker_brief_ids(
+    batch: Batch,
+    kinds: tuple[str, ...] = ("held-batch-blocker", "red-batch-blocker"),
+) -> set[str]:
+    """Return active batch blocker brief IDs matching ``kinds``."""
+    return {
+        brief_id
+        for row in batch.active_events()
+        if row.kind in kinds
+        and isinstance(brief_id := row.fields.get("brief_id"), str)
+        and brief_id
+    }
+
+
+def superseded_by_head(batch: Batch, members: Sequence[Member], head: str) -> bool:
+    """True when ``head`` strictly advances past every pending batch member."""
+    if not members:
+        return False
+    for member in members:
+        commit = member.merge or member.candidate
+        if (
+            not commit
+            or commit == head
+            or batch.run("merge-base", "--is-ancestor", commit, head)[0] != 0
+        ):
+            return False
+    return True
+
+
+def stale_cleanup_targets(
+    batch: Batch, members: Sequence[Member]
+) -> tuple[set[str], set[str], dict[str, set[str]]]:
+    """Return ``(commits, batch_brief_ids, push_briefs_by_commit)`` for active events."""
+    events = batch.active_events()
+    commits = {
+        commit
+        for member in members
+        for commit in (member.merge, member.candidate)
+        if commit
+    }
+    push_briefs: dict[str, set[str]] = {}
+    for row in events:
+        if row.kind != "push-failed":
+            continue
+        commit = row.fields.get("commit")
+        if isinstance(commit, str) and commit:
+            commits.add(commit)
+            brief_id = row.fields.get("brief_id")
+            if isinstance(brief_id, str) and brief_id:
+                push_briefs.setdefault(commit, set()).add(brief_id)
+    brief_ids = blocker_brief_ids(batch, ("held-batch-blocker", "red-batch-blocker"))
+    return commits, brief_ids, push_briefs
 
 
 def archive_stale(

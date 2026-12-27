@@ -81,15 +81,6 @@ def deliver_held(scope: str, now: float) -> int:
 def _retry(
     rec: MessageReceipt, *, now: float, root: Path | None, manual: bool = False
 ) -> tuple[MessageReceipt, bool]:
-    if manual and receipts.stale(rec, now):
-        with receipts.send_lock(rec.id, root):
-            live = receipts.load_receipt(rec.id, root=root) or rec
-            if live.state == "held":
-                update = receipts.ReceiptUpdate(
-                    state="expired", detail="delivery timeout elapsed"
-                )
-                live = receipts.update_receipt(live, update, root=root)
-            return live, False
     # "" is no notice's text or ID, so it allows nothing beside sent messages.
     hold = () if manual else ("",)
     req = DeliveryRequest(

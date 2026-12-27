@@ -431,3 +431,125 @@ def test_unreadable_setting_holds_a_merge(
     (landed,) = _integrate(state)
     assert landed.outcome == "merged"
     assert git(origin, "rev-parse", "master") == git(repo, "rev-parse", "HEAD")
+
+
+@pytest.mark.parametrize("pushed_externally", [False, True])
+def test_external_master_advance_during_verification_publishes_verified_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pushed_externally: bool
+) -> None:
+    repo, state, _base, origin, rec = _local_only_batch(tmp_path, monkeypatch)
+    (origin / "reject").unlink()
+    verified: list[str] = []
+
+    def full(
+        argv: list[str], scratch: Scratch, timeout: float
+    ) -> tuple[int, str, float]:
+        if argv == ["just", "ci"]:
+            verified.append(git(scratch.checkout, "rev-parse", "HEAD"))
+            _commit_file(repo, "external.txt", "outside", "external advance")
+            if pushed_externally:
+                _ = git(repo, "push", "origin", "master")
+            return 0, "ok", 0.0
+        return (
+            real_command(argv, scratch, timeout) if argv[0] == "git" else (0, "", 0.0)
+        )
+
+    monkeypatch.setattr(verification_merge_checks, "command", full)
+    (landed,) = _integrate(state)
+
+    assert landed.outcome == "merged"
+    assert len(verified) == 1
+    head = git(repo, "rev-parse", "HEAD")
+    assert head != verified[0]
+    assert git(origin, "rev-parse", "master") == (
+        head if pushed_externally else verified[0]
+    )
+    assert not Path(rec.worktree).exists()
+    batch = verification_batch.tracked_batch(repo, "master", make_runner("git"))
+    assert batch is not None
+    assert not batch.pending()
+
+
+def test_held_batch_blocker_does_not_self_block_publication_and_resolves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, state, _base, origin, rec = _local_only_batch(tmp_path, monkeypatch)
+    (pending,) = _integrate(state)
+    assert pending.outcome == "pending"
+    batch = verification_batch.tracked_batch(repo, "master", make_runner("git"))
+    assert batch is not None
+    held_brief = dispatch_worktree_batch_finish.batch_blocker(
+        batch, rec, "Temporary hold during verification", state
+    )
+    assert held_brief.brief_id
+    (origin / "reject").unlink()
+
+    (landed,) = _integrate(state)
+
+    assert landed.outcome == "merged"
+    assert not batch.pending()
+    open_ids = {b.id for b in briefs.list_briefs(rec.division, state_dir=state)}
+    assert held_brief.brief_id not in open_ids
+
+
+@pytest.mark.parametrize("with_global_identity", [True, False])
+def test_revert_commit_succeeds_without_repo_local_git_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, with_global_identity: bool
+) -> None:
+    repo = tmp_path / "repo"
+    state = _setup_env(tmp_path, monkeypatch)
+    _init_repo(repo, branch="master")
+    _commit_file(
+        repo, "agent-ops-verification.toml", "version = 1\nenabled = true\n", "enroll"
+    )
+    base = git(repo, "rev-parse", "HEAD")
+    rec = _feature_worktree(repo, state, "d-no-id", "no-id", "bad.txt")
+    _ = _file_result(repo, rec.dispatch_id)
+    _ = git(repo, "config", "--unset", "user.name")
+    _ = git(repo, "config", "--unset", "user.email")
+    global_cfg = tmp_path / "global.gitconfig"
+    _ = global_cfg.write_text(
+        "[user]\n\tname = Global Reviewer\n\temail = global@example.invalid\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(global_cfg))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    for env_key in (
+        "GIT_AUTHOR_NAME",
+        "GIT_AUTHOR_EMAIL",
+        "GIT_COMMITTER_NAME",
+        "GIT_COMMITTER_EMAIL",
+    ):
+        monkeypatch.delenv(env_key, raising=False)
+    monkeypatch.setattr(
+        dispatch_merge_candidate, "tiered_evidence", lambda *args, **kwargs: None
+    )
+    runs: list[str] = []
+
+    def full(
+        argv: list[str], scratch: Scratch, timeout: float
+    ) -> tuple[int, str, float]:
+        if argv == ["just", "ci"]:
+            runs.append(git(scratch.checkout, "rev-parse", "HEAD"))
+            if not with_global_identity and len(runs) == 1:
+                _ = global_cfg.write_text("", encoding="utf-8")
+            return int(len(runs) == 1), "ci", 0.0
+        return (
+            real_command(argv, scratch, timeout) if argv[0] == "git" else (0, "", 0.0)
+        )
+
+    monkeypatch.setattr(verification_batch_checks, "command", full)
+    monkeypatch.setattr(verification_merge_checks, "command", full)
+
+    (outcome,) = _integrate(state)
+
+    assert outcome.outcome == "reverted"
+    assert git(repo, "rev-parse", "HEAD^{tree}") == git(
+        repo, "rev-parse", f"{base}^{{tree}}"
+    )
+    author = git(repo, "log", "-1", "--format=%an <%ae>")
+    assert author == (
+        "Global Reviewer <global@example.invalid>"
+        if with_global_identity
+        else "agent-ops <agent-ops@localhost>"
+    )

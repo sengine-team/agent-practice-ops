@@ -116,3 +116,59 @@ def test_saved_typing_round_trips_background_working(tmp_path: Path) -> None:
     message_screen.save_typing(path, typing)
     assert message_screen.load_typing(path) == typing
     assert typing.background_working is True
+
+
+def _grok_unified(right_rows: list[str], *, sidebar_note: str = "") -> str:
+    left = ["+ New Agent", "Projects  [+]", "Sessions", sidebar_note]
+    left.extend([""] * max(0, len(right_rows) - len(left)))
+    right = [*right_rows, *([""] * max(0, len(left) - len(right_rows)))]
+    width = max(18, *(len(item) + 1 for item in left))
+    return "\n".join(
+        f"{label:<{width}}│ {row}" for label, row in zip(left, right, strict=True)
+    )
+
+
+@pytest.mark.parametrize("placeholder", ["Type a message\u2026", "Type a message..."])
+def test_grok_unified_sidebar_and_placeholders(placeholder: str) -> None:
+    empty = _grok_unified(
+        [
+            "[Sidebar] master",
+            "╭──────────────────────╮",
+            f"│ \u276f {placeholder:<18} │",
+            "╰──── Grok 4.7 ────────╯",
+        ],
+        sidebar_note=TEXT,
+    )
+    assert message_screen.composer_known(empty) is True
+    assert message_screen.draft_in_composer(empty) is False
+    result = CommandResult(0, empty)
+    assert message_screen.force_observed(result, TEXT) is True
+    assert (
+        message_screen.turn_started(
+            _typing(), BEFORE | {"agent_status": "working"}, result, result
+        )
+        is True
+    )
+    assert message_screen.text_taken(_typing(), BEFORE, result) is False
+
+    draft = _grok_unified(
+        [
+            "[Sidebar] master",
+            "╭──────────────────────╮",
+            "│ \u276f half typed         │",
+            "╰──── Grok 4.7 ────────╯",
+        ]
+    )
+    assert message_screen.draft_in_composer(draft) is True
+    assert message_screen.force_observed(CommandResult(0, draft), TEXT) is False
+
+    partial = "\n".join(
+        [
+            "+ New Agent       │ [Sidebar] master",
+            "Projects  [+]     │ ╭──────────────────────╮",
+            *[f"item {i:<12} │ │ line {i:<15} │" for i in range(40)],
+            "                  │ │ \u276f Type a message...  │",
+            "                  │ ╰──── Grok 4.7 ────────╯",
+        ]
+    )
+    assert message_screen.draft_in_composer(partial) is True

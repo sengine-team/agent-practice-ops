@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import asdict, dataclass
+from operator import itemgetter
 from typing import TYPE_CHECKING, final
 
 if TYPE_CHECKING:
@@ -31,27 +32,46 @@ _EMPTY_PROMPTS = frozenset(
     {
         "",
         "ask codex to do anything",
+        "type a message\u2026",
+        "type a message...",
         _AGY_AUTO_MODE_PLACEHOLDER,
         _AGY_SHIFT_TAB_PLACEHOLDER,
         f"{_AGY_AUTO_MODE_PLACEHOLDER} {_AGY_SHIFT_TAB_PLACEHOLDER}",
     }
 )
-_PROMPT_MARKS = frozenset({"\u276f", "\u276d", "\u203a", ">"})
-_PRIMARY_PROMPTS = frozenset({"\u276f", "\u276d", "\u203a"})
+_MARK_TIER = {"\u276f": 0, "\u276d": 0, "\u203a": 0, ">": 1}
+_BOX_END = re.compile(r"^╰|^[─\-╭╰│╮╯═]*$")
+_GROK_SIDEBAR = re.compile(r"(?m)^[ \t]*▏?[ \t]*\+ New Agent[ \t]*│")
+_GROK_LEFT = re.compile(r"(?m)^Projects(?:[ \t]+\[\+\])?\n[\s\S]*?^Sessions$")
+
+
+def _strip_grok_sidebar(screen: str) -> str:
+    match = _GROK_SIDEBAR.search(screen)
+    if match is None:
+        return screen
+    col = len(match[0]) - 1
+    rows = screen.split("\n")
+    aligned = re.search(rf"(?m)^(?![ \t]*$)(?!.{{{col}}}│)", screen) is None
+    left = "\n".join(map(str.strip, map(itemgetter(slice(col)), rows)))
+    return (
+        "\n".join(map(itemgetter(slice(col + 1, None)), rows))
+        if aligned and _GROK_LEFT.search(left)
+        else screen
+    )
 
 
 def composer_index(lines: list[str]) -> int:
-    found = [-1, -1]
+    last = {0: -1, 1: -1}
     for index, stripped in enumerate(lines):
-        if stripped[:1] in _PRIMARY_PROMPTS:
-            found[0] = index
-        elif stripped[:1] in _PROMPT_MARKS:
-            found[1] = index
-    return found[0] if found[0] >= 0 else found[1]
+        last[_MARK_TIER.get(stripped[:1], 2)] = index
+    return last[0] if last[0] >= 0 else last[1]
 
 
 def clean_lines(screen: str) -> list[str]:
-    return [line.strip().strip("│").strip() for line in screen.splitlines()]
+    return [
+        line.strip().strip("│").strip()
+        for line in _strip_grok_sidebar(screen).splitlines()
+    ]
 
 
 def composer_known(screen: str) -> bool:
@@ -65,7 +85,7 @@ def draft_in_composer(screen: str) -> bool:
         return True
     parts = [lines[index][1:].strip()]
     for line in lines[index + 1 :]:
-        if line.startswith("╰") or set(line) <= set("─-╭╰│╮╯═"):
+        if _BOX_END.match(line):
             break
         parts.append(line)
     text = " ".join(parts).strip().lower()

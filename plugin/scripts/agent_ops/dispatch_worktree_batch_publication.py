@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from agent_ops import verification_push
+from agent_ops.dispatch_worktree_finish import resolve_batch_blockers
 from agent_ops.dispatch_worktree_gate import merge_hold_refusal
 from agent_ops.dispatch_worktree_target import (
     gate_readiness,
@@ -25,13 +26,16 @@ if TYPE_CHECKING:
 def _internal_blockers(
     batch: Batch, members: Sequence[Member], commit: str
 ) -> frozenset[str]:
-    commits = {member.merge for member in members}
+    commits = {member.merge for member in members} | {commit}
     return frozenset(
         brief_id
         for row in batch.active_events()
         if isinstance(brief_id := row.fields.get("brief_id"), str)
         and (
-            (row.kind == "red-batch-blocker" and row.fields.get("commit") in commits)
+            (
+                row.kind in ("red-batch-blocker", "held-batch-blocker")
+                and row.fields.get("commit") in commits
+            )
             or (row.kind == "push-failed" and row.fields.get("commit") == commit)
         )
     )
@@ -80,30 +84,43 @@ def _push_steps(batch: Batch, commit: str) -> set[str]:
 def _already_published(batch: Batch, commit: str, steps: set[str]) -> bool:
     if "push-verified" in steps:
         return True
-    if "push-pending" not in steps:
-        return False
+    pending = "push-pending" in steps
     if publication_mode(str(batch.repo), batch.git) == "local-only":
-        # The push will never happen; finish the batch on this machine.
-        batch.record("push-skipped", commit=commit)
-        return True
-    if not verification_push.verify_on_origin(
-        batch.repo, batch.target, commit, batch.git
-    ).on_origin:
-        return False
-    batch.record("push-verified", commit=commit)
-    return True
+        if pending:
+            # The push will never happen; finish the batch on this machine.
+            batch.record("push-skipped", commit=commit)
+        return pending
+    published = (
+        (pending or batch.tip() != commit)
+        and should_push_target(str(batch.repo), batch.target, batch.git)
+        and verification_push.verify_on_origin(
+            batch.repo, batch.target, commit, batch.git
+        ).on_origin
+    )
+    if published:
+        batch.record("push-verified", commit=commit)
+    return published
 
 
 def can_resume_publication(batch: Batch, commit: str) -> bool:
-    """Permit an exact tip or a previously published commit that is still reachable."""
-    if batch.tip() == commit:
-        return True
-    if batch.run("merge-base", "--is-ancestor", commit, batch.ref)[0] != 0:
-        return False
-    # An unreadable setting is reported by ``push_batch``, not as a moved target.
-    return publication_mode(str(batch.repo), batch.git) == "unknown" or (
-        _already_published(batch, commit, _push_steps(batch, commit))
+    """Permit an exact tip or any commit still in the target branch's ancestry."""
+    return (
+        batch.tip() == commit
+        or batch.run("merge-base", "--is-ancestor", commit, batch.ref)[0] == 0
     )
+
+
+def _clear_published_hold(batch: Batch, commit: str, state_dir: Path | None) -> None:
+    held = verification_push.push_hold(batch.repo, batch.target, state_dir=state_dir)
+    if (
+        held is not None
+        and held.commit == commit
+        and verification_push.clear_push_hold(
+            batch.repo, batch.target, expected=held, state_dir=state_dir
+        )
+        and held.brief_id
+    ):
+        _ = resolve_batch_blockers((held.brief_id,), state_dir=state_dir)
 
 
 def push_batch(
@@ -122,6 +139,7 @@ def push_batch(
         return rec.result("pending", "Integration target moved before publication.")
     steps = _push_steps(batch, commit)
     if _already_published(batch, commit, steps):
+        _clear_published_hold(batch, commit, state_dir)
         return None
     return _push_exact(batch, rec, state_dir, commit, pending="push-pending" in steps)
 
