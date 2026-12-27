@@ -854,7 +854,7 @@ def _ack_merged_notices() -> None:
         if dispatch_id not in merged or not brief_id:
             return dispatch_id in merged
         found = briefs.find_info_brief(brief_id, None)
-        return found is not None and not found.wakes_desk
+        return found is not None and found.is_quiet_result
 
     desk_cli.ack_merged(settled)
 

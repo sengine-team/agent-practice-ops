@@ -102,12 +102,17 @@ class Brief:
 
     @property
     def wakes_desk(self) -> bool:
-        """A worker's answer wakes its desk; a passed gate or a record does not."""
-        if self.severity != "info" or not self.is_worker_result:
-            return self.severity != "info"
-        passed = PASS_RE.search(f"{self.title}\n{self.summary}")
-        quiet = self.work == "history" or (passed and self.work != "action")
-        return self.needs_attention or not quiet
+        """True for blockers, decisions, worker results, or briefs needing attention."""
+        return self.severity != "info" or self.is_worker_result or self.needs_attention
+
+    @property
+    def is_quiet_result(self) -> bool:
+        """True for info briefs that auto-ack once their dispatch merges."""
+        if self.severity != "info" or self.needs_attention or self.work == "action":
+            return False
+        return self.work == "history" or bool(
+            PASS_RE.search(f"{self.title}\n{self.summary}")
+        )
 
     def wake_reason(self) -> str:
         """Format the canonical brief wake reason string."""
