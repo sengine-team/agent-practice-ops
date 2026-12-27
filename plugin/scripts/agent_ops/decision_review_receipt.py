@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
-from agent_ops import divisions, handoffs, wake
+from agent_ops import briefs, commands, divisions, handoffs, wake
 from agent_ops.decision_dialog import field
 from agent_ops.jsontypes import JsonObject, is_list
 
@@ -92,3 +92,64 @@ def recorded_state(
         routed = field(row, "route_receipt") == item.id
         return "current" if item.decision_notice is None and routed else "stale"
     return "stale" if any(row.get(key) is not None for key in _SETTLED) else None
+
+
+def escalate_authority_deferrals(rows: list[JsonObject], now: float) -> None:
+    """Promote open briefs cited by ``defer authority <brief-id>`` to oversee."""
+    from agent_ops.decision_answer_record import deferred_authority_brief_ids
+
+    open_items = briefs.list_briefs()
+    by_id = {b.id: b for b in open_items}
+    by_row = {field(r, "id"): r for r in rows}
+    cited = deferred_authority_brief_ids(f"{b.title}\n{b.summary}" for b in open_items)
+    for bid in cited:
+        target = by_id.get(bid)
+        if target is None:
+            continue
+        row = by_row.get(bid)
+        if row is None:
+            row = JsonObject(
+                id=target.id,
+                source="brief",
+                pane="",
+                kind="question",
+                division=target.division,
+                repo=target.repo,
+                title=target.title,
+                summary=target.summary,
+                seen=target.created,
+            )
+            rows.append(row)
+            by_row[bid] = row
+        if any(row.get(k) is not None for k in ("answer", *_SETTLED)):
+            continue
+        _ = row.pop("review_notified_at", None)
+        row["review_notified"] = True
+        receipt = f"h-authority-defer-{bid}"
+        if (
+            row.get("authority_escalated_receipt") == receipt
+            or handoffs.find_handoff(receipt) is not None
+        ):
+            row["authority_escalated_receipt"] = receipt
+            continue
+        _ = handoffs.add_handoff(
+            handoffs.HandoffInput(
+                division=divisions.OVERSEE_DIVISION,
+                title=f"Authority deferral: {target.title}",
+                message=(
+                    f"Division {target.division} deferred authority on {bid}: "
+                    f"{target.summary or target.title}"
+                ),
+                repo=target.repo,
+                priority="urgent",
+            ),
+            now=now,
+            receipt=receipt,
+        )
+        row["authority_escalated_receipt"] = receipt
+        _ = commands.make_runner("notify-send")(
+            [
+                "agent-ops",
+                f"Authority deferral ({target.division}): {bid} — {target.title}",
+            ]
+        )
