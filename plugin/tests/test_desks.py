@@ -987,6 +987,25 @@ def test_standing_desk_briefs_forbid_in_session_cron() -> None:
         assert "agent-ops handoff add --after" in brief
 
 
+def test_standing_desk_briefs_request_unsandboxed_agent_ops_on_agy() -> None:
+    from agent_ops import oversee_target
+
+    div = divisions.Division("agent-practice")
+    for brief in (
+        oversee_target.general_target().brief,
+        oversee_target.division_brief(div, {"agent-practice": div}),
+    ):
+        assert "BypassSandbox=true" in brief
+        for cmd in (
+            "dispatch",
+            "dispatch-batch",
+            "integrate",
+            "clean",
+            "handoff ack --dispatched",
+        ):
+            assert cmd in brief
+
+
 def test_wake_division_inbox_falls_back_to_ensure_oversee(
     divs: Divs, monkeypatch: pytest.MonkeyPatch
 ) -> None:

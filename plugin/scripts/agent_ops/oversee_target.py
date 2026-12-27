@@ -120,6 +120,9 @@ _QUEUE_LOOP = (
     "Reuse the handoff ID on retries and track delivery until "
     "the owning lead acknowledges it. "
     "Continue with independent items while routed work runs and ask the next validated owner decision. "
+    "On sandboxed agy desks, pass `BypassSandbox=true` on the first try for `agent-ops` commands "
+    "(`dispatch`, `dispatch-batch`, `integrate`, `clean`, `handoff ack --dispatched`, `handoff deliver`) "
+    "and `herdr` commands so they do not fail inside the read-only sandbox before retrying. "
     "Never use in-session cron, loop, or schedule tools on standing oversee or division desks; use `agent-ops handoff add --after` or systemd timers instead. "
     "Carry unresolved decision IDs, answers, routing receipts, and knowledge references in the rotation handoff."
 )
