@@ -115,7 +115,8 @@ def _wait[R: HerdrRun](desks: Desks[R], typing: screens.Typing, name: str) -> bo
         herdr = desks.herdr
         found = desks.resolve(name, herdr)
         agent = found[0] if found else None
-        screen, recent = _read(herdr, name), _read(herdr, name, _RECENT)
+        screen = _read(herdr, name)
+        recent = screen if typing.background_working else _read(herdr, name, _RECENT)
         if screens.turn_started(typing, agent, screen, recent):
             return True
         if time.monotonic() >= deadline:
@@ -137,7 +138,10 @@ def _prepare[R: HerdrRun](
     found = desks.resolve(name, herdr)
     if found is None:
         return f"no Herdr agent matched {name!r}"
-    agent, recent = found[0], _read(herdr, name, _RECENT)
+    agent = found[0]
+    # Herdr can only scroll an alternate screen when the agent is idle.
+    source = (("visible",), _RECENT)[agent.get("background_working") is not True]
+    recent = _read(herdr, name, source)
     if recent.returncode != 0:
         # Without a baseline, an older copy of the text could pass as proof.
         return f"{name} recent output could not be read; held"
@@ -147,7 +151,7 @@ def _prepare[R: HerdrRun](
         prior = replace(prior, sends=0)
     if prior and prior.sends >= screens.SEND_LIMIT:
         return f"gave up after {prior.sends} sends without a turn"
-    draft = screen.returncode != 0 or draft_in_composer(screen.stdout)
+    draft = any((screen.returncode != 0, draft_in_composer(screen.stdout)))
     if hold := survey_hold(name, screen.stdout, draft=draft):
         return hold
     pane = (agent, recent.stdout)
@@ -205,8 +209,11 @@ def _type_pointer[R: HerdrRun](
     agent, target_herdr, _machine = found
     name = agent_text(agent, "name") or desk
     prior = screens.load_typing(mark.with_suffix(".typing"))
-    if prior and screens.text_taken(prior, agent, _read(target_herdr, name, _RECENT)):
-        return _sent(desks, queue, name, tuple(prior.ids.split()))
+    if prior:
+        source = ("visible",) if prior.background_working else _RECENT
+        history = _read(target_herdr, name, source)
+        if all((history.returncode == 0, screens.text_taken(prior, agent, history))):
+            return _sent(desks, queue, name, tuple(prior.ids.split()))
     ready = agent.get("interactive_ready") is True
     focus_state = ready_focus_state(mark, ready=ready)
     hold = (
@@ -214,7 +221,7 @@ def _type_pointer[R: HerdrRun](
         if desks.urgent
         else idle_hold(name, agent, target_herdr, focus_state=focus_state)
     )
-    if not hold and not ready and not desks.urgent:
+    if not any((hold, ready, desks.urgent)):
         hold = f"{name} is not interactive-ready; held until it is"
     if hold:
         return PointerResult(queue, name, False, hold)
@@ -224,7 +231,7 @@ def _type_pointer[R: HerdrRun](
 def flush[R: HerdrRun](desks: Desks[R], only: str = "") -> list[PointerResult]:
     results: list[PointerResult] = []
     for queue, desk in desks.owed().items():
-        if only and queue != only:
+        if only not in ("", queue):
             continue
         mark = desks.mark(queue)
         release(mark, queue, desks.forget)

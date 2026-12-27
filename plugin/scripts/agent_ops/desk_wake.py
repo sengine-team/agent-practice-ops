@@ -161,14 +161,26 @@ def _wake_locked(
         return context
     desk, rec, phase = context
     ws = desk.ws_id
-    present = validate(run, (div, ws), rec, absent_ok=phase in ("cleanup", "event"))
-    if phase == "event" and present:
+    present = validate(
+        run, (div, ws), rec, absent_ok=phase in ("starting", "cleanup", "event")
+    )
+    if all((phase == "event", present)):
         raise ValueError("unexpected marker after cleanup")
-    if phase == "sleeping":
+    if phase == "sleeping" or (
+        all(
+            (
+                phase == "starting",
+                present,
+                not desk.name,
+                replacement := rec.get("replacement"),
+            )
+        )
+        and isinstance(replacement, str)
+        and not pane_tab(run, ws, replacement)
+    ):
         _start_replacement(WakeStart(div, run, configured, perms, rec, ws), reason)
     _confirm_leader(run, div, rec)
     if rec.get("phase") == "starting":
-        _ = validate(run, (div, ws), rec)
         rec["phase"] = "cleanup"
         record_sleep(divisions.agent_name(div), rec)
     _close_marker(run, div, ws, rec)
@@ -193,10 +205,12 @@ def _wake_context(
         return "stopped"
     rec = slept_record(divisions.agent_name(div))
     phase = rec.get("phase")
-    if desk.name and phase not in ("creating", "starting", "cleanup", "event"):
+    if all((desk.name, phase not in ("creating", "starting", "cleanup", "event"))):
         return "awake"
     valid_phases = ("sleeping", "starting", "cleanup", "event")
-    if desk.ws_label != divisions.workspace_label(div) or phase not in valid_phases:
+    if not all(
+        (desk.ws_label == divisions.workspace_label(div), phase in valid_phases)
+    ):
         return "needs-reconciliation"
     return desk, rec, phase
 

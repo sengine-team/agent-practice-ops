@@ -55,6 +55,7 @@ class Snapshot:
     blocked_leads: frozenset[str]
     desk: JsonObject
     local_questions: frozenset[tuple[str, str]]
+    agent_panes: frozenset[str] | None = None
 
 
 def _resting_panes(agents: Sequence[JsonObject]) -> set[str]:
@@ -124,14 +125,15 @@ def collect(
         wid = field(row, "workspace_id")
         label = labels.get(wid, "")
         workspace_owner = owners.get(label)
-        local_questions.discard((pane, workspace_owner or label))
+        local_owner = owners.get(label, label)
+        local_questions.discard((pane, local_owner))
         owner = leaders.get(field(row, "name"), workspace_owner)
         owner = owner or metadata_owner(row, spaces.get(wid, JsonObject()), config)
         dialog = identify(row, owner or GENERAL, screen)
         if is_desk_question(row, dialog, screen):
             if _is_desk(row, labels):
                 continue
-            if dialog.division == owners.get(label, label):
+            if dialog.division == local_owner:
                 local_questions.add((pane, dialog.division))
         dialogs.append(dialog)
     return Snapshot(
@@ -140,4 +142,5 @@ def collect(
         _blocked_leads(blocked, leaders, labels, owners),
         desk(agents, labels),
         frozenset(local_questions),
+        frozenset(field(row, "pane_id") for row in agents),
     )

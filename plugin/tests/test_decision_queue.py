@@ -168,7 +168,10 @@ def test_decision_scan_notice_coalesces_until_read(
 
     assert handoffs.acknowledge(notice, now=103) is not None
     _ = decision("tick", now=104)
-    assert scan_notices() == []
+    [followup] = scan_notices()
+    assert second.id in followup.message
+    assert first.id not in followup.message
+    assert handoffs.acknowledge(followup, now=104) is not None
 
     # Upgrading from legacy per-brief markers must preserve acknowledged notices.
     dec_path = decision_records.path_for_decisions()
@@ -1120,3 +1123,17 @@ def test_authority_deferral_promotes_untracked_brief_and_skips_resolved(
     assert handoffs.find_handoff(f"h-authority-defer-{open_info.id}") is not None
     assert handoffs.find_handoff(f"h-authority-defer-{resolved_target.id}") is None
     assert len(notifications) == 1
+
+
+def test_tick_clears_dialog_after_its_pane_disappears(host: Herdr) -> None:
+    assert decision_queue.tick(100)
+    pane = "wA:p1"
+    assert any(
+        r.get("pane") == pane and r.get("cleared") is None
+        for r in decision_records.list_decisions()
+    )
+    del host.panes[pane]
+    assert decision_queue.tick(101)
+    [row] = [r for r in decision_records.list_decisions() if r.get("pane") == pane]
+    assert row.get("cleared") == 101
+    assert row.get("active") is False

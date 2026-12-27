@@ -263,7 +263,16 @@ def wake_idle_ready(
     )
     owed = desk_rearm.owed_divisions(configured)
     statuses = {
-        str(row.get("name") or ""): str(row.get("agent_status") or "unknown").lower()
+        str(row.get("name") or ""): (
+            "idle"
+            if (
+                row.get("agent_status"),
+                row.get("background_working"),
+                row.get("interactive_ready"),
+            )
+            == ("working", True, True)
+            else str(row.get("agent_status") or "unknown").lower()
+        )
         for row in snap.agents
     }
     woken: list[str] = []

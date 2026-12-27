@@ -103,7 +103,7 @@ class Brief:
     @property
     def wakes_desk(self) -> bool:
         """True for blockers, decisions, worker results, or briefs needing attention."""
-        return self.severity != "info" or self.is_worker_result or self.needs_attention
+        return self.work == "action" or self.is_worker_result or self.needs_attention
 
     @property
     def is_quiet_result(self) -> bool:
