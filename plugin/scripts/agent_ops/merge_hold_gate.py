@@ -18,7 +18,6 @@ from agent_ops.merge_holds import (
 )
 from agent_ops.merge_holds_cli import note_detail as note_detail
 from agent_ops.merge_live_checks import live_config_targets, live_roots, receipt_refusal
-from agent_ops.ready_work_evidence import ready_work_keys as ready_work_keys
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence

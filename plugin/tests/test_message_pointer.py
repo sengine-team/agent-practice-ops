@@ -1039,7 +1039,10 @@ def test_handoff_priority_orders_cli_and_wake_pointer(desk: Desk, capsys: Cap) -
     ] == ["high", None, "low"]
 
 
-def test_flush_pointers_delivers_urgent_queue_before_normal_queue() -> None:
+def test_flush_pointers_delivers_urgent_queue_before_normal_queue(
+    monkeypatch: MP,
+) -> None:
+    _no_wait(monkeypatch)
     _ = handoffs.add_handoff(
         handoffs.HandoffInput(
             "alpha", "Normal work", "m", inbox=True, priority="normal"

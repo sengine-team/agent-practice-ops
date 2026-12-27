@@ -8,7 +8,6 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from agent_ops import briefs, divisions, handoffs, owner_direct, wake
-from agent_ops.guards import evidence_from, split_ready
 from agent_ops.handoff_delivery_notice import acknowledge_each
 from agent_ops.handoff_identity import may_act
 from agent_ops.runs import log_event
@@ -22,7 +21,7 @@ if TYPE_CHECKING:
     type DeliverFn = Callable[..., tuple[list[Handoff], list[str]]]
     type AckFn = Callable[[Handoff], Handoff | None]
     type AckIdFn = Callable[[str], Handoff | None]
-    type SelectFn = Callable[[str, bool], tuple[str, list[Handoff]]]
+    type SelectFn = Callable[[str, bool], tuple[str, list[Handoff], bool]]
 
 
 def reminder_episode_key(item: Handoff) -> str:
@@ -143,8 +142,9 @@ def run_ack(
     if ids and batch_mode:
         return 2, None, "Pass handoff IDs or --new/--all, not both."
     if batch_mode:
-        div, items = select_fn(str(getattr(args, "division", "") or ""), new_only)
-        items, skipped = split_ready(items, evidence_from(args))
+        div, items, skipped = select_fn(
+            str(getattr(args, "division", "") or ""), new_only
+        )
         code, receipts, error = ack_batch_items(div, items, ack_item_fn, direction)
         code = max(code, int(skipped))
         payload = None if error else {"acknowledged": receipts, "count": len(receipts)}

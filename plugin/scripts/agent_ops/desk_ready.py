@@ -17,8 +17,11 @@ from agent_ops import (
     wake,
 )
 from agent_ops.commands import Runner, make_runner
-from agent_ops.merge_hold_gate import ready_work_keys
-from agent_ops.ready_work_evidence import deferrals, released_ready_work_keys
+from agent_ops.ready_work_evidence import (
+    deferrals,
+    ready_work_keys,
+    released_ready_work_keys,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence

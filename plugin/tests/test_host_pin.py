@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
 from typing import TYPE_CHECKING
 
 from agent_ops import chat_cli, cli, config, host_pin, quota_detect, quota_select
@@ -92,6 +93,7 @@ def test_desks_pin_cli_configures_desks_and_chat(
 def test_chat_pins_to_agy_neon_low_and_honors_explicit_flags(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(time, "sleep", lambda _s: None)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "st"))
     monkeypatch.setenv("AGENT_OPS_STATE_DIR", str(tmp_path / "st" / "agent-ops"))
