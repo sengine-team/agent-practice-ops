@@ -114,6 +114,45 @@ def test_scan_commit_drift_real_git_repo(tmp_path: Path) -> None:
     assert garden_docs.scan_commit_drift(repo, garden_scan.default_exec) == []
 
 
+def test_scan_commit_drift_ignores_routine_justfile_and_ci_workflows(
+    tmp_path: Path,
+) -> None:
+    git = make_runner("git")
+    repo = tmp_path / "ci-tuning"
+    assert git(["init", "-q", str(repo)]).returncode == 0
+    _git_commit(repo, "README.md", "# demo\n", "Initial readme")
+
+    _git_commit(
+        repo,
+        "justfile",
+        'sprawl *args:\n    agent-practice-sprawl check "$@"\n',
+        "Standardize justfile sprawl recipes and *args parameters",
+    )
+    _git_commit(
+        repo,
+        ".github/workflows/ci.yml",
+        "on: [workflow_dispatch]\n",
+        "ci: run GitHub Actions only on pull requests or by hand",
+    )
+    _git_commit(
+        repo,
+        ".github/workflows/release.yaml",
+        "on: [workflow_dispatch]\n",
+        "add manual release workflow check",
+    )
+    assert garden_docs.scan_commit_drift(repo, garden_scan.default_exec) == []
+
+    _git_commit(
+        repo,
+        "config/defaults.toml",
+        "timeout = 10\n",
+        "Tune default timeout",
+    )
+    assert garden_docs.scan_commit_drift(repo, garden_scan.default_exec) == [
+        "doc-drift (ci-tuning): recent feature/CLI/config commits without doc updates x1"
+    ]
+
+
 def test_scan_commit_drift_window_and_negative_clamp(tmp_path: Path) -> None:
     git = make_runner("git")
     repo = tmp_path / "window-repo"

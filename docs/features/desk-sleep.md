@@ -2,7 +2,7 @@
 kind: feature
 status: draft
 date: 2026-12-13
-last_verified: 2026-12-22
+last_verified: 2026-12-27
 ---
 
 # Desk sleep and wake
@@ -16,7 +16,7 @@ start again when work arrives for it. Its workspace stays open with a
 
 - **Kind:** feature
 - **Status:** draft
-- **Last verified:** 2026-12-22
+- **Last verified:** 2026-12-27
 - **Read when:** checking which desks are asleep, sleeping an idle desk, or finding
   out why a desk stayed awake or started again.
 - **Search terms:** desk sleep, desk wake, idle desk, free RAM, sleeping tab,
@@ -91,7 +91,13 @@ Work producers start a sleeping desk at once, with no wait for any timer:
 - `agent-ops message TARGET --kind wake` starts it before it queues the message.
   Only `--kind wake` does. A default or `followup` message cannot find a
   sleeping desk's pane, so it is held for retry and the desk stays asleep.
-- `agent-ops brief add` starts a sleeping desk and queues a deduplicated canonical division inbox pointer notice for a `decision` or `blocker` brief, or for a worker's finished brief (one with `--run`), waking idle leads immediately (and retrying once a busy lead becomes idle). A brief filed by that same division lead does not queue a new inbox notice on its own desk.
+- `agent-ops brief add` starts a sleeping desk and queues a deduplicated canonical
+  division inbox pointer notice for any `decision` or `blocker` brief, any brief
+  needing attention, or any worker result brief (one with `--run`, including passed
+  gates and `--work history` results), waking idle leads immediately (and retrying
+  once a busy lead becomes idle). A brief filed by that same division lead does not
+  queue a new inbox notice on its own desk. `tick-dispatches` auto-acknowledges
+  unread notices for quiet merged results (passed gates and `--work history`).
 - `agent-ops tick-dispatches` queues deduplicated division inbox pointer notices for `merged`, `conflict`, `failed`, and `held` dispatch outcomes and flushes owed pointers.
 - `agent-ops desks sleep` with no division named flushes owed pointers before it looks for idle desks.
 - Single-run `agent-ops tick --wake` passes queue inbox pointer wakes and flush owed pointers.

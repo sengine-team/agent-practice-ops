@@ -2,7 +2,7 @@
 kind: process
 status: active
 date: 2026-12-13
-last_verified: 2026-12-19
+last_verified: 2026-12-27
 ---
 
 # Current State
@@ -11,7 +11,7 @@ last_verified: 2026-12-19
 
 - **Kind:** process
 - **Status:** active
-- **Last verified:** 2026-12-19
+- **Last verified:** 2026-12-27
 - **Read when:** starting work in this repo, to learn what matters now and where the operator docs live.
 - **Search terms:** current state, suite integration, bounded context, just ci, tick timer.
 
@@ -25,7 +25,22 @@ Standing `oversee` and division desks (`<short>:ovr`) are pinned by default to `
 
 Owner chat sessions (`agent-ops chat <subject>` or `--from-brief <id>`, with `--kind` and `--model`) open on the bound division’s desk by default. Unbound chats use the oversee desk. An explicit `--workspace` overrides either default. Owner chats have a separate role from workers. They can queue and immediately deliver orders via `agent-ops handoff add` and wake `oversee` via `agent-ops message oversee`, while `agent-ops brief add` prints a no-wake reminder. Read-only chat sessions may write their own `prompts/handoff-chat-<slug>.md` file.
 
-Idle division leads (`<short>:ovr`) wake via the canonical division inbox and pointer queue on worker answers (`brief add` with `--run`), `decision`/`blocker` briefs, stuck dispatch integrations (`conflict`, `failed`, `held` in `tick-dispatches`), and single-run `tick --wake` passes. Passed gates, `--work history` records and merges wake no one. `tick-dispatches` closes unread notices about merged dispatches. Legacy `agent:<desk>` queues are canonicalized to the division inbox.
+Idle division leads (`<short>:ovr`) wake via the canonical division inbox and pointer queue on all worker result briefs
+(`brief add` with `--run`, including passed gates and `--work history`), `decision`/`blocker` briefs, attention-needing
+briefs, stuck dispatch integrations (`conflict`, `failed`, `held` in `tick-dispatches`), and single-run `tick --wake`
+passes. Plain non-worker `info` notes without attention markers and merges wake no one. `tick-dispatches`
+auto-acknowledges unread notices for quiet merged results (passed gates and `--work history`). Legacy `agent:<desk>`
+queues are canonicalized to the division inbox.
+
+`agent-ops verify-batch clear [--repo PATH]` safely archives active batch events and appends a terminal `stale-cleared`
+marker for an orphaned pending verification batch on `master` when the working tree is clean and no pending batch
+commit is already an ancestor of `master` HEAD; held-batch blocker briefs reuse open briefs with a 30-minute cooldown
+per held commit tip.
+
+`agent-ops dispatch-archive DISPATCH_ID --evidence TEXT` archives either an unbound provisional local launch record or
+a closed/incomplete remote launch record (non-local `machine`, not `launching`, no worktree record, no active
+retirement hold, and remote status `closed` or `agent_kind` empty/`failed`; `active` remote dispatches are refused),
+files an `info` brief, and moves the JSON record to `dispatch-archive/`.
 
 `agent-ops clean` closes finished (`done`, `exited`, `stopped`) panes in a live run's unit worktree once the unit is merged or completed as read-only (clean worktree, no unmerged commits), and closes superseded respawn panes for the same unit; active, blocked, unmerged, dirty, remote, and integrator worktrees stay held until the run ends or `--force` is passed.
 
@@ -97,7 +112,7 @@ A remote build does not create a local worktree.
 
 `--dry-run` prints the estimate and chosen machine without launching.
 
-`agent-ops message TARGET --subject WORDS` sends a follow-up or wake. The default `--delivery idle-only` holds a worker or peer follow-up until the pane is idle with an empty composer, including WalkyTalky pane addresses. It also holds when the pane cannot be resolved. `--delivery force` interrupts a working pane, still refuses WalkyTalky and PTY prompts to `oversee`, and verifies submission. A held force retry does not prompt again until the composer can be identified. Every send writes a durable receipt. A later failure cannot overwrite `delivered`, and a later write keeps the later escalation state. `agent-ops message check-stale` retries pending, held, or failed receipts and escalates a message still undelivered past its timeout. Escalation reloads under the send lock and skips a delivered receipt before a leader brief or oversee wake. Unreadable receipt files are scan errors. A delivered receipt is not sent again. An all-runs tick or tick-schedule pass escalates once. A targeted tick reports stale receipts and scan errors without escalating. Tick still reports those findings when no run is active. Worker and peer follow-ups use Collie WalkyTalky when `collie` is on `PATH`, otherwise an idle-gated Herdr prompt. `oversee` never receives WalkyTalky or a PTY prompt. `--kind wake` writes a durable inbox receipt, then types one short inbox pointer into the desk only when it is idle, interactive-ready, unfocused, and its composer is empty. `agent-ops handoff deliver` does the same for division leaders and retries pointers held for busy desks. Hooked sessions deny raw `herdr agent prompt` and WalkyTalky to `oversee`.
+`agent-ops message TARGET --subject WORDS` sends a follow-up or wake. The default `--delivery idle-only` holds a worker or peer follow-up until the pane is idle with an empty composer, including WalkyTalky pane addresses. When cleanly held for a resolved busy, focused, not-interactive-ready, or nonempty-composer pane, it prints the hold detail to stdout and exits `0` while keeping the durable receipt held for retry; unresolved targets and errors still print to stderr and exit `1`. It also holds when the pane cannot be resolved. `--delivery force` interrupts a working pane, still refuses WalkyTalky and PTY prompts to `oversee`, and verifies submission. A held force retry does not prompt again until the composer can be identified. Every send writes a durable receipt. A later failure cannot overwrite `delivered`, and a later write keeps the later escalation state. `agent-ops message check-stale` retries pending, held, or failed receipts and escalates a message still undelivered past its timeout. Escalation reloads under the send lock and skips a delivered receipt before a leader brief or oversee wake. Unreadable receipt files are scan errors. A delivered receipt is not sent again. An all-runs tick or tick-schedule pass escalates once. A targeted tick reports stale receipts and scan errors without escalating. Tick still reports those findings when no run is active. Worker and peer follow-ups use Collie WalkyTalky when `collie` is on `PATH`, otherwise an idle-gated Herdr prompt. `oversee` never receives WalkyTalky or a PTY prompt. `--kind wake` writes a durable inbox receipt, then types one short inbox pointer into the desk only when it is idle, interactive-ready, unfocused, and its composer is empty. `agent-ops handoff deliver` does the same for division leaders and retries pointers held for busy desks. Hooked sessions deny raw `herdr agent prompt` and WalkyTalky to `oversee`.
 
 The operator docs explain three standing facts.
 

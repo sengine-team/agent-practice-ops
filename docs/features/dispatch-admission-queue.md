@@ -2,7 +2,7 @@
 kind: feature
 status: active
 date: 2026-12-13
-last_verified: 2026-12-20
+last_verified: 2026-12-27
 actors: [human, llm]
 surfaces: [cli]
 ---
@@ -19,7 +19,7 @@ local launches.
 
 - **Kind:** feature
 - **Status:** active
-- **Last verified:** 2026-12-20
+- **Last verified:** 2026-12-27
 - **Read when:** a dispatch printed `queued`, a queued worker has not started, or you are tuning `[worker_admission]`
   in host.toml.
 - **Search terms:** admission, dispatch queue, queued, priority, aging, MemAvailable, floor_gib, worker_ram_gib,
@@ -132,7 +132,10 @@ the override at launch time. The drain also restores `AGENT_OPS_CODEX_MODELS` fr
 Build and garden dispatches skip provisional local launch records with empty agent,
 agent kind and pane fields when no worker prompt, worktree record or offload
 record exists. An empty record can remain if a launch was interrupted.
-After checking that a local dispatch never launched, run
+After checking that an unbound local dispatch never launched, or that a remote
+launch record is closed or incomplete (non-local `machine`, not `launching`,
+no worktree record, no active retirement hold, and either remote status `closed`
+or `agent_kind` empty/`failed`; `active` remote dispatches are refused), run
 `agent-ops dispatch-archive DISPATCH_ID --evidence "Describe what you checked"`.
 The command files an info brief in the dispatch's division and moves the
 original JSON to `dispatch-archive/` under the Agent Ops state directory.

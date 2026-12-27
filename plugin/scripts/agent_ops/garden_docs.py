@@ -33,15 +33,16 @@ _IGNORED_FILES = frozenset(
     {
         "agent-practice-sprawl.toml",
         "agent-practice-docs.toml",
+        "ci.yml",
+        "ci.yaml",
+        ".gitlab-ci.yml",
         "uv.lock",
         "cargo.lock",
         "package-lock.json",
         "pnpm-lock.yaml",
     }
 )
-_SURFACE_FILES = frozenset(
-    {"pyproject.toml", "justfile", "makefile", "cargo.toml", "package.json"}
-)
+_SURFACE_FILES = frozenset({"pyproject.toml", "makefile", "cargo.toml", "package.json"})
 _SURFACE_SUFFIXES = frozenset({".toml", ".yaml", ".yml", ".service", ".timer"})
 _SURFACE_DIRS = frozenset({"systemd", "config"})
 _STEM_TOKENS = frozenset({"cli", "config", "settings", "install"})
@@ -86,6 +87,7 @@ def _is_test_or_meta(raw: str) -> bool:
     parts = tuple(part.lower() for part in p.parts)
     markers = (
         name in _IGNORED_FILES,
+        parts[:2] == (".github", "workflows"),
         name.endswith(".md"),
         "tests" in parts,
         name.startswith("test_"),
