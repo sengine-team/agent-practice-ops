@@ -967,3 +967,156 @@ def test_stale_question_notice_is_closed_and_unavailable_one_kept() -> None:
     assert closed is not None
     assert kept is not None
     assert (closed.done, kept.done) == (12, None)
+
+
+def test_authority_deferral_bypasses_lead_grace_and_escalates(
+    config: Path,
+    host: Herdr,
+    decision: DecisionCommand,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_ops import commands
+
+    config.write_text('[divisions.demo]\nshort = "demo"\n')
+    host.panes.clear()
+    notifications: list[list[str]] = []
+    real_make_runner = commands.make_runner
+
+    def fake_make_runner(
+        program: str, *, seconds: float = commands.COMMAND_SECONDS
+    ) -> commands.Runner:
+        if program == "notify-send":
+
+            def _notify(args: object) -> commands.CommandResult:
+                notifications.append(list(args) if isinstance(args, list) else [])
+                return commands.CommandResult(returncode=0)
+
+            return _notify
+        return real_make_runner(program, seconds=seconds)
+
+    monkeypatch.setattr(commands, "make_runner", fake_make_runner)
+
+    target = briefs.add_brief(
+        briefs.BriefInput(
+            division="demo",
+            title="U2 plan: approve plates.json as new wire format",
+            summary="Needs owner approval for wire format.",
+            severity="decision",
+            repo="demo-repo",
+        ),
+        now=100.0,
+    )
+    _ = briefs.add_brief(
+        briefs.BriefInput(
+            division="demo",
+            title="U2/U3 deferred",
+            summary=f"defer authority {target.id} handoff h-u2",
+            severity="info",
+            repo="demo-repo",
+        ),
+        now=105.0,
+    )
+    # Seed review_notified_at to verify lead grace is cleared on authority deferral.
+    divisions.write_json_list(
+        decision_records.path_for_decisions(),
+        [
+            JsonObject(
+                id=target.id,
+                source="brief",
+                pane="",
+                kind="question",
+                division="demo",
+                repo="demo-repo",
+                title=target.title,
+                summary=target.summary,
+                seen=target.created,
+                review_notified_at=100.0,
+            )
+        ],
+    )
+
+    _ = decision("tick", now=110.0)
+    rows = decision_records.list_decisions()
+    (row,) = [r for r in rows if r["id"] == target.id]
+    receipt = f"h-authority-defer-{target.id}"
+    assert row.get("review_notified_at") is None
+    assert row.get("authority_escalated_receipt") == receipt
+    escalated = handoffs.find_handoff(receipt)
+    assert escalated is not None
+    assert escalated.division == divisions.OVERSEE_DIVISION
+    assert escalated.priority == "urgent"
+    assert len(notifications) == 1
+
+    # Repeated ticks are idempotent: no duplicate handoff or notification.
+    _ = decision("tick", now=120.0)
+    assert len(notifications) == 1
+
+
+def test_authority_deferral_promotes_untracked_brief_and_skips_resolved(
+    config: Path,
+    host: Herdr,
+    decision: DecisionCommand,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_ops import commands
+
+    config.write_text('[divisions.demo]\nshort = "demo"\n')
+    host.panes.clear()
+    notifications: list[list[str]] = []
+    real_make_runner = commands.make_runner
+
+    def fake_make_runner(
+        program: str, *, seconds: float = commands.COMMAND_SECONDS
+    ) -> commands.Runner:
+        if program == "notify-send":
+
+            def _notify(args: object) -> commands.CommandResult:
+                notifications.append(list(args) if isinstance(args, list) else [])
+                return commands.CommandResult(returncode=0)
+
+            return _notify
+        return real_make_runner(program, seconds=seconds)
+
+    monkeypatch.setattr(commands, "make_runner", fake_make_runner)
+
+    open_info = briefs.add_brief(
+        briefs.BriefInput(
+            division="demo",
+            title="Need release gate",
+            summary="Waiting on authority.",
+            severity="info",
+            repo="demo-repo",
+        ),
+        now=100.0,
+    )
+    resolved_target = briefs.add_brief(
+        briefs.BriefInput(
+            division="demo",
+            title="Already settled",
+            summary="Done.",
+            severity="decision",
+            repo="demo-repo",
+        ),
+        now=100.0,
+    )
+    _ = briefs.resolve_brief(resolved_target.id, now=101.0)
+    _ = briefs.add_brief(
+        briefs.BriefInput(
+            division="demo",
+            title="Deferred items",
+            summary=(
+                f"defer authority {open_info.id}; defer authority {resolved_target.id}"
+            ),
+            severity="info",
+            repo="demo-repo",
+        ),
+        now=105.0,
+    )
+
+    _ = decision("tick", now=110.0)
+    ids = {r["id"] for r in decision_records.list_decisions()}
+    assert open_info.id in ids
+    assert resolved_target.id not in ids
+    assert handoffs.find_handoff(f"h-authority-defer-{open_info.id}") is not None
+    assert handoffs.find_handoff(f"h-authority-defer-{resolved_target.id}") is None
+    assert len(notifications) == 1

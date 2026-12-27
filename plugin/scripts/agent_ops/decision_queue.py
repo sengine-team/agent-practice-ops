@@ -11,6 +11,7 @@ from agent_ops import (
     decision_lead_grace,
     decision_local,
     decision_recovery,
+    decision_review_receipt,
     decision_routes,
     decision_scan,
     divisions,
@@ -155,6 +156,7 @@ def tick(now: float) -> bool:
             if scan is not None:
                 decision_recovery.recover(row, scan, config, now, recovered)
                 decision_recovery.stale(row, scan, config, now)
+        decision_review_receipt.escalate_authority_deferrals(rows, now)
         pending = _select(rows)
         desk = scan.desk if scan else JsonObject(name=divisions.OVERSEE_DIVISION)
         if pending and (scan is not None or pending.get("source") == "brief"):
