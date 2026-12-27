@@ -207,11 +207,7 @@ def _agy_args(spec: PermSpec, extra: Sequence[str]) -> list[str]:
     allowed, denied = role_commands(spec)
     deny_rules = [*(f"command({cmd})" for cmd in denied), *_AGY_DENY_FILES]
     perms: dict[str, list[str]] = {
-        "allow": [
-            rule
-            for cmd in allowed
-            for rule in (f"command({cmd})", f"unsandboxed({cmd})")
-        ],
+        "allow": [f"command({cmd})" for cmd in allowed],
         "deny": deny_rules,
     }
     payload = json.dumps({"permissions": perms}, separators=(",", ":"))

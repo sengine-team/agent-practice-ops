@@ -15,7 +15,8 @@ def test_role_allow_and_deny_rules_for_agy_and_claude() -> None:
         "permissions"
     ]
     allow, deny = set(perms["allow"]), set(perms["deny"])
-    assert {"unsandboxed(agent-ops)", "command(custom-tool)"} <= allow
+    assert {"command(agent-ops)", "command(custom-tool)"} <= allow
+    assert not any(r.startswith("unsandboxed(") for r in allow)
     assert not ({"command(git commit)", "command(git push)"} & allow)
     assert {
         "command(gh release)",
@@ -40,7 +41,6 @@ def test_role_allow_and_deny_rules_for_agy_and_claude() -> None:
     b_perms = json.loads(bypass_agy[bypass_agy.index("--settings") + 1])["permissions"]
     assert {
         "command(agent-ops)",
-        "unsandboxed(agent-ops)",
         "command(just)",
     } <= set(b_perms["allow"])
     assert {"command(gh release)", "command(rm -rf ~)"} <= set(b_perms["deny"])
@@ -102,7 +102,6 @@ def test_agy_rules_are_word_prefixes_without_glob_suffix() -> None:
     args = permission_args("agy", permissions=PermSpec("bypass", "route"))
     perms = json.loads(args[args.index("--settings") + 1])["permissions"]
     rules = [*perms["allow"], *perms["deny"]]
-    assert not [
-        r for r in rules if r.startswith(("command(", "unsandboxed(")) and " *)" in r
-    ]
+    assert not any(r.startswith("unsandboxed(") for r in rules)
+    assert not [r for r in rules if r.startswith("command(") and " *)" in r]
     assert "command(sudo)" in perms["deny"]
