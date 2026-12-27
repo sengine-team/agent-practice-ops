@@ -320,6 +320,21 @@ def test_passive_no_wake_and_actionable_wake_briefs(
     desk_hook.register(lambda target, reason: woken.append((target, reason)) or "awake")
 
     sha = "a" * 40
+    passive = briefs.add_brief(
+        briefs.BriefInput(
+            "agent-practice",
+            "status update",
+            "Routine note",
+            "info",
+            "agent-practice-ops",
+        ),
+        now=NOW,
+    )
+    assert not passive.wakes_desk
+    assert briefs.wake_brief(passive) == ""
+    assert briefs.wake_brief(passive, state_dir=tmp_path / "other", force=True) == ""
+    assert woken == []
+
     routine = briefs.add_brief(
         briefs.BriefInput(
             "agent-practice",
@@ -331,10 +346,20 @@ def test_passive_no_wake_and_actionable_wake_briefs(
         ),
         now=NOW,
     )
-    assert not routine.wakes_desk
-    assert briefs.wake_brief(routine) == ""
-    assert briefs.wake_brief(routine, state_dir=tmp_path / "other", force=True) == ""
-    assert woken == []
+    assert routine.wakes_desk
+    history = briefs.add_brief(
+        briefs.BriefInput(
+            "agent-practice",
+            "Investigation complete",
+            "Root cause recorded.",
+            "info",
+            "agent-practice-ops",
+            "d-hist",
+            work="history",
+        ),
+        now=NOW,
+    )
+    assert history.wakes_desk
 
     for sev, title, msg, rid in (
         ("decision", "sprawl grant needed", "Need grant", "d-dec"),
@@ -349,14 +374,16 @@ def test_passive_no_wake_and_actionable_wake_briefs(
         handoffs.HandoffInput("agent-practice", "Follow-up", "Actionable"),
         now=NOW + 2,
     )
-    assert [reason.split(":", 1)[-1].strip() for _, reason in woken[:3]] == [
+    assert [reason.split(":", 1)[-1].strip() for _, reason in woken[:5]] == [
+        "gate: pass fix",
+        "Investigation complete",
         "sprawl grant needed",
         "gate: fail ci",
         "gate: pass held",
     ]
-    assert woken[3][1].startswith("handoff ")
-    assert briefs.wake_brief(routine, force=True) == "awake"
-    assert woken[4:] == [(routine.division, routine.wake_reason())]
+    assert woken[5][1].startswith("handoff ")
+    assert briefs.wake_brief(passive, force=True) == "awake"
+    assert woken[6:] == [(passive.division, passive.wake_reason())]
 
 
 def test_tick_wakes_for_a_pending_dispatch_but_not_a_merge(
@@ -417,22 +444,31 @@ def test_tick_wakes_for_a_pending_dispatch_but_not_a_merge(
 
 
 @pytest.mark.parametrize(
-    ("title", "summary", "work", "wakes"),
+    ("title", "summary", "work", "run_id", "wakes"),
     [
-        ("gate: pass install", "Live on the desktop. No commit.", "", False),
-        ("Receipt filed", "Archived the branch.", "history", False),
-        ("gate: pass install", "Restart the service.", "action", True),
-        ("gate: pass install", "Live.\nhold: owner-review", "", True),
-        ("gate: pass tests", "gate: fail sprawl", "", True),
-        ("Receipt filed", "gate: fail sprawl", "history", True),
-        ("Review: two defects found", "The lead asked for this answer.", "", True),
+        ("gate: pass install", "Live on the desktop. No commit.", "", "d-1", True),
+        ("Receipt filed", "Archived the branch.", "history", "d-1", True),
+        ("gate: pass install", "Restart the service.", "action", "d-1", True),
+        ("gate: pass install", "Live.\nhold: owner-review", "", "d-1", True),
+        ("gate: pass tests", "gate: fail sprawl", "", "d-1", True),
+        ("Receipt filed", "gate: fail sprawl", "history", "d-1", True),
+        (
+            "Review: two defects found",
+            "The lead asked for this answer.",
+            "",
+            "d-1",
+            True,
+        ),
+        ("Status note", "Informational only.", "", "", False),
+        ("Status note", "Informational only.", "history", "", False),
+        ("Status note", "hold: owner-review", "", "", True),
     ],
 )
-def test_information_only_results_do_not_wake(
-    title: str, summary: str, work: str, wakes: bool
+def test_worker_results_and_attention_briefs_wake_desk(
+    title: str, summary: str, work: str, run_id: str, wakes: bool
 ) -> None:
     item = briefs.Brief(
-        "b-1", "ap", title, summary, "info", NOW, run_id="d-1", work=work
+        "b-1", "ap", title, summary, "info", NOW, run_id=run_id, work=work
     )
     assert item.wakes_desk is wakes
     assert replace(item, severity="blocker").wakes_desk
