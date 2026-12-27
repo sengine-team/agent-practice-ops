@@ -66,6 +66,7 @@ class _SweepInputs:
     nudge: float
     wait: float
     receipt: float
+    orphan_receipt: float
     git: Runner
     dry_run: bool
     root: Path
@@ -99,6 +100,7 @@ def _build_pane_env(
         sup_merged,
         auto_check,
         receipt_cutoff=i.receipt,
+        orphan_receipt_cutoff=i.orphan_receipt,
     )
     t_rows = interactive_store.herdr_rows(herdr, ["tab", "list"], "tabs")
     if t_rows is None:
@@ -260,6 +262,7 @@ def run_clean(
         cut(cfg.nudge_grace, m),
         cut(clean_wait.WAIT_EXPIRY, m),
         cut(clean_synthetic.RECEIPT_GRACE, m),
+        cut(clean_synthetic.ORPHAN_RECEIPT_GRACE, m),
         git,
         cfg.dry_run,
         root,

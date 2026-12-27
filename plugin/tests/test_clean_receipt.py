@@ -535,3 +535,68 @@ def test_pane_is_live_checks_process_then_done_marker_then_footer() -> None:
     assert live(herdr, "p-footer") is True
     assert live(herdr, "p-footer", done=True) is False
     assert live(herdr, "p-quiet") is False
+
+
+def test_clean_reaps_orphan_missing_receipt_after_grace_and_keeps_safety_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    st_dir, root = tmp_path / "agent-ops", tmp_path / "repo"
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    _init_repo(root, "README.md")
+    dirty_repo = tmp_path / "dirty-repo"
+    _init_repo(dirty_repo, "README.md")
+    _ = (dirty_repo / "README.md").write_text("unsaved\n", "utf-8")
+    active_wt = _worktree(st_dir, tmp_path / "active-repo", "d-active")
+    _write_launch(st_dir, "d-ro-done", "wAO:p-done", "ao-ro-done")
+    _write_launch(st_dir, "d-ro-idle", "wAO:p-idle", "ao-ro-idle")
+    _write_launch(st_dir, "d-ro-dirty", "wAO:p-dirty", "ao-ro-dirty")
+    _write_launch(st_dir, "d-ro-live", "wAO:p-live", "ao-ro-live")
+    live_child = {
+        "shell_pid": 100,
+        "foreground_process_group_id": 300,
+        "foreground_processes": [_proc(300, "pytest", ["pytest", "-q"])],
+    }
+    herdr = _Herdr(
+        panes=[
+            _pane("wAO:p-done", status="done", cwd=root, state_change_seq=1),
+            _pane("wAO:p-idle", status="idle", cwd=root, state_change_seq=1)
+            | {"idle_since": 100.0},
+            _pane("wAO:p-dirty", status="done", cwd=dirty_repo, state_change_seq=1),
+            _pane("wAO:p-live", status="done", cwd=root, state_change_seq=1),
+            _pane("wAO:p-active", status="done", cwd=active_wt, state_change_seq=1),
+        ],
+        agents=[
+            {"pane_id": "wAO:p-done", "name": "ao-ro-done", "state_change_seq": 1},
+            {"pane_id": "wAO:p-idle", "name": "ao-ro-idle", "state_change_seq": 1},
+            {"pane_id": "wAO:p-dirty", "name": "ao-ro-dirty", "state_change_seq": 1},
+            {"pane_id": "wAO:p-live", "name": "ao-ro-live", "state_change_seq": 1},
+            {"pane_id": "wAO:p-active", "name": "ao-d-active", "state_change_seq": 1},
+        ],
+        proc_info={"wAO:p-live": live_child},
+    )
+
+    first = clean.run_clean(now=1000.0, runner=herdr, state_dir=st_dir)
+    assert first.closed_panes == ()
+    assert set(first.held_panes) == {
+        "wAO:p-done",
+        "wAO:p-idle",
+        "wAO:p-dirty",
+        "wAO:p-live",
+        "wAO:p-active",
+    }
+
+    after_grace = clean.run_clean(now=1000.0 + 45 * 60, runner=herdr, state_dir=st_dir)
+    assert set(after_grace.closed_panes) == {"wAO:p-done", "wAO:p-idle"}
+    assert any(
+        "wAO:p-done" in line and "missing completion receipt past 45m" in line
+        for line in after_grace.closure_lines
+    )
+    assert set(after_grace.held_panes) == {"wAO:p-dirty", "wAO:p-live", "wAO:p-active"}
+    assert (
+        "skipped wAO:p-dirty (uncommitted worktree changes)" in after_grace.held_lines
+    )
+    assert (
+        "skipped wAO:p-live (live background task or child process)"
+        in after_grace.held_lines
+    )
+    assert "skipped wAO:p-active (missing completion receipt)" in after_grace.held_lines

@@ -19,7 +19,11 @@ if TYPE_CHECKING:
 
 type IndexGit = Callable[[str], Runner]
 type Queued = tuple[Dispatch, str, IdleEntry]
-RECEIPT_GRACE, MISSING_RECEIPT = "2h", "missing completion receipt"
+RECEIPT_GRACE, ORPHAN_RECEIPT_GRACE, MISSING_RECEIPT = (
+    "2h",
+    "45m",
+    "missing completion receipt",
+)
 _IDENT = (
     *("-c", "user.name=agent-ops clean", "-c", "user.email=agent-ops@localhost"),
     *("-c", "commit.gpgsign=false"),
@@ -164,9 +168,12 @@ def expire(
     """Verdict for a held pane past its limit: a missing receipt or a long wait."""
     from agent_ops.clean_hold import HoldVerdict
 
-    quiet = entry.quiet_since <= hold.receipt_cutoff
-    if reason == MISSING_RECEIPT and rec is not None and quiet:
-        return _receipt_verdict(hold, rec, pid, entry)
+    if reason == MISSING_RECEIPT:
+        if rec is not None and entry.quiet_since <= hold.receipt_cutoff:
+            return _receipt_verdict(hold, rec, pid, entry)
+        if rec is None and entry.quiet_since <= hold.orphan_receipt_cutoff:
+            note = f"{MISSING_RECEIPT} past {ORPHAN_RECEIPT_GRACE}"
+            return HoldVerdict(False, MISSING_RECEIPT, expired=(note, ""))
     if reason.startswith(clean_wait.WAITING) and entry.since <= hold.wait_cutoff:
         note = f"{reason}; held past the {clean_wait.WAIT_EXPIRY} limit"
         return HoldVerdict(False, reason, expired=(note, rec.division if rec else ""))

@@ -52,6 +52,7 @@ class HoldContext:
     cwd_filter: _CwdFilter = _default_cwds
     auto_reap: _AutoCheck | None = None
     receipt_cutoff: float = float("-inf")
+    orphan_receipt_cutoff: float = float("-inf")
     index_git: clean_synthetic.IndexGit | None = None
     filed: set[str] = field(default_factory=set[str])
     receipts: dict[str, clean_synthetic.Queued] = field(
