@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from agent_ops import guard_dispatch_evidence as gde
 from agent_ops import guards_evidence as ev
 
 if TYPE_CHECKING:
@@ -37,7 +38,7 @@ class Ctx:
     def covers(self, ident: str, item: str) -> bool:
         if ident not in self.tasks:
             self.tasks[ident] = ev.task_text(self.state, ident)
-        if not ev.names(self.tasks[ident], item):
+        if not gde.names_for_dispatch(self.tasks[ident], item, self.records, ident):
             return False
         if ident not in self.running:
             self.running[ident] = self.in_flight(ident) or self.completed(ident)

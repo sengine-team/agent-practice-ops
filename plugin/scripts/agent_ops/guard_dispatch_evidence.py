@@ -3,12 +3,22 @@
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import TYPE_CHECKING, Protocol, cast
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from collections.abc import Iterable
 
     from agent_ops.commands import Runner
+    from agent_ops.jsontypes import JsonObject
+
+
+class _DispatchRepo(Protocol):
+    @property
+    def dispatch_id(self) -> str: ...
+
+    @property
+    def repo(self) -> str: ...
 
 
 class EvidenceError(RuntimeError):
@@ -26,16 +36,58 @@ def names(text: str, item: str) -> bool:
     return re.search(pattern, text) is not None
 
 
+def names_for_dispatch(
+    text: str, item: str, records: Iterable[_DispatchRepo], dispatch_id: str
+) -> bool:
+    """Whether ``text`` names ``item`` directly or repo-relatively for ``dispatch_id``."""
+    if names(text, item):
+        return True
+    tok = token(item)
+    for rec in records:
+        if rec.dispatch_id != dispatch_id or not rec.repo:
+            continue
+        prefix = f"{Path(rec.repo).name}/"
+        if tok.startswith(prefix) and names(text, tok.removeprefix(prefix)):
+            return True
+    return False
+
+
+def _record_plan_units(row: JsonObject) -> list[str]:
+    raw = row.get("plan_units")
+    if not isinstance(raw, list):
+        return []
+    repo = row.get("repo")
+    repo_name = Path(repo).name if isinstance(repo, str) and repo.strip() else ""
+    out: list[str] = []
+    for entry in cast("list[object]", raw):
+        if not isinstance(entry, list):
+            continue
+        pair = cast("list[object]", entry)
+        if not pair or not isinstance(pair[0], str):
+            continue
+        plan = pair[0].strip().lstrip("./")
+        if not plan:
+            continue
+        out.append(plan)
+        if repo_name and not plan.startswith(f"{repo_name}/"):
+            out.append(f"{repo_name}/{plan}")
+    return out
+
+
 def _record_task(text: str, dispatch_id: str) -> str | None:
     from agent_ops.jsontypes import loads_object
 
     row = loads_object(text)
     if row is None:
         raise EvidenceError(f"Invalid dispatch record {dispatch_id}")
+    if row.get("dispatch_id") != dispatch_id:
+        return None
+    parts: list[str] = []
     task = row.get("task")
-    if row.get("dispatch_id") == dispatch_id and isinstance(task, str):
-        return task
-    return None
+    if isinstance(task, str):
+        parts.append(task)
+    parts.extend(_record_plan_units(row))
+    return "\n".join(parts) if parts else None
 
 
 def task_text(state: Path, dispatch_id: str) -> str:

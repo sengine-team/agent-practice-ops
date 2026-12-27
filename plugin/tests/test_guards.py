@@ -816,3 +816,45 @@ def test_reconcile_only_complete_snapshot(
         r["id"] for r in divisions.read_json_list(target) if r.get("delivered")
     ] == [check.id]
     assert cli.main([*args, "--apply"]) == 0
+
+
+def test_launch_record_plan_units_covers_repo_qualified_plan(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    state = dispatch_worktree_store.state_root()
+    (state / "dispatches").mkdir(parents=True, exist_ok=True)
+    plan = "docs/plans/2026-12-25-plate-extraction-workflow.md"
+    row = {
+        "dispatch_id": "d-plan",
+        "division": DIV,
+        "mode": "build",
+        "repo": str(tmp_path / "period-art-reference"),
+        "task": "Execute U3",
+        "plan_units": [[plan, "U3"]],
+        "agent": "agent-d-plan",
+        "agent_kind": "claude",
+        "machine": "local",
+    }
+    _ = (state / "dispatches" / "d-plan.json").write_text(json.dumps(row))
+    _ = _live(monkeypatch, {"local": {"agent-d-plan"}})
+    item = f"plan period-art-reference/{plan}"
+    assert guards.ready_ack_refusal(_notice([item]), _ev(("d-plan",))) == ""
+    other = f"plan other-repo/{plan}"
+    assert "no cited active or completed" in guards.ready_ack_refusal(
+        _notice([other]), _ev(("d-plan",))
+    )
+
+
+def test_worktree_repo_matches_repo_relative_plan_in_prompt(tmp_path: Path) -> None:
+    plan = "docs/plans/2026-12-25-plate-extraction-workflow.md"
+    rec = _dispatch(tmp_path, "d-plan-wt", f"Implement {plan} U3")
+    repo_name = rec.repo.rsplit("/", 1)[-1]
+    assert (
+        guards.ready_ack_refusal(
+            _notice([f"plan {repo_name}/{plan}"]), _ev(("d-plan-wt",))
+        )
+        == ""
+    )
+    assert "no cited active or completed" in guards.ready_ack_refusal(
+        _notice([f"plan other-repo/{plan}"]), _ev(("d-plan-wt",))
+    )
