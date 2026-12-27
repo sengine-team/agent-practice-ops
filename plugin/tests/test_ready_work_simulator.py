@@ -12,7 +12,17 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import briefs, desk_ready, divisions, handoffs, merge_holds
+from agent_ops import (
+    briefs,
+    desk_ready,
+    desk_rearm,
+    divisions,
+    handoffs,
+    inbox_delivery,
+    merge_holds,
+    ready_work_evidence,
+    wake,
+)
 from agent_ops.commands import CommandResult
 from agent_ops.jsontypes import JsonObject
 
@@ -320,3 +330,102 @@ def test_lead_gets_parallel_candidates_but_no_implicit_launch(sim: Sim) -> None:
     assert held not in sim.last_message
     assert "Limit off." in sim.last_message
     assert not sim.workers
+
+
+def test_released_hold_wakes_once_and_does_not_oscillate_1a(
+    sim: Sim, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    h = _hid(50)
+    sim.handoff(h, "Hold release once")
+    assert sim.tick() == {h}
+    key = sim.keys[frozenset({h})]
+    hold = merge_holds.add_hold(
+        merge_holds.new_hold(key, "temporary hold", "lead"), state_dir=sim.root
+    )
+    _quiet(sim, 3)
+    # Release the hold at the current simulated clock time.
+    monkeypatch.setattr(merge_holds.time, "time", lambda: sim.now)
+    released = merge_holds.release_hold(hold.id, {}, state_dir=sim.root)
+    assert isinstance(released, merge_holds.Hold)
+    assert released.released == sim.now
+    # First tick after release wakes once; subsequent ticks must stay quiet.
+    assert sim.tick() == {h}
+    _quiet(sim, 6)
+
+
+def test_deferral_cycle_and_expiry_respect_cooldown_1b(sim: Sim) -> None:
+    a, b, downstream = "992e948ca270", "6d11c400b810", _hid(51)
+    sim.handoff(a, "Cycle node A")
+    sim.handoff(b, "Cycle node B")
+    sim.handoff(downstream, "Downstream of cycle")
+    assert sim.tick() == {a, b, downstream}
+    # Create the 992e948ca270 <-> 6d11c400b810 deferral cycle plus a downstream item.
+    summary = (
+        f"defer dependency {b} handoff {a}\n"
+        f"defer dependency {a} handoff {b}\n"
+        f"defer dependency {b} handoff {downstream}"
+    )
+    _ = briefs.add_brief(
+        briefs.BriefInput(DIV, "Cyclic deferral", summary, "decision"),
+        now=sim.now + 10.0,
+        state_dir=sim.root,
+    )
+    evidence = ready_work_evidence.deferrals(DIV, sim.root)
+    assert evidence.cyclic == {f"handoff {a}", f"handoff {b}"}
+    assert evidence.waiting == {f"handoff {downstream}"}
+    # Within DEFERRAL_REWAKE_COOLDOWN_S (1800s; STEP=600s), two ticks stay quiet.
+    _quiet(sim, 2)
+    # Third tick reaches +1800s and wakes the cyclic pair once (not downstream).
+    assert sim.tick() == {a, b}
+    # Immediately after re-announcing, cooldown suppresses rapid re-wakes again.
+    _quiet(sim, 2)
+
+
+def test_unackable_notice_rearm_respects_cooldown_2a(
+    sim: Sim, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notice = handoffs.add_handoff(
+        handoffs.HandoffInput(DIV, "Unackable", "stuck notice", inbox=True),
+        now=sim.now,
+    )
+    assert notice.delivered is None
+    arm_calls: list[list[str]] = []
+
+    def fake_arm(_queue: str, _agent: str, batch: Sequence[handoffs.Handoff]) -> bool:
+        arm_calls.append([item.id for item in batch])
+        return True
+
+    monkeypatch.setattr(wake, "arm_pointer", fake_arm)
+    # First tick arms once; next two ticks (+600s, +1200s) stay in cooldown.
+    assert sim.tick() is None
+    assert sim.tick() is None
+    assert sim.tick() is None
+    assert arm_calls == [[notice.id]]
+    # Next tick reaches +1800s (REARM_COOLDOWN_S) and re-arms once more.
+    assert sim.tick() is None
+    assert arm_calls == [[notice.id], [notice.id]]
+    assert desk_rearm.REARM_COOLDOWN_S == 1800.0
+
+
+def test_bind_session_closes_superseded_notices_without_split_brain_2b(
+    sim: Sim,
+) -> None:
+    _ = inbox_delivery.bind_session(DIV, "claude", "s1", enrolled=True)
+    notice = handoffs.add_handoff(
+        handoffs.HandoffInput(DIV, "Old notice", "for s1", inbox=True),
+        now=sim.now,
+    )
+    origin = inbox_delivery.Origin(sender="desk", provenance="test", receipt="r-1")
+    assert inbox_delivery.track_notice(notice, origin)
+    assert inbox_delivery.load(DIV).messages[notice.id].state == "queued"
+    # Rotating to a new session fails the ledger record AND closes the handoff.
+    _ = inbox_delivery.bind_session(DIV, "claude", "s2", enrolled=True)
+    msg = inbox_delivery.load(DIV).messages[notice.id]
+    assert (msg.state, msg.detail) == ("failed", inbox_delivery.GENERATION_MISMATCH)
+    closed = handoffs.find_handoff(notice.id)
+    assert closed is not None
+    assert closed.done is not None
+    # No unread/split-brain notice remains to block or spin future ticks.
+    assert [
+        item for item in handoffs.list_handoffs(DIV, inbox=True) if item.done is None
+    ] == []

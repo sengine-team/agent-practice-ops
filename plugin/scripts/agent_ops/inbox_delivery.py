@@ -75,16 +75,18 @@ def bind_session(
     state_dir: Path | None = None,
 ) -> Session:
     """Bind ``session_id`` to the queue, minting the next generation for a new session."""
+    superseded: list[str] = []
+    now = time.time()
     with _edit(queue, state_dir) as ledger:
         bound = ledger.sessions.get(session_id)
         if bound is None:
             top = max((b.generation for b in ledger.sessions.values()), default=0)
             bound = Binding(host, top + 1, enrolled)
             # Retire the previous binding's pending work under the same queue lock.
-            now = time.time()
             for item in ledger.messages.values():
                 if item.session is not None and item.state in OPEN_STATES:
                     _ = _apply(ledger, item.id, "failed", now, GENERATION_MISMATCH)
+                    superseded.append(item.id)
         elif bound.host != host or ledger.current() != Session(
             bound.host, session_id, bound.generation
         ):
@@ -94,7 +96,10 @@ def bind_session(
         elif bound.enrolled != enrolled:
             bound = replace(bound, enrolled=enrolled)
         ledger.sessions[session_id] = bound
-        return Session(bound.host, session_id, bound.generation)
+        session = Session(bound.host, session_id, bound.generation)
+    for message_id in superseded:
+        _ = handoff_store.mark_done(message_id, now=now)
+    return session
 
 
 def enrolled(queue: str, state_dir: Path | None = None) -> bool:

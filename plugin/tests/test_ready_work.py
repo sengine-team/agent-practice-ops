@@ -582,6 +582,7 @@ def test_ready_wake_resumes_after_exact_covering_record_closes(
     if record == "decision":
         assert briefs.resolve_brief(brief.id, now=retry + 10, state_dir=root)
     else:
+        monkeypatch.setattr(merge_holds.time, "time", lambda: retry + 10)
         assert isinstance(
             merge_holds.release_hold(hold.id, {}, state_dir=root), merge_holds.Hold
         )

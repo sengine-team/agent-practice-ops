@@ -33,6 +33,7 @@ from agent_ops.desk_ready_snapshot import item_id as _item_id
 from agent_ops.desk_ready_snapshot import snapshot_items as snapshot_items
 
 REANNOUNCE_COOLDOWN_S = 1800.0
+DEFERRAL_REWAKE_COOLDOWN_S = 1800.0
 
 
 def _fingerprint(items: tuple[str, ...]) -> str:
@@ -63,26 +64,38 @@ def _announcements(
 
 
 def _item_ready(
-    seen: float | None, rearm: float, last_busy: float, moment: float
+    seen: float | None,
+    rearm: float,
+    last_busy: float,
+    moment: float,
+    *,
+    released_rearm: float = 0.0,
 ) -> bool:
-    if seen is None or rearm > seen:
+    if seen is None or released_rearm > seen:
         return True
-    return last_busy > seen and (moment - seen) >= REANNOUNCE_COOLDOWN_S
+    elapsed = moment - seen
+    return any(
+        (
+            all((rearm > seen, elapsed >= DEFERRAL_REWAKE_COOLDOWN_S)),
+            all((last_busy > seen, elapsed >= REANNOUNCE_COOLDOWN_S)),
+        )
+    )
 
 
 def _with_released_holds(
     division: str,
     checks: Sequence[tuple[float, str, str]],
-    released_keys: set[str],
+    released_keys: Mapping[str, float],
     reconsider: Mapping[str, float],
 ) -> dict[str, float]:
     merged = dict(reconsider)
     for since, _, body in checks:
         check_fp = body[len(_CHECK_PREFIX) :].partition("]")[0]
-        if f"ready-work:{division}:{check_fp}" not in released_keys:
+        released_at = released_keys.get(f"ready-work:{division}:{check_fp}", 0.0)
+        if released_at <= since:
             continue
         for member in checked_items(body, division):
-            merged[member] = max(merged.get(member, 0.0), since + 1.0)
+            merged[member] = max(merged.get(member, 0.0), released_at)
     return merged
 
 
@@ -129,19 +142,29 @@ def _wake_ready_work(
     key = f"ready-work:{div.name}:{fp}"
     if key in holds:
         return False
-    reconsider = _with_released_holds(
+    released = _with_released_holds(
         div.name,
         checks,
         released_ready_work_keys(div.name, scope.root),
-        deferred.reconsider,
+        deferred.resolved,
     )
+    reconsider = deferred.reconsider
     candidate_ids = tuple(map(_item_id, candidates))
     if not any(
-        _item_ready(latest.get(n), reconsider.get(n, 0.0), last_busy, scope.moment)
+        _item_ready(
+            latest.get(n),
+            reconsider.get(n, 0.0),
+            last_busy,
+            scope.moment,
+            released_rearm=released.get(n, 0.0),
+        )
         for n in candidate_ids
     ):
         return False
-    rearm_epoch = max((reconsider.get(n, 0.0) for n in candidate_ids), default=0.0)
+    rearm_epoch = max(
+        (max(released.get(n, 0.0), reconsider.get(n, 0.0)) for n in candidate_ids),
+        default=0.0,
+    )
     cooled = any(
         all(
             (
@@ -245,7 +268,9 @@ def wake_idle_ready(
         if all((status, status not in desk_idle.RESTING)):
             continue
         inbox = _retire_superseded_ready_notices(div, configured, scope, inbox)
-        unread = desk_rearm.rearm_unread(div.name, agent, inbox, owed=div.name in owed)
+        unread = desk_rearm.rearm_unread(
+            div.name, agent, inbox, owed=div.name in owed, moment=moment
+        )
         if any((unread, not status)):
             continue
         if _wake_ready_work(div, configured, scope, inbox, last_busy):

@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from graphlib import CycleError, TopologicalSorter
 from typing import TYPE_CHECKING
 
@@ -19,11 +18,28 @@ if TYPE_CHECKING:
 class Deferrals:
     waiting: frozenset[str]
     reconsider: dict[str, float]
+    cyclic: frozenset[str] = frozenset()
+    resolved: dict[str, float] = field(default_factory=dict[str, float])
+
+
+def _peel_cycle(edges: dict[str, list[str]], waiting: set[str]) -> frozenset[str]:
+    remaining = {src: set(children) for src, children in edges.items()}
+    while True:
+        sources = set(remaining)
+        next_remaining: dict[str, set[str]] = {}
+        for src, children in remaining.items():
+            waiting.update(children - sources)
+            kept = children & sources
+            if kept:
+                next_remaining[src] = kept
+        if next_remaining == remaining:
+            return frozenset(remaining)
+        remaining = next_remaining
 
 
 def _propagate(
     edges: dict[str, list[str]], waiting: set[str], dependents: set[str]
-) -> None:
+) -> frozenset[str]:
     # Only propagate waits from a real prerequisite or another proven hold.
     pending = (edges.keys() - dependents) | waiting
     while pending:
@@ -32,11 +48,14 @@ def _propagate(
             pending.add(child)
     # A downstream item still has to wait even if its prerequisite is cyclic.
     descendants: TopologicalSorter[str] = TopologicalSorter(edges)
-    with suppress(CycleError):
+    try:
         descendants.prepare()
+    except CycleError:
+        return _peel_cycle(edges, waiting)
     while descendants.is_active():
         waiting.update(leaves := descendants.get_ready())
         descendants.done(*leaves)
+    return frozenset()
 
 
 def _decisions(records: list[briefs.Brief]) -> list[tuple[briefs.Brief, list[str]]]:
@@ -75,6 +94,7 @@ def deferrals(division: str, root: Path) -> Deferrals:
     edges: dict[str, list[str]] = defaultdict(list)
     starts: dict[str, float] = {}
     retry: dict[str, float] = {}
+    resolved: dict[str, float] = {}
     rows = briefs.list_briefs(division, state_dir=root, include_resolved=True)
     records = [b for b in rows if b.division == division]
     lines = _decisions(records)
@@ -93,12 +113,15 @@ def deferrals(division: str, root: Path) -> Deferrals:
             waiting.add(item)
         else:
             retry[item] = max(retry.get(item, 0), ts)
-    _propagate(edges, waiting, set(starts))
+            if brief.resolved is not None:
+                resolved[item] = max(resolved.get(item, 0), brief.resolved)
+    cyclic = _propagate(edges, waiting, set(starts))
     for item in starts.keys() - waiting:
         retry[item] = max(retry.get(item, 0), starts[item])
     for item in waiting:
         retry.pop(item, None)
-    return Deferrals(frozenset(waiting), retry)
+        resolved.pop(item, None)
+    return Deferrals(frozenset(waiting), retry, cyclic, resolved)
 
 
 def ready_work_keys(division: str, state_dir: Path) -> set[str]:
@@ -109,14 +132,14 @@ def ready_work_keys(division: str, state_dir: Path) -> set[str]:
         return set()
 
 
-def released_ready_work_keys(division: str, state_dir: Path) -> set[str]:
-    """Return released ready-work hold keys for this division."""
+def released_ready_work_keys(division: str, state_dir: Path) -> dict[str, float]:
+    """Return released ready-work hold keys mapped to their latest release timestamp."""
     prefix = f"ready-work:{division}:"
+    released: dict[str, float] = {}
     try:
-        return {
-            h.key
-            for h in merge_holds.load_holds(state_dir)
-            if h.released is not None and h.key.startswith(prefix)
-        }
+        for h in merge_holds.load_holds(state_dir):
+            if h.released is not None and h.key.startswith(prefix):
+                released[h.key] = max(released.get(h.key, 0.0), h.released)
     except (merge_holds.HoldStoreError, OSError, UnicodeError):
-        return set()
+        return {}
+    return released
