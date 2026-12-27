@@ -103,8 +103,8 @@ def _covers_review(
     if is_list(covered) and is_list(watermark.get("pending")):
         return any(key in current for key in map(str, covered))
     msg = notice.message
-    return (
-        msg == REVIEW_NOTE or "\n- +" in msg or any(f"\n- {k} " in msg for k in current)
+    return any(
+        (msg == REVIEW_NOTE, "\n- +" in msg, any(f"\n- {k} " in msg for k in current))
     )
 
 
@@ -114,20 +114,20 @@ def sync_review_notices(
     notices = [
         i
         for i in handoffs.list_handoffs(divisions.OVERSEE_DIVISION, inbox=True)
-        if i.id.startswith("h-message-") and i.message.startswith(REVIEW_NOTE)
+        if all((i.id.startswith("h-message-"), i.message.startswith(REVIEW_NOTE)))
     ]
-    if not notices:
-        return False, set()
-    receipt = review_receipt(watermark, notices)
-    raw = watermark.get("pending")
+    raw, covered = watermark.get("pending"), watermark.get("covered")
     pending = set(map(str, raw)) if is_list(raw) else set(current)
+    revisions = watermark.get("revisions")
+    if isinstance(revisions, JsonObject) and is_list(raw) and is_list(covered):
+        for key in (pending - set(map(str, covered))) & current.keys():
+            _ = revisions.pop(key, None)
+    receipt = review_receipt(watermark, notices) if notices else None
     live = pending & current.keys() if receipt is not None else set[str]()
-    keep = (
-        bool(live)
-        and receipt is not None
-        and _covers_review(receipt, current, watermark)
+    keep = receipt is not None and all(
+        (live, _covers_review(receipt, current, watermark))
     )
     for stale in notices:
-        if not keep or stale != receipt:
+        if not all((keep, stale == receipt)):
             _ = handoffs.mark_done(stale.id, now=now)
     return keep, live

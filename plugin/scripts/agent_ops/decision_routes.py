@@ -115,7 +115,10 @@ def notify_reviews(
     revisions = prior if isinstance(prior, JsonObject) else JsonObject()
     changed = {k for k, rev in current.items() if revisions.get(k) != rev}
     needed = still_live | changed
-    if needed and not live:
+    if live:
+        watermark["pending"] = sorted(needed)
+        return
+    if needed:
         raw_fp = json.dumps({k: current[k] for k in needed}, sort_keys=True).encode()
         fp = hashlib.sha256(raw_fp).hexdigest()
         body = _review_body(rows, needed)

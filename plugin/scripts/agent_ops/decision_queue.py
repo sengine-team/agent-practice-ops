@@ -60,7 +60,7 @@ def _observe(rows: list[JsonObject], scan: Snapshot, now: float) -> None:
     questions = {
         key: row
         for row in rows
-        if row.get("cleared") is None and (key := field(row, "semantic_key"))
+        if all((row.get("cleared") is None, key := field(row, "semantic_key")))
     }
     visible: set[str] = set()
     for dialog in scan.dialogs:
@@ -74,10 +74,15 @@ def _observe(rows: list[JsonObject], scan: Snapshot, now: float) -> None:
             row.update(semantic_key=dialog.semantic_key, revision_id=dialog.id)
         visible.add(field(row, "id"))
     for row in rows:
-        if (
-            field(row, "pane") in scan.observed
-            and field(row, "id") not in visible
-            and row.get("cleared") is None
+        pane = field(row, "pane")
+        gone = scan.agent_panes is not None and pane not in scan.agent_panes
+        if all(
+            (
+                pane,
+                any((pane in scan.observed, gone)),
+                field(row, "id") not in visible,
+                row.get("cleared") is None,
+            )
         ):
             row.update(cleared=now, active=False)
 

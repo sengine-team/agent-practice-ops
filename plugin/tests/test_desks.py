@@ -36,6 +36,7 @@ from agent_ops import (
     oversee,
     oversee_sessions,
     prompts,
+    ready_work_evidence,
     relabel_match,
     wake,
 )
@@ -567,6 +568,7 @@ def test_owner_answer_stays_queued_for_unverified_legacy_desk(
 def test_producers_wake_the_division_desk(
     divs: Divs, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("AGENT_OPS_DIVISION", "books")
     woken: list[tuple[str, str]] = []
 
     def record(target: str, reason: str, **_kw: object) -> str:
@@ -580,13 +582,15 @@ def test_producers_wake_the_division_desk(
     cmds = (
         ["handoff", "add", "ap", "Do it", "Details"],
         [*add, "--severity", "info"],
+        [*add, "--severity", "info", "--work", "action"],
         [*add, "--severity", "blocker"],
         [*add, "--severity", "info", "--run", "d-1"],
         ["message", "ovr-ap", *words],
     )
-    assert [cli.main(c) for c in cmds] == [0, 0, 0, 0, 0]
+    assert [cli.main(c) for c in cmds] == [0] * len(cmds)
     assert woken == [
         ("agent-practice", "handoff"),
+        ("agent-practice", "brief"),
         ("agent-practice", "brief"),
         ("agent-practice", "brief"),
         ("ovr-ap", "message"),
@@ -1053,3 +1057,105 @@ def test_flush_oversee_wake_and_notify_wake_missing_herdr_agent(
     assert code == 0
     assert woken == [("agent-practice", "inbox")]
     assert "[wake: started]" in capsys.readouterr().out
+
+
+def test_vanished_capacity_rearms_once_and_resolves_its_disposition(divs: Divs) -> None:
+    division = "agent-practice"
+    root = divisions.state_path()
+    disposition = briefs.add_brief(
+        briefs.BriefInput(
+            division,
+            "Waiting for capacity",
+            "defer capacity q-gone handoff h-work",
+            "decision",
+        ),
+        now=100,
+    )
+    first = ready_work_evidence.deferrals(division, root, moment=2000)
+    later = ready_work_evidence.deferrals(division, root, moment=4000)
+    assert first.reconsider == later.reconsider == {"handoff h-work": 2000}
+    [record] = briefs.list_briefs(division, include_resolved=True)
+    assert record.id == disposition.id
+    assert record.resolved == 2000
+
+
+def test_wake_retries_a_start_whose_replacement_pane_closed(
+    divs: Divs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asleep = FakeHerdr(leader=None)
+    desk_wake.record_sleep(
+        "ovr-ap",
+        JsonObject(
+            agent="ovr-ap",
+            workspace="wH2",
+            pane="wH2:p9",
+            transition="marker",
+            phase="starting",
+            replacement="wH2:gone",
+            replacement_tab="gone",
+            slept_at=100,
+        ),
+    )
+    desk_wake.log_event("desk-sleep")
+
+    def create(*args):
+        args[-1](asleep.pane)
+        asleep.leader = "idle"
+
+    monkeypatch.setattr(oversee, "start_owned_desk", create)
+    monkeypatch.setattr(desk_wake, "validate", lambda *a, **k: not asleep.closed())
+    assert desk_wake.wake_division("ap", "t", runner=asleep) == "started"
+    assert asleep.closed() == ["wH2:p9"]
+    assert not desk_wake.state_file("ovr-ap").exists()
+
+
+def test_ready_work_can_wake_an_interactive_background_desk(divs: Divs) -> None:
+    _ = briefs.add_brief(
+        briefs.BriefInput(
+            "agent-practice",
+            "Cross-division action",
+            "Review the handoff",
+            "info",
+            work="action",
+        ),
+        now=100,
+    )
+    row = JsonObject(
+        name="ovr-ap",
+        pane_id="wH2:p7",
+        workspace_id="wH2",
+        agent_status="working",
+        background_working=True,
+        interactive_ready=False,
+    )
+    runner = FakeHerdr(leader=None, workers=[row])
+    assert desk_ready.wake_idle_ready("ap", 500, herdr=runner) == []
+    row["interactive_ready"] = True
+    assert desk_ready.wake_idle_ready("ap", 501, herdr=runner) == ["agent-practice"]
+
+
+def test_wake_finishes_start_after_the_marker_has_already_closed(divs: Divs) -> None:
+    desk_wake.record_sleep(
+        "ovr-ap",
+        JsonObject(
+            version=2,
+            agent="ovr-ap",
+            division="agent-practice",
+            workspace="wH2",
+            server="test-server",
+            phase="starting",
+            transition="marker",
+            pane="wH2:p9",
+            tab="t9",
+            marker="10:125",
+            replacement="wH2:p7",
+            replacement_tab="t7",
+            slept_at=100,
+        ),
+    )
+    desk_wake.log_event("desk-sleep")
+    runner = FakeHerdr()
+    assert desk_wake.wake_division("ap", "t", runner=runner) == "started"
+    assert not runner.closed()
+    assert not desk_wake.state_file("ovr-ap").exists()
+    assert len(_events("desk-wake")) == 1

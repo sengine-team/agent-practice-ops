@@ -871,10 +871,17 @@ def test_decisions_tick_wakes_silent_brief_unblocks_review_note_and_pushes_overs
     )
     assert cli.main(["decisions", "tick"], now=103) == 0
     notes = {r["id"]: r.get("notified") for r in decision_records.list_decisions()}
+    assert notes[third.id] is None
+    assert len(desk.prompts()) == 2
+    [review] = [
+        h
+        for h in handoffs.list_handoffs("oversee", inbox=True)
+        if h.message.startswith("Run `agent-ops decisions scan`")
+    ]
+    assert handoffs.acknowledge(review, now=104) is not None
+    assert cli.main(["decisions", "tick"], now=105) == 0
+    notes = {r["id"]: r.get("notified") for r in decision_records.list_decisions()}
     assert notes[third.id] == f"decision:{third.id}:review"
-    assert len(desk.prompts()) == 2
-    assert cli.main(["decisions", "tick"], now=104) == 0
-    assert len(desk.prompts()) == 2
     assert len(handoffs.list_handoffs("sysadmin", inbox=True)) == 3
     assert cli.main(["brief", "resolve", third.id]) == 0
 
@@ -1506,6 +1513,21 @@ def test_unreadable_recent_output_holds_the_send(desk: Desk, capsys: Cap) -> Non
     _queue("Check the mount")
     assert "could not be read" in _deliver(capsys)
     assert desk.prompts() == []
+
+
+def test_interactive_background_desk_can_confirm_from_visible_output(
+    desk: Desk, capsys: Cap
+) -> None:
+    desk.set(
+        "working",
+        background_working=True,
+        interactive_ready=True,
+        no_recent=True,
+        turn="history",
+    )
+    _queue("Check the mount")
+    assert "Pane notified: 1 pointer(s)." in _deliver(capsys)
+    assert len(desk.prompts()) == 1
 
 
 def _pause_sys(paused: bool = True) -> None:

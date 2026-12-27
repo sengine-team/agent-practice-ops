@@ -26,9 +26,7 @@ from agent_ops.division_ready_handoffs import ready_handoffs as _ready_handoffs
 
 def _actionable(brief: briefs.Brief, scope: ReadyScope, merged: frozenset[str]) -> bool:
     action = brief.work == "action"
-    if brief.severity != "blocker" and not (
-        brief.severity == "info" and action and not brief.handoff_id
-    ):
+    if brief.severity != "blocker" and not action:
         return False
     if brief.id in scope.held or brief.run_id in scope.held:
         return False
