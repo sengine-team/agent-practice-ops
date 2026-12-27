@@ -47,23 +47,42 @@ def _take_leftover(
         f"{host.workspace_root.rstrip('/')}/dispatch-{branch.removeprefix('dispatch/')}"
     )
     p_err = f"could not check workspace {path}"
-    m_cmd = f"git -C {repo} merge-base --is-ancestor {shlex.quote(branch)} {shlex.quote(target)}"
-    m_err = f"could not check merge of {branch}"
     if ssh_bool(host, ssh, f"test -d {shlex.quote(path)}", p_err):
         return False
-    if not ssh_bool(host, ssh, m_cmd, m_err):
-        return False
+    cmd = merged_tip_command(repo, branch, target)
     if not dry_run:
-        cmd = f"git -C {repo} branch -D {shlex.quote(branch)}"
-        _ = ssh_ok(host, ssh, cmd, f"could not delete leftover branch {branch}")
-    return True
+        cmd += delete_tip_command(repo, branch)
+    return ssh_bool(
+        host, ssh, cmd, f"could not check or delete leftover branch {branch}"
+    )
+
+
+def merged_tip_command(repo: str, branch: str, target: str) -> str:
+    """Capture the branch OID before testing ancestry of that exact commit."""
+    ref = shlex.quote(f"refs/heads/{branch}")
+    base = shlex.quote(f"refs/heads/{target}")
+    return (
+        f"oid=$(git -C {repo} show-ref --hash --verify {ref}) || exit 2; "
+        f'git -C {repo} merge-base --is-ancestor "$oid" {base}'
+    )
+
+
+def delete_tip_command(repo: str, branch: str) -> str:
+    """Delete only the inspected OID after checking all registered worktrees."""
+    ref = shlex.quote(f"refs/heads/{branch}")
+    line = shlex.quote(f"branch refs/heads/{branch}")
+    return (
+        f" || exit $?; listed=$(git -C {repo} worktree list --porcelain) || exit 2; "
+        f'if printf "%s\\n" "$listed" | grep -Fx -- {line} >/dev/null; then exit 1; fi; '
+        f'git -C {repo} update-ref -d {ref} "$oid" || exit 2'
+    )
 
 
 def integration_branch(host: OffloadHost, ssh: Runner | None) -> str:
-    """Return ``main`` or ``master`` when that ref exists on the remote repo."""
+    """Prefer the owner repositories' master branch, with main as a fallback."""
     repo = shlex.quote(host.repo_root)
     err = f"could not read integration branch on {host.name!r}"
-    for name in ("main", "master"):
+    for name in ("master", "main"):
         if ssh_bool(host, ssh, f"git -C {repo} rev-parse --verify -q {name}", err):
             return name
     return ""

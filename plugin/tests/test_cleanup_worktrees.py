@@ -14,6 +14,8 @@ from agent_ops import (
     briefs,
     clean,
     cleanup_abandon,
+    cleanup_git,
+    cleanup_gone_checks,
     cleanup_proofs,
     cleanup_worktrees,
     dirty_report,
@@ -580,6 +582,13 @@ def test_auto_reaps_superseded_by_merged_dispatch_and_keeps_unmerged_or_held(
         p.exists() for p in (sup_wt, c1_wt, pend_wt, held_wt, own_sup, cyc_wt, early_wt)
     ] == [False, False, True, True, True, True, True]
     assert _git(repo, "branch", "--list", "dispatch/d-sup", "dispatch/d-c1") == ""
+    for did, tip in (("d-sup", sup_tip), ("d-c1", c1_tip)):
+        assert (
+            _git(
+                repo, "rev-parse", f"refs/archive/cleanup/dispatch/{did}/{tip}"
+            ).strip()
+            == tip
+        )
     by_id = {r.dispatch_id: r.status for r in dispatch_worktree.load_worktrees(state)}
     assert (by_id["d-sup"], by_id["d-c1"], by_id["d-pend"]) == (
         "reaped",
@@ -1285,3 +1294,53 @@ def test_resolved_dirty_alert_cools_down_until_fingerprint_changes_or_expiry(
         [changed], scope=scope, state_dir=state, now=t_expired
     )
     assert after_expiry.brief_id != re_alert.brief_id
+
+
+def test_returned_dispatch_allows_record_cleanup_with_archived_tip(
+    tmp_path: Path,
+) -> None:
+    state, repo = tmp_path / "state", tmp_path / "repo"
+    (state / "dispatches").mkdir(parents=True)
+    base = _init_repo(repo)
+    did = "d-archived"
+    worktree = _dw(repo, did, "archived.txt")
+    tip = _head_oid(worktree)
+    _ = _git(repo, "worktree", "remove", str(worktree))
+    _ = _git(repo, "update-ref", f"refs/archive/cleanup/dispatch/{did}/{tip}", tip)
+    _ = _git(repo, "branch", "-D", f"dispatch/{did}")
+    _write_dispatch(state, did, {"machine": "archive-test"})
+    store = state / "offload-returns.json"
+    pending = {"dispatch_id": did, "status": "active"}
+    returned = pending | {"status": "returned"}
+    _ = store.write_text(json.dumps([pending, returned]), encoding="utf-8")
+    assert cleanup_gone_checks.offload_refusals(state, [did]) == {
+        did: "remote return pending"
+    }
+    _ = store.write_text(json.dumps([returned]), encoding="utf-8")
+    assert cleanup_gone_checks.offload_refusals(state, [did]) == {}
+    record = _rec(did, repo, worktree, base)
+    git = make_runner("git")
+    assert cleanup_gone_checks.branch_refusals(git, [record]) == {}
+    _ = _git(repo, "update-ref", f"refs/heads/keep/{did}", tip)
+    assert cleanup_gone_checks.branch_refusals(git, [record]) == {
+        did: "another ref has unlanded commits"
+    }
+
+
+def test_conflicting_archive_keeps_worktree_and_branch(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    base = _init_repo(repo)
+    did = "d-conflicting-archive"
+    worktree = _dw(repo, did, "work.txt")
+    tip = _head_oid(worktree)
+    branch = f"dispatch/{did}"
+    _ = _git(repo, "update-ref", f"refs/archive/cleanup/{branch}/{tip}", base)
+    git = make_runner("git")
+    info = cleanup_git.repo_info(git, repo, include_runs=False)
+    assert info is not None
+    guard = cleanup_git.BranchDeleteGuard(force_branch=True, expected_oid=tip)
+    assert not cleanup_git.remove_worktree_and_branch(
+        git, info, worktree, branch, guard=guard
+    )
+    assert worktree.is_dir()
+    assert _head_oid(worktree) == tip

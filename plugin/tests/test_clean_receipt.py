@@ -12,7 +12,15 @@ from _clean_helpers import git as _git
 from _clean_helpers import init_repo as _init_repo
 from _clean_helpers import make_worktree as _worktree
 from _clean_helpers import pane as _pane
-from agent_ops import briefs, clean, clean_cli, clean_receipt, dirty_report, handoffs
+from agent_ops import (
+    briefs,
+    clean,
+    clean_cli,
+    clean_idle_store,
+    clean_receipt,
+    dirty_report,
+    handoffs,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -94,7 +102,10 @@ def test_clean_holds_offloaded_worker_on_its_host_until_manual_brief(
         (f"skipped wAO:p-idle (waiting on lead: open brief {ask.id})",),
     )
     second = clean.run_clean(now=1010.0, runner=herdr, state_dir=st_dir)
-    assert (second.closed_panes, second.held_panes) == (("wAO:p-agy",), ())
+    assert (second.closed_panes, second.held_lines) == (
+        (),
+        (f"skipped wAO:p-agy (waiting on lead: open brief {ask.id})",),
+    )
 
     _ = briefs.resolve_brief(ask.id)
     third = clean.run_clean(now=1030.0, runner=idle_h, state_dir=st_dir)
@@ -600,3 +611,36 @@ def test_clean_reaps_orphan_missing_receipt_after_grace_and_keeps_safety_holds(
         in after_grace.held_lines
     )
     assert "skipped wAO:p-active (missing completion receipt)" in after_grace.held_lines
+
+
+def test_remote_orphan_in_ordinary_checkout_still_waits_for_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = tmp_path / "state"
+    pid, did = "wAO:p-remote", "d-20261214-0650-7cfd"
+    _write_launch(state, did, pid, "ao-remote", machine="remote-test")
+    config = tmp_path / "config" / "agent-practice"
+    config.mkdir(parents=True)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(config.parent))
+    _ = (config / "host.toml").write_text(
+        '[[offload]]\nname = "remote-test"\nherdr_machine = "remote-test"\n'
+        'ssh_host = "remote-test"\nworkspace_root = "/remote/offload"\n',
+        encoding="utf-8",
+    )
+    local = _Herdr(panes=[])
+    remote = _Herdr(panes=[_pane(pid, status="done") | {"cwd": "/remote/project"}])
+
+    def run(args: Sequence[str]) -> CommandResult:
+        return (
+            remote(args[2:])
+            if list(args[:2]) == ["--machine", "remote-test"]
+            else local(args)
+        )
+
+    assert (
+        "ao-remote" not in clean_idle_store.load_idle_context(state).dispatch_by_agent
+    )
+    for now in (1000.0, 1000.0 + 2700):
+        result = clean.run_clean(now=now, runner=run, state_dir=state)
+        assert result.held_panes == (f"remote-test/{pid}",)
+        assert remote.closed == []

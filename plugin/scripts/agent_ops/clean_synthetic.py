@@ -169,6 +169,10 @@ def expire(
     from agent_ops.clean_hold import HoldVerdict
 
     if reason == MISSING_RECEIPT:
+        # The remote dirty probe only covers recognizable worktree paths.
+        # Keep missing-receipt panes until the remote worker reports completion.
+        if entry.pane_id != pid:
+            return None
         if rec is not None and entry.quiet_since <= hold.receipt_cutoff:
             return _receipt_verdict(hold, rec, pid, entry)
         if rec is None and entry.quiet_since <= hold.orphan_receipt_cutoff:

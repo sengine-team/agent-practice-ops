@@ -209,7 +209,9 @@ def test_one_ref_listing_per_repo_and_git_failure_keeps(
     assert result.records_kept == tuple(
         f"{did}: git failed" for did in ("d-a", "d-b", "d-c")
     )
-    listed = [c for c in calls if "--format=%(refname)" in c]
+    listed = [
+        c for c in calls if any(arg.startswith("--format=%(refname)%09") for arg in c)
+    ]
     assert len(listed) == 1
 
 
@@ -221,7 +223,7 @@ def _sweep_with(
     def git_run(args: Sequence[str]) -> CommandResult:
         result = real(args)
         # The closing step's own ref listing: the first decision's last read.
-        if "--format=%(refname)" in args and not fired:
+        if any(arg.startswith("--format=%(refname)%09") for arg in args) and not fired:
             fired.append(True)
             _ = meanwhile()
         return result
@@ -300,6 +302,8 @@ def test_moved_worktree_is_kept(box: tuple[Path, Path, str], tmp_path: Path) -> 
     [
         "refs/remotes/origin/dispatch/d-a",
         "refs/archive/retired/d-a",
+        "refs/archive/cleanup/dispatch/d-a/" + "0" * 40,
+        "refs/archive/cleanup/retired/d-a/{tip}",
         "refs/offload/d-a",
         "refs/heads/rescue/d-a-wip",
     ],
@@ -311,7 +315,7 @@ def test_unlanded_work_under_another_ref_is_kept(
     _ = _gone(repo, "d-a", base)
     _ = _gone(repo, "d-b", base)
     tip = git(repo, "commit-tree", "HEAD^{tree}", "-p", base, "-m", "wip").strip()
-    _ = git(repo, "update-ref", ref, tip)
+    _ = git(repo, "update-ref", ref.format(tip=tip), tip)
     _ = git(repo, "update-ref", "refs/archive/retired/d-b", base)
 
     result = sweep(state, repo, now=NOW)

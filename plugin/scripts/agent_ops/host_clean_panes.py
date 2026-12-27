@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import interactive_store
+from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
     from agent_ops.host_clean_config import (
@@ -13,7 +14,6 @@ if TYPE_CHECKING:
         HostCleanReport,
         HostCleanRunners,
     )
-    from agent_ops.jsontypes import JsonObject
 
 _DEAD_STATUSES = frozenset({"", "unknown", "exited", "stopped"})
 
@@ -31,15 +31,54 @@ def agentless(row: JsonObject) -> bool:
     return row.get("focused") is not True and status in _DEAD_STATUSES
 
 
+def _occupied_panes(run: HostCleanRunners) -> frozenset[str] | None:
+    result = run.herdr(["agent", "list"])
+    body = loads_object(result.stdout) if result.returncode == 0 else None
+    payload = body.get("result") if body is not None else None
+    rows = payload.get("agents") if isinstance(payload, JsonObject) else None
+    if not is_list(rows):
+        return None
+    occupied: set[str] = set()
+    for row in rows:
+        pid = row.get("pane_id") if isinstance(row, JsonObject) else None
+        if not isinstance(pid, str) or not pid:
+            return None
+        occupied.add(pid)
+    return frozenset(occupied)
+
+
+def _idle_shell(run: HostCleanRunners, pane: str) -> bool:
+    done = run.herdr(["pane", "process-info", "--pane", pane])
+    row = loads_object(done.stdout) if done.returncode == 0 else None
+    payload = row.get("result") if row is not None else None
+    info = payload.get("process_info") if isinstance(payload, JsonObject) else None
+    if not isinstance(info, JsonObject):
+        return False
+    processes, shell = info.get("foreground_processes"), info.get("shell_pid")
+    return is_list(processes) and all(
+        isinstance(process, JsonObject)
+        and isinstance(pid := process.get("pid"), int)
+        and pid == shell
+        for process in processes
+    )
+
+
 def _dead_pane_ids(
     run: HostCleanRunners, cfg: HostCleanConfig, ready: set[Path]
 ) -> list[tuple[str, str]]:
     rows = interactive_store.herdr_rows(run.herdr, ["pane", "list"], "panes")
+    if not rows or (occupied := _occupied_panes(run)) is None:
+        return []
     found: list[tuple[str, str]] = []
-    for row in (r for r in rows or () if agentless(r)):
+    for row in (r for r in rows if agentless(r)):
         pid, cwd = str(row.get("pane_id") or ""), str(row.get("cwd") or "")
         ws = _workspace_of(Path(cwd), cfg.workspace_roots) if pid and cwd else None
-        if ws is not None and (ws in ready or not ws.exists()):
+        if (
+            ws is not None
+            and pid not in occupied
+            and (ws in ready or not ws.exists())
+            and _idle_shell(run, pid)
+        ):
             found.append((pid, cwd))
     return found
 

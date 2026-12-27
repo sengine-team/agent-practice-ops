@@ -59,7 +59,7 @@ def _unit_hold_reason(
     wp: _st.WorktreePanes,
 ) -> str:
     wt, run_id, unit_id = target
-    if ctx.remote or not unit_id or unit_id == "integration":
+    if ctx.remote or unit_id in ("", "integration"):
         return "live run worktree"
     if wp.working - {pid}:
         return ""
@@ -102,8 +102,10 @@ def live_run_hold_reason(
 def finished_pane_action(
     hold: HoldContext, rec: DispatchWorktree | None, did: str, status: str
 ) -> str:
-    """Return ``'receipt'``, ``'dirty'``, or ``''`` (close) for a finished pane."""
+    """Return the hold action, or empty when a finished pane can close."""
     eff_did = rec.dispatch_id if rec else did
+    if eff_did in hold.waiting:
+        return "receipt"
     wt_ok = bool(rec and Path(rec.worktree).is_dir())
     if (
         status == "done"

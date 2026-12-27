@@ -70,12 +70,6 @@ def is_merged(
     return is_ancestor(git, repo, f"refs/heads/{branch}", (base, *extra_bases))
 
 
-def _is_managed_name(name: str, *, include_runs: bool) -> bool:
-    return name.startswith(DISPATCH_PREFIX) or (
-        include_runs and name.startswith(RUN_PREFIX)
-    )
-
-
 def _no_managed_branches(git: Runner, repo: Path, include_runs: bool) -> bool:
     refs = ["refs/heads/dispatch", *(["refs/heads/run"] if include_runs else [])]
     probe = git(["-C", str(repo), "for-each-ref", "--count=1", *refs])
@@ -91,10 +85,8 @@ def repo_info(
     metas = _parse_worktrees(res.stdout)
     by_path = {m.path: m for m in metas}
     checked_out = frozenset(m.branch for m in metas if m.branch and not m.prunable)
-    has_prunable = any(
-        m.prunable and _is_managed_name(m.path.name, include_runs=include_runs)
-        for m in metas
-    )
+    prefixes = (DISPATCH_PREFIX, RUN_PREFIX) if include_runs else (DISPATCH_PREFIX,)
+    has_prunable = any(m.prunable and m.path.name.startswith(prefixes) for m in metas)
     if idle_scan and _no_managed_branches(git, repo, include_runs):
         # Keep prunable worktree metadata, even if no managed branch remains.
         return RepoInfo(repo, None, "", by_path, checked_out, has_prunable)
@@ -122,6 +114,15 @@ class BranchDeleteGuard:
 
 
 _DEFAULT_GUARD = BranchDeleteGuard()
+
+
+def _archive_branch(git: Runner, repo: Path, branch: str, oid: str) -> bool:
+    ref = f"refs/archive/cleanup/{branch}/{oid}"
+    existing = rev_oid(git, repo, ref)
+    if existing:
+        return existing == oid
+    new = git(["-C", str(repo), "update-ref", ref, oid, "0" * len(oid)])
+    return new.returncode == 0 and rev_oid(git, repo, ref) == oid
 
 
 def delete_merged_branch(
@@ -154,6 +155,8 @@ def delete_merged_branch(
     ):
         return False
     return (
+        not guard.force_branch or _archive_branch(git, info.repo, branch, oid)
+    ) and (
         git(
             ["-C", str(info.repo), "update-ref", "-d", f"refs/heads/{branch}", oid]
         ).returncode
@@ -173,6 +176,14 @@ def remove_worktree_and_branch(
 
     if merge_holds.fenced(branch):
         return False
+    if guard.force_branch:
+        oid = guard.expected_oid
+        if (
+            not guard.allow_branch_delete()
+            or rev_oid(git, info.repo, f"refs/heads/{branch}") != oid
+            or not _archive_branch(git, info.repo, branch, oid)
+        ):
+            return False
     rm_flag = ("--force",) if guard.force_worktree else ()
     removed = git(["-C", str(info.repo), "worktree", "remove", *rm_flag, str(worktree)])
     if removed.returncode != 0:

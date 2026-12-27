@@ -60,27 +60,14 @@ def cleanup_workspaces(
     if not root:
         return ()
     placed = host if host.workspace_root == root else replace(host, workspace_root=root)
-    removed: list[str] = []
     moment = time.time() if now is None else now
-    for path in _workspace_paths(placed, ssh):
-        if not _eligible(placed, path, ssh, moment):
-            continue
-        if not dry_run:
-            _remove_workspace(placed, path, ssh)
-        removed.append(path)
+    removed = [
+        path
+        for path in _workspace_paths(placed, ssh)
+        if _take_workspace(placed, path, ssh, moment, dry_run=dry_run)
+    ]
     removed.extend(offload_cleanup.leftover_branches(placed, ssh, dry_run))
     return tuple(removed)
-
-
-def _remove_workspace(host: OffloadHost, path: str, ssh: Runner | None) -> None:
-    repo, branch = shlex.quote(host.repo_root), shlex.quote(_branch_name(path))
-    target = shlex.quote(offload_cleanup.integration_branch(host, ssh))
-    cmd = (
-        f"git -C {repo} worktree remove {shlex.quote(path)} && "
-        f"git -C {repo} merge-base --is-ancestor {branch} {target} && "
-        f"git -C {repo} branch -D {branch}"
-    )
-    _ = offload_cleanup.ssh_ok(host, ssh, cmd, f"could not remove workspace {path}")
 
 
 def workspace_bytes(host: OffloadHost, ssh: Runner | None = None) -> int:
@@ -149,23 +136,38 @@ def _ready_workspace(host: OffloadHost, path: str, ssh: Runner | None) -> bool:
     return not offload_cleanup.cwd_busy(host, path, ssh)
 
 
-def _eligible(host: OffloadHost, path: str, ssh: Runner | None, now: float) -> bool:
+def _take_workspace(
+    host: OffloadHost, path: str, ssh: Runner | None, now: float, *, dry_run: bool
+) -> bool:
     if not _ready_workspace(host, path, ssh):
         return False
-    branch = shlex.quote(_branch_name(path))
     target = offload_cleanup.integration_branch(host, ssh)
     if not target:
         return False
-    cmd = f"git -C {shlex.quote(host.repo_root)} merge-base --is-ancestor {branch} {shlex.quote(target)}"
+    branch, repo = _branch_name(path), shlex.quote(host.repo_root)
+    proof = offload_cleanup.merged_tip_command(repo, branch, target)
     if not offload_cleanup.ssh_bool(
-        host, ssh, cmd, f"could not check merge of {_branch_name(path)}"
+        host, ssh, proof, f"could not check merge of {branch}"
     ):
         return False
     stamp = ssh_run(host, ssh, f"stat -c %Y {shlex.quote(path)}")
     if stamp.returncode != 0 or not stamp.stdout.strip().isdigit():
         return False
     age = (now - float(stamp.stdout.strip())) / 3600.0
-    return age >= host.workspace_retention_hours
+    if age < host.workspace_retention_hours:
+        return False
+    if not dry_run:
+        dest = shlex.quote(path)
+        ref = shlex.quote(f"refs/heads/{branch}")
+        cmd = (
+            f"{proof} && "
+            f'test "$(git -C {dest} symbolic-ref -q HEAD)" = {ref} && '
+            f'test "$(git -C {dest} rev-parse HEAD)" = "$oid" && '
+            f"git -C {repo} worktree remove {dest}"
+            f"{offload_cleanup.delete_tip_command(repo, branch)}"
+        )
+        _ = offload_cleanup.ssh_ok(host, ssh, cmd, f"could not remove workspace {path}")
+    return True
 
 
 def _workspace_root(host: OffloadHost) -> str:

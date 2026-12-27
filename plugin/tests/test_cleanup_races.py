@@ -208,6 +208,10 @@ def test_hold_added_during_worktree_removal_preserves_branch(
 
     real_git = make_runner("git")
     update_ref_calls: list[tuple[str, ...]] = []
+    archives = {}
+    for did, tree in (("d-race-owner", own_wt), ("d-race-lead", lead_wt)):
+        tip = _head_oid(tree)
+        archives[str(tree)] = (f"refs/archive/cleanup/dispatch/{did}/{tip}", tip)
     race_holds = {
         str(own_wt): merge_holds.new_hold("d-race-owner", "stop", "owner"),
         str(lead_wt): merge_holds.new_hold("dispatch/d-race-lead", "stop", "lead"),
@@ -217,6 +221,9 @@ def test_hold_added_during_worktree_removal_preserves_branch(
     def racing_git(args: Sequence[str]) -> CommandResult:
         if "update-ref" in args:
             update_ref_calls.append(tuple(args))
+        if "worktree" in args and "remove" in args and args[-1] in archives:
+            ref, tip = archives[args[-1]]
+            assert real_git(["-C", str(repo), "rev-parse", ref]).stdout.strip() == tip
         res = real_git(args)
         if (
             "worktree" in args
@@ -238,7 +245,10 @@ def test_hold_added_during_worktree_removal_preserves_branch(
             now=now,
         )
     )
-    assert update_ref_calls == []
+    assert sorted(update_ref_calls) == sorted(
+        ("-C", str(repo), "update-ref", ref, tip, "0" * len(tip))
+        for ref, tip in archives.values()
+    )
     assert res.worktrees_reaped == ()
     assert res.branches_pruned == ()
     assert {

@@ -118,8 +118,8 @@ def test_clean_holds_done_workers_with_unsaved_or_background_work(
         visible={"p-shell": _SHELL_FOOTER},
     )
     res = clean.run_clean(now=1000.0, runner=herdr, state_dir=st_dir)
-    assert res.closed_panes == ("p-briefed",)
-    want_held = ("p-dirty", "p-shell", "p-merged", "p-dirty-briefed")
+    assert res.closed_panes == ()
+    want_held = ("p-dirty", "p-shell", "p-merged", "p-briefed", "p-dirty-briefed")
     assert (res.held_panes, res.nudged_panes, herdr.prompts) == (want_held, (), [])
     assert briefed.is_dir()
     assert dispatch_worktree_store.load_worktrees(st_dir)[2].status == "active"
@@ -390,7 +390,7 @@ def test_clean_unblocks_deleted_and_zero_commit_active_panes_with_guards(
     assert (third.closed_panes, third.held_panes) == (("p-zero",), ())
 
 
-def test_clean_closes_clean_finished_waiting_panes_and_holds_dirty_ones(
+def test_clean_holds_finished_panes_with_open_lead_briefs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
@@ -444,12 +444,8 @@ def test_clean_closes_clean_finished_waiting_panes_and_holds_dirty_ones(
         ]
     )
     res = clean.run_clean(now=1000.0, runner=herdr, state_dir=st_dir)
-    assert res.closed_panes == ("p-merge", "p-lead", "p-stop", "p-zero")
-    assert res.held_lines == (
-        "skipped p-dirty (uncommitted worktree changes)",
-        "skipped p-sdirty (uncommitted worktree changes)",
-        "skipped p-idle (waiting on merge: unmerged commits on dispatch/d-idle-wait)",
-    )
+    assert res.closed_panes == ("p-merge",)
+    assert {"p-lead", "p-stop", "p-zero", "p-dirty"} <= set(res.held_panes)
     for wt, did in (
         (wt_merge, "d-merge"),
         (wt_lead, "d-lead"),

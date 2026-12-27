@@ -72,7 +72,10 @@ def _do_reap(
             return
         allow = cleanup_recheck.branch_hold_checker(ctx.state_dir, sub, target.decision)
         guard = cleanup_git.BranchDeleteGuard(
-            target.force_wt, target.force_br, sub.tip, allow
+            force_worktree=target.force_wt,
+            force_branch=target.force_br,
+            expected_oid=sub.tip,
+            allow_branch_delete=allow,
         )
         if not cleanup_git.remove_worktree_and_branch(
             ctx.git, info, sub.worktree, sub.branch, guard=guard

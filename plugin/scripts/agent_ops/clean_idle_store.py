@@ -98,6 +98,8 @@ def load_idle_context(state_dir: Path, machine: str = "") -> IdleContext:
     ended, live = _run_state(state_dir)
     allowed = frozenset({machine}) if machine else frozenset({"", "local"})
     by_pane, by_agent = clean_receipt.load_dispatch_launches(state_dir, allowed)
+    bound = frozenset(by_pane.values())
+    by_agent = {agent: did for agent, did in by_agent.items() if did in bound}
     return IdleContext(
         state_dir,
         ended,

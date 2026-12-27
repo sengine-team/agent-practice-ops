@@ -18,7 +18,7 @@ type _DWT = dispatch_worktree.DispatchWorktree
 
 _SUPERSEDED_BY_RE = re.compile(r"superseded\s+by\s+([A-Za-z0-9_.-]+)", re.IGNORECASE)
 _HOLD_TIP_RE = re.compile(
-    r"\b(?:superseded_)?tip=([0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?)\b"
+    r"(?<!\S)(?:superseded_)?tip=([0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?)(?!\S)"
 )
 _OID_RE = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 DISPATCH_BRANCH = "dispatch/"
@@ -138,8 +138,8 @@ def superseded_hold_info(hold: merge_holds.Hold) -> tuple[str, str, float] | Non
     )
     rep = match.group(1) if match is not None else ""
     ts = finite_ts(hold.created) if rep and hold.source in {rep, "cli"} else None
-    tip_m = _HOLD_TIP_RE.search(hold.detail) if ts is not None else None
-    tip = norm_oid(tip_m.group(1)) if tip_m is not None else ""
+    tips = {norm_oid(raw) for raw in _HOLD_TIP_RE.findall(hold.detail)}
+    tip = next(iter(tips)) if len(tips) == 1 else ""
     return (rep, tip, ts) if ts is not None and tip else None
 
 

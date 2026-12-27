@@ -27,7 +27,7 @@ def held_keys(state: Path) -> frozenset[str] | None:
     return frozenset(hold.key for hold in holds if hold.released is None)
 
 
-def _launch_refusal(path: Path) -> str:
+def _launch_refusal(path: Path, returned: bool) -> str:
     try:
         row = loads_object(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -38,7 +38,11 @@ def _launch_refusal(path: Path) -> str:
         return "launch record unreadable"
     if row.get("launching"):
         return "live"
-    return "" if row.get("machine", "local") == "local" else "remote return pending"
+    return (
+        ""
+        if returned or row.get("machine", "local") == "local"
+        else "remote return pending"
+    )
 
 
 def offload_refusals(state: Path, idents: Sequence[str]) -> dict[str, str] | None:
@@ -52,15 +56,22 @@ def offload_refusals(state: Path, idents: Sequence[str]) -> dict[str, str] | Non
         return None
     if not is_list(rows):
         return None
-    out = {
+    pending, returned = set[str](), set[str]()
+    for row in rows:
+        if not isinstance(row, JsonObject):
+            return None
+        dest = returned if row.get("status") == "returned" else pending
+        dest.add(str(row.get("dispatch_id", "")))
+    returned -= pending
+    return {
         ident: why
         for ident in idents
-        if (why := _launch_refusal(state / "dispatches" / f"{ident}.json"))
-    }
-    for row in rows:
-        if isinstance(row, JsonObject) and row.get("status") != "returned":
-            out[str(row.get("dispatch_id"))] = "remote return pending"
-    return out
+        if (
+            why := _launch_refusal(
+                state / "dispatches" / f"{ident}.json", ident in returned
+            )
+        )
+    } | dict.fromkeys(pending.intersection(idents), "remote return pending")
 
 
 def _lines(git: Runner, repo: str, *args: str) -> frozenset[str] | None:
@@ -70,6 +81,31 @@ def _lines(git: Runner, repo: str, *args: str) -> frozenset[str] | None:
 
 def _refs(git: Runner, repo: str, *options: str) -> frozenset[str] | None:
     return _lines(git, repo, "for-each-ref", "--format=%(refname)", *options)
+
+
+_REF_NAME = re.compile(r"^([^\t\n]+)\t", re.MULTILINE)
+
+
+def _unarchived_refs(
+    git: Runner, repo: str, records: Sequence[dispatch_worktree.DispatchWorktree]
+) -> frozenset[str] | None:
+    """Keep refs unless they directly archive a recorded branch at the named commit."""
+    result = git(
+        [
+            "-C",
+            repo,
+            "for-each-ref",
+            "--format=%(refname)%09%(objectname)%09%(objecttype)%09%(symref)",
+        ]
+    )
+    if result.returncode != 0:
+        return None
+    branches = "|".join(map(re.escape, map(attrgetter("branch"), records)))
+    archive_row = re.compile(
+        rf"^refs/archive/cleanup/(?:{branches})/([0-9a-f]+)\t\1\tcommit\t$",
+        re.MULTILINE,
+    )
+    return frozenset(_REF_NAME.findall(archive_row.sub("", result.stdout)))
 
 
 def _known_bases(
@@ -96,20 +132,16 @@ def _ref_refusals(
     A branch renamed to a name without the dispatch ID cannot be detected.
     """
     own = {rec.dispatch_id: f"refs/heads/{rec.branch}" for rec in records}
-    named = {
-        ident: found
-        for ident, ref in own.items()
-        if (found := frozenset(r for r in refs if r == ref or ident in r))
-    }
     merged = _refs(git, repo, f"--merged=refs/heads/{base}")
     if merged is None:
         return dict.fromkeys(own, "git failed")
+    unmerged = refs - merged
     return {
         ident: "branch has unlanded commits"
-        if own[ident] in found - merged
+        if ref in unmerged
         else "another ref has unlanded commits"
-        for ident, found in named.items()
-        if found - merged
+        for ident, ref in own.items()
+        if ref in unmerged or any(ident in other for other in unmerged)
     }
 
 
@@ -122,7 +154,7 @@ def _repo_refusals(
         return dict.fromkeys(idents, "repo missing or unreadable")
     bases = _known_bases(git, repo, records)
     trees = _lines(git, repo, "worktree", "list", "--porcelain")
-    refs = _refs(git, repo)
+    refs = _unarchived_refs(git, repo, records)
     if bases is None or trees is None or refs is None:
         return dict.fromkeys(idents, "git failed")
     try:

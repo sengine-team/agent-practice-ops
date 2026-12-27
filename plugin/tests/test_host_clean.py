@@ -4,10 +4,20 @@ import json
 import os
 import shutil
 import time
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
-from agent_ops import cli, host_clean
+from agent_ops import (
+    cleanup_tmp,
+    cleanup_tmp_evidence,
+    cleanup_tmp_host,
+    cli,
+    host_clean,
+    host_config,
+    offload_cleanup,
+)
 from agent_ops.commands import CommandResult, make_runner
+from agent_ops.offload_host import OffloadHost
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -200,6 +210,9 @@ def test_closes_agentless_panes_only_in_removable_or_missing_workspaces(
         {"pane_id": "p4", "agent_status": "", "cwd": str(root / "dispatch-gone/x")},
         {"pane_id": "p5", "agent_status": "", "cwd": str(ready), "focused": True},
         {"pane_id": "p6", "agent_status": "", "cwd": str(tmp_path)},
+        {"pane_id": "p7", "cwd": str(root / "dispatch-gone")},
+        {"pane_id": "p8", "cwd": str(root / "dispatch-gone")},
+        {"pane_id": "p9", "cwd": str(root / "dispatch-gone")},
     ]
     closed: list[str] = []
 
@@ -207,6 +220,18 @@ def test_closes_agentless_panes_only_in_removable_or_missing_workspaces(
         if list(args[:2]) == ["pane", "close"]:
             closed.append(args[2])
             return CommandResult(0)
+        if list(args[:2]) == ["agent", "list"]:
+            return CommandResult(0, '{"result":{"agents":[{"pane_id":"p7"}]}}')
+        if list(args[:2]) == ["pane", "process-info"]:
+            if args[-1] == "p9":
+                return CommandResult(1)
+            procs = [{"pid": 2, "argv": ["pytest"]}] if args[-1] == "p8" else []
+            return CommandResult(
+                0,
+                json.dumps(
+                    {"result": {"process_info": {"foreground_processes": procs}}}
+                ),
+            )
         return CommandResult(0, json.dumps({"result": {"panes": rows}}))
 
     rep = host_clean.run_host_clean(cfg, _runners(herdr), dry_run=False)
@@ -326,3 +351,49 @@ def test_cli_light_skips_workspaces_fetch_and_scratch(
     assert applied["tmp"] == [str(dead_lock)]
     assert not dead_lock.exists()
     assert ws.is_dir()
+
+
+def test_host_tmp_cleans_only_old_unreferenced_dead_sessions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dead, live, referenced = (
+        tmp_path / f"agent-codex-{pid}" for pid in range(5000, 5003)
+    )
+    for path in (dead, live, referenced):
+        path.mkdir()
+    aged = time.time() + 7200
+    monkeypatch.setattr(cleanup_tmp, "pid_alive", lambda pid: pid == 5001)
+    monkeypatch.setattr(cleanup_tmp_evidence, "unreferenced", lambda p: p != referenced)
+    cfg = host_config.HostConfig(
+        fast_tmp=tmp_path, tmp_root=tmp_path / "agent-ops", remove_pane_tmp=True
+    )
+    assert cleanup_tmp_host.clean_host_tmp(cfg, dry_run=True).removed == ()
+    monkeypatch.setattr(cleanup_tmp_host, "time", SimpleNamespace(time=lambda: aged))
+    assert cleanup_tmp_host.clean_host_tmp(cfg, dry_run=True).removed == (dead,)
+    assert dead.is_dir()
+    assert cleanup_tmp_host.clean_host_tmp(cfg, dry_run=False).removed == (dead,)
+    assert live.is_dir()
+    assert referenced.is_dir()
+
+
+def test_offload_prefers_master_and_keeps_branches_checked_out_elsewhere(
+    tmp_path: Path,
+) -> None:
+    repo = _clone(tmp_path)
+    _git(repo, "branch", "main")
+    _ = _commit(repo, "landed")
+    _git(repo, "branch", "dispatch/landed", "master")
+    elsewhere = _workspace(repo, tmp_path / "elsewhere", "checked-out")
+    host = OffloadHost(
+        name="fixture",
+        ssh_host="fixture",
+        repo_root=str(repo),
+        workspace_root=str(tmp_path / "offload"),
+    )
+    shell = make_runner("sh")
+
+    def ssh(args: Sequence[str]) -> CommandResult:
+        return shell(["-c", args[-1]])
+
+    assert offload_cleanup.leftover_branches(host, ssh, False) == ("dispatch/landed",)
+    assert _git(elsewhere, "branch", "--show-current") == "dispatch/checked-out"
