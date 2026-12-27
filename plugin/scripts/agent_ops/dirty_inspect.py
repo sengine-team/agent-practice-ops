@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import dirty_format, divisions, divisions_match
+from agent_ops import dirty_format, dispatch_worktree_store, divisions, divisions_match
 from agent_ops.dispatch_worktree_target import integration_branch
 
 if TYPE_CHECKING:
@@ -100,6 +100,28 @@ def _resolve_division(repo: Path, hint: str, loaded: DivisionMap | None) -> str:
         return found.name
     resolved = divisions_match.resolve_division(repo, divs)
     return _OVERSEE if resolved.standalone else resolved.name
+
+
+def canon_path(path: str) -> str:
+    """Return a canonical path string for deduplication and active-worktree checks."""
+    return str(Path(path).resolve()) if path else ""
+
+
+def active_worktrees(state_dir: Path | None) -> tuple[Path, ...]:
+    """Return resolved worktree paths for currently active dispatches."""
+    return tuple(
+        Path(rec.worktree).resolve()
+        for rec in dispatch_worktree_store.load_worktrees(state_dir)
+        if rec.status == "active" and rec.worktree
+    )
+
+
+def is_active_worktree(worktree: str, active: tuple[Path, ...]) -> bool:
+    """Whether ``worktree`` is inside any currently active dispatch worktree."""
+    if not worktree or not active:
+        return False
+    target = Path(worktree).resolve()
+    return any(target == p or target.is_relative_to(p) for p in active)
 
 
 def inspect_dirty_path(

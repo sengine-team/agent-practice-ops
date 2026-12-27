@@ -89,8 +89,34 @@ def _open_state(
         if full and b.run_id == tag:
             mine.setdefault(b.division, []).append(b)
         else:
-            covered.update(m.group(1) for m in _PATH_RE.finditer(b.summary))
+            covered.update(
+                dirty_inspect.canon_path(m.group(1))
+                for m in _PATH_RE.finditer(b.summary)
+            )
     return covered, mine, dirty_format.closed_lines(dirty, every)
+
+
+def _group_items(
+    items: Sequence[DirtyItem],
+    covered: set[str],
+    closed: set[str],
+    active: tuple[Path, ...],
+) -> dict[str, list[DirtyItem]]:
+    grouped: dict[str, list[DirtyItem]] = {}
+    seen: set[str] = set()
+    for item in items:
+        canon = dirty_inspect.canon_path(item.worktree)
+        if (
+            dirty_inspect.is_active_worktree(item.worktree, active)
+            or canon in covered
+            or canon in seen
+            or dirty_format.format_item(item) in closed
+        ):
+            continue
+        seen.add(canon)
+        div = item.division.strip() or divisions.OVERSEE_DIVISION
+        grouped.setdefault(div, []).append(item)
+    return grouped
 
 
 def report_dirty_items(
@@ -103,24 +129,19 @@ def report_dirty_items(
 ) -> tuple[DivisionReport, ...]:
     """File one deduped blocker brief per owning division.
 
-    ``worktrees`` re-inspects every kept worktree, so it replaces and resolves its
-    own briefs. ``panes`` sees only what it closes now: it resolves nothing and
-    skips paths any open dirty blocker lists. Neither repeats the other's paths.
-    Both skip an item whose exact line a resolved report listed when another brief
-    cites that report's id as the evidence for closing it.
+    Skips worktrees belonging to currently active dispatches. ``worktrees``
+    re-inspects every kept worktree, so it replaces and resolves its own briefs.
+    ``panes`` sees only what it closes now: it resolves nothing and skips paths
+    any open dirty blocker lists. Neither repeats the other's paths. Both skip
+    an item whose exact line a resolved report listed when another brief cites
+    that report's id as the evidence for closing it.
     """
     if dry_run:
         return ()
     tag, full, store = f"{_TAG}{scope}", scope == "worktrees", (state_dir, now)
     covered, mine, closed = _open_state(tag, full, state_dir)
-    grouped: dict[str, list[DirtyItem]] = {}
-    for item in items:
-        if (
-            item.worktree not in covered
-            and dirty_format.format_item(item) not in closed
-        ):
-            div = item.division.strip() or divisions.OVERSEE_DIVISION
-            grouped.setdefault(div, []).append(item)
+    active = dirty_inspect.active_worktrees(state_dir) if full else ()
+    grouped = _group_items(items, covered, closed, active)
     for brief in (b for d, bs in mine.items() if d not in grouped for b in bs):
         _ = briefs.resolve_brief(brief.id, now=now, state_dir=state_dir)
     reports: list[DivisionReport] = []

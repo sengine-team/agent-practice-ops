@@ -1164,3 +1164,63 @@ def test_newer_ignored_files_block_forced_abandoned_and_superseded_reap(
     } <= set(res.worktrees_refused)
     assert ab_old.exists() is False
     assert all(wt.exists() for wt in (ab_file, ab_dir, ab_locked, sup_dirty, sup_clean))
+
+
+def test_dirty_report_skips_active_dispatches_and_dedupes_unchanged_worktrees(
+    tmp_path: Path,
+) -> None:
+    state, repo = tmp_path / "state", tmp_path / "demo"
+    state.mkdir()
+    base = _init_repo(repo)
+    active_wt = _add_worktree(repo, "dispatch-d-active", "dispatch/d-active")
+    failed_wt = _add_worktree(repo, "dispatch-d-failed", "dispatch/d-failed")
+    dispatch_worktree.upsert_record(
+        _rec("d-active", repo, active_wt, base, division="alpha", status="active"),
+        state,
+    )
+    dispatch_worktree.upsert_record(
+        _rec("d-failed", repo, failed_wt, base, division="alpha", status="failed"),
+        state,
+    )
+    alias = tmp_path / "failed-link"
+    alias.symlink_to(failed_wt)
+
+    active_item = dirty_report.DirtyItem(
+        "alpha", "demo", str(active_wt), "dispatch/d-active", "1 tracked", "1 file", 0
+    )
+    active_sub = dirty_report.DirtyItem(
+        "alpha",
+        "demo",
+        str(active_wt / "sub"),
+        "dispatch/d-active",
+        "1 tracked",
+        "1 file",
+        0,
+    )
+    failed_item = dirty_report.DirtyItem(
+        "alpha", "demo", str(failed_wt), "dispatch/d-failed", "1 tracked", "1 file", 0
+    )
+    alias_item = dirty_report.DirtyItem(
+        "alpha", "demo", str(alias), "dispatch/d-failed", "1 tracked", "1 file", 0
+    )
+
+    assert (
+        dirty_report.report_dirty_items(
+            [active_item, active_sub], scope="worktrees", state_dir=state
+        )
+        == ()
+    )
+
+    [first] = dirty_report.report_dirty_items(
+        [active_item, failed_item, alias_item], scope="worktrees", state_dir=state
+    )
+    assert first.count == 1
+    assert (
+        dirty_report.report_dirty_items([alias_item], scope="panes", state_dir=state)
+        == ()
+    )
+    [repeat] = dirty_report.report_dirty_items(
+        [failed_item], scope="worktrees", state_dir=state
+    )
+    assert repeat.brief_id == first.brief_id
+    assert len(_open_dirty(state)) == 1
