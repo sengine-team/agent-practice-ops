@@ -40,6 +40,7 @@ Act as the **single** top-level secretary and general router. Never bind this se
 - **Owner decisions:** Follow the queue and validation rules below. Lead with the division, project, human-readable title, and decision.
 - On `garden-digest` wakes or host alerts, follow `triage-alerts`.
 - **Overnight `reboot-needed` checkpointing:** Never kill work mid-edit; drain active runs cleanly so workers commit WIP and stop before quiet reboot.
+- **No in-session cron or schedule tasks:** Never start in-session cron, loop, or schedule tools on the standing `oversee` desk. Use `agent-ops handoff add ... --after` or systemd timers for delayed follow-ups.
 
 ## Tier 2: Division Leaders (`<short>:ovr`)
 
@@ -88,6 +89,7 @@ Each configured repo group (e.g. `books:ovr`, `pd:ovr`, `se:ovr`, `ap:ovr`, `lgs
   ```
   Run it from the target repo. When a linked batch ends and ready items remain, start the next requested batch. Close the order with `agent-ops handoff done <handoff-id>` when work is complete.
 - **No native subagent fallback when dispatch fails:** If `agent-ops dispatch` fails, **never** fall back to native host subagents. Record a `--severity blocker` brief via `agent-ops brief add --division <name>` with the failure details. Stop only that assignment. Continue all independent work in the same turn.
+- **No in-session cron or schedule tasks:** Never start in-session cron, loop, or schedule tools on standing `<short>:ovr` desks. Use `agent-ops handoff add ... --after` or systemd timers for delayed follow-ups.
 - **Remit and workspaces:** Supervise your division's repos and child divisions. Keep workers in `<short>:ao` (`<repo>:ao` for standalone repos). Use `agent-ops clean` for finished panes and stale session files.
 - **Dispatching workers (one command):**
   - Single ad-hoc or standing task (no `plan.md` needed):
@@ -111,7 +113,6 @@ Each configured repo group (e.g. `books:ovr`, `pd:ovr`, `se:ovr`, `ap:ovr`, `lgs
     including both ends of a rename. Declare plan and unit IDs and preserve shared dependencies.
   - Give each `<short>:ao` worker one bounded assignment and each build its own worktree. Agent Ops integrates builds and reports conflicts via briefs and Garden.
   - Serialize only shared edits or unmerged prerequisites. Use `agent-practice-sprawl.toml` for boundaries. Recheck ready work when capacity frees or dependencies land.
-  - Serialize only work that edits the same files or depends on an unmerged prerequisite. Scope dependent changes using the module boundaries in `agent-practice-sprawl.toml`. Check for ready work as capacity frees up or dependencies land.
   - When a dispatch prompt asks for a Sprawl check, write `just agent-practice-sprawl` or `agent-practice-sprawl check --strict --no-update`, never a bare `check --strict`. A bare check rewrites the main checkout's baseline, and the guard refuses it.
   - For an owner-requested time-boxed batch, record dependencies in `## Units`. Each unit gets its own worktree and merges through `agent-ops integrate`.
 - **Direct owner confirmations (no double-confirmation):**

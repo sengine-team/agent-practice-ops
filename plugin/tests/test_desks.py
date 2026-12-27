@@ -973,3 +973,15 @@ def test_sleep_owner_chats_closes_idle_division_chat_and_exempts_oversee(
     real = desk_sleep.sleep_owner_chats([divs["agent-practice"]], runner, opts)
     assert real == ["closed owner chat agent-practice-owner-chat (agent-practice)"]
     assert closed == ["wA1:c1"]
+
+
+def test_standing_desk_briefs_forbid_in_session_cron() -> None:
+    from agent_ops import oversee_target
+
+    div = divisions.Division("agent-practice")
+    for brief in (
+        oversee_target.general_target().brief,
+        oversee_target.division_brief(div, {"agent-practice": div}),
+    ):
+        assert "Never use in-session cron, loop, or schedule tools" in brief
+        assert "agent-ops handoff add --after" in brief

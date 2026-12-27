@@ -1108,3 +1108,16 @@ def test_delivery_keeps_a_recovery_request_for_an_unanswered_question() -> None:
         decision_queue.inspection_notice_state, now=101.0
     )
     assert ([notice.id for notice in delivered], failed) == ([item.id], [])
+
+
+def test_handoff_deliver_parser_accepts_urgent_flag() -> None:
+    import argparse
+
+    from agent_ops import handoff_delivery_args
+
+    parser = argparse.ArgumentParser()
+    handoff_delivery_args.configure_handoff_parser(parser)
+    args = parser.parse_args(["deliver", "--division", "ap", "--urgent"])
+    assert args.urgent is True
+    default_args = parser.parse_args(["deliver"])
+    assert default_args.urgent is False

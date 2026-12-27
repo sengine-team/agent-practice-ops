@@ -35,6 +35,12 @@ def deliver_idle(
         return _fail(req, f"no Herdr agent matched {req.target!r}")
     agent, target_herdr, _machine = found
     status = _msg.text_field(agent.get("agent_status")).lower() or "unknown"
+    if (
+        status,
+        agent.get("background_working"),
+        agent.get("interactive_ready"),
+    ) == ("working", True, True):
+        status = "idle"
     focused = agent.get("focused") is True
     name = _msg.text_field(agent.get("name")) or req.target
     if status == "working":
@@ -42,7 +48,7 @@ def deliver_idle(
     if focused or status in UNSAFE_PROMPT_STATES:
         state = "focused" if focused else status
         return _fail(req, f"{name} is {state}; refusing PTY prompt")
-    if status not in READY_PROMPT_STATES or agent.get("interactive_ready") is not True:
+    if (status in READY_PROMPT_STATES, agent.get("interactive_ready")) != (True, True):
         return _fail(req, f"{name} is not idle and interactive-ready")
     payload = f"{_msg.tagged_subject(req.subject, req.priority)}\n\n{req.body}"
     if err := prompt_agent(target_herdr, name, payload):

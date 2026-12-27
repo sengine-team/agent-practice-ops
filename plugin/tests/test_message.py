@@ -1308,3 +1308,31 @@ def test_oversee_info_is_a_passive_brief(
     assert (receipt["route"], receipt["brief_id"]) == ("brief", brief.id)
     assert (brief.title, brief.summary, brief.severity) == (title, summary, "info")
     assert not handoffs.list_handoffs("oversee", include_done=True)
+
+
+def test_deliver_idle_allows_background_working_when_interactive_ready(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_ops import message_idle
+    from agent_ops.commands import make_runner
+
+    bg_agent = worker_agent(status="working", ready=True) | {"background_working": True}
+    logdir = install_fakes(tmp_path, monkeypatch, agents=[bg_agent])
+    res = message_idle.deliver_idle(
+        DeliveryRequest(WORKER_NAME, SUBJECT, BODY), make_runner("herdr")
+    )
+    assert res.ok is True
+    assert _has(logdir, "herdr", ["agent", "prompt"])
+
+    focused_bg = bg_agent | {"focused": True}
+    _ = (logdir / "agents.json").write_text(
+        json.dumps({"result": {"agents": [focused_bg]}})
+    )
+    _ = (logdir / "agent.json").write_text(
+        json.dumps({"result": {"agent": focused_bg}})
+    )
+    refused = message_idle.deliver_idle(
+        DeliveryRequest(WORKER_NAME, SUBJECT, BODY), make_runner("herdr")
+    )
+    assert refused.ok is False
+    assert "focused" in refused.detail

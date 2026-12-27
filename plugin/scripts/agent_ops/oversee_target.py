@@ -120,6 +120,7 @@ _QUEUE_LOOP = (
     "Reuse the handoff ID on retries and track delivery until "
     "the owning lead acknowledges it. "
     "Continue with independent items while routed work runs and ask the next validated owner decision. "
+    "Never use in-session cron, loop, or schedule tools on standing oversee or division desks; use `agent-ops handoff add --after` or systemd timers instead. "
     "Carry unresolved decision IDs, answers, routing receipts, and knowledge references in the rotation handoff."
 )
 

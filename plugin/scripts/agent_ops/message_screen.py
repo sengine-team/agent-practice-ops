@@ -65,7 +65,7 @@ def draft_in_composer(screen: str) -> bool:
         return True
     parts = [lines[index][1:].strip()]
     for line in lines[index + 1 :]:
-        if not line or line.startswith("╰") or set(line) <= set("─-╭╰│╮╯═"):
+        if line.startswith("╰") or set(line) <= set("─-╭╰│╮╯═"):
             break
         parts.append(line)
     text = " ".join(parts).strip().lower()
@@ -83,7 +83,7 @@ def claude_queued(screen: str, payload: str = "") -> bool:
         return False
     queued, marker, _ = "\n".join(lines[index:]).partition("\n" + _CLAUDE_QUEUE)
     typed = "".join(queued[1:].split())
-    return bool(marker) and (not payload or typed == "".join(payload.split()))
+    return bool(marker) and "".join(payload.split()) in ("", typed)
 
 
 def force_observed(screen: Output, payload: str, *, retry: bool = False) -> bool:
@@ -109,6 +109,7 @@ class Typing:
     completion_seq: str
     history: int
     who: str
+    background_working: bool = False
 
 
 def _history_count(screen: str, text: str) -> int:
@@ -149,16 +150,32 @@ def typing_before(
         _field(agent, "completion_seq"),
         _history_count(recent, text),
         _who(agent),
+        agent.get("background_working") is True,
     )
 
 
+_STILL_WORKING = frozenset(
+    {
+        ("working", False, False),
+        ("working", False, True),
+        ("working", True, True),
+    }
+)
+
+
 def _turned(typing: Typing, agent: Mapping[str, object]) -> bool:
-    if _field(agent, "agent_status") == "working":
+    status = _field(agent, "agent_status")
+    state = (
+        typing.status,
+        typing.background_working,
+        agent.get("background_working") is True,
+    )
+    if status == "working" and state not in _STILL_WORKING:
         return True
     if _field(agent, "completion_seq") != typing.completion_seq:
         return True
     # Focusing a finished pane turns done into idle without starting anything.
-    viewed = (typing.status, _field(agent, "agent_status")) == ("done", "idle")
+    viewed = (typing.status, status) == ("done", "idle")
     return not viewed and _field(agent, "state_change_seq") != typing.state_seq
 
 
@@ -211,6 +228,7 @@ def load_typing(path: Path) -> Typing | None:
             str(row.get("completion_seq", "")),
             int(str(row.get("history", 0))),
             str(row.get("who", "")),
+            row.get("background_working") is True,
         )
     except (OSError, ValueError):
         return None

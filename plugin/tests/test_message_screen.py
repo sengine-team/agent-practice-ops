@@ -67,3 +67,52 @@ def test_alert_clock_runs_on_only_for_the_same_mail(
     pane = (BEFORE, EMPTY)
     again = message_screen.typing_before(ids, TEXT, pane, prior=_typing(), now=99.0)
     assert again.first == first
+
+
+@pytest.mark.parametrize(
+    ("before_bg", "change", "screen", "started"),
+    [
+        (True, {}, EMPTY, False),
+        (True, {"background_working": False}, EMPTY, True),
+        (True, {"completion_seq": 8}, EMPTY, True),
+        (True, {"state_change_seq": 5}, EMPTY, True),
+        (True, {}, "\u276f Agent Ops: check\n  the mount.\n\u276f \n", True),
+        (False, {}, EMPTY, False),
+        (False, {"state_change_seq": 5}, EMPTY, True),
+    ],
+)
+def test_turn_evidence_from_working_avoids_false_positive(
+    before_bg: bool,
+    change: dict[str, object],
+    screen: str,
+    started: bool,
+) -> None:
+    before: dict[str, object] = {
+        "agent_status": "working",
+        "background_working": before_bg,
+        "state_change_seq": 4,
+        "completion_seq": 7,
+    }
+    typing = message_screen.typing_before(
+        ("h-1",), TEXT, (before, EMPTY), prior=None, now=10.0
+    )
+    result = CommandResult(0, screen)
+    assert (
+        message_screen.turn_started(typing, before | change, result, result) is started
+    )
+
+
+def test_saved_typing_round_trips_background_working(tmp_path: Path) -> None:
+    before: dict[str, object] = {
+        "agent_status": "working",
+        "background_working": True,
+        "state_change_seq": 4,
+        "completion_seq": 7,
+    }
+    typing = message_screen.typing_before(
+        ("h-1",), TEXT, (before, EMPTY), prior=None, now=10.0
+    )
+    path = tmp_path / "sys.typing"
+    message_screen.save_typing(path, typing)
+    assert message_screen.load_typing(path) == typing
+    assert typing.background_working is True

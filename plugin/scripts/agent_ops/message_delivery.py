@@ -208,6 +208,8 @@ def flush_pointers(
     only: str = "",
     herdr: Runner | None = None,
     hold_paused: tuple[str, ...] = (),
+    *,
+    urgent: bool = False,
 ) -> list[PointerResult]:
     """Type owed inbox pointers into idle, empty desks; ``only`` names one queue."""
     runner = make_runner("herdr") if herdr is None else herdr
@@ -231,6 +233,7 @@ def flush_pointers(
             lambda q, ids: wake.prompt_with_watermark(q, ids, lambda: ""),
             wake.forget_notified,
             deadline,
+            urgent=urgent,
         )
         with wake.pointer_lock(queue):
             results.extend(message_hold.flush(desks, queue, keep))
