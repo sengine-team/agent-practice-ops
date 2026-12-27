@@ -2,7 +2,7 @@
 kind: feature
 status: active
 date: 2026-12-11
-last_verified: 2026-12-22
+last_verified: 2026-12-27
 actors: [human, llm]
 surfaces: [cli]
 ---
@@ -16,7 +16,7 @@ Eligible integration branches publish automatically to `origin`.
 
 - **Kind:** feature
 - **Status:** active
-- **Last verified:** 2026-12-22
+- **Last verified:** 2026-12-27
 - **Read when:** running `agent-ops pipeline` to chain a build worker, reviewer, and fast-forward landing without
   manual polling.
 - **Search terms:** agent-ops pipeline, build review land, fast-forward merge, --push, --review-kind, --review-model,
@@ -82,6 +82,11 @@ waits with an error naming the setting. A plain `git push` outside Agent Ops is 
   pipeline refuses to merge and leaves the worktree intact.
 - Workers cannot invoke `agent-ops pipeline`; the orchestrator guard restricts it to operator and standing leader
   shells.
+- An orphaned pending verification batch on `master` can be cleared with
+  `agent-ops verify-batch clear [--repo PATH]`. It requires a clean working tree and refuses if any pending batch
+  commit is already an ancestor of `master` HEAD. When safe, it archives active batch events under the batch
+  folder's `archive/` directory and appends a terminal `stale-cleared` marker. Repeated held-batch blocker briefs
+  for the same held commit tip reuse an open brief and enforce a 30-minute cooldown.
 
 ## Verification
 
