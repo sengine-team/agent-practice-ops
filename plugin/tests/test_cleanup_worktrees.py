@@ -460,18 +460,24 @@ def test_dirty_report_closed_with_evidence_is_not_refiled_until_state_changes(
     _init_repo(repo)
     tree = _add_worktree(repo, "run-r-ended-u1", "run/r-ended/u1", commit_file="a")
 
-    [bare] = _sweep(state, repo).dirty_brief_ids
-    _ = briefs.resolve_brief(bare, state_dir=state)
-    [refiled] = _sweep(state, repo).dirty_brief_ids
+    base_now = 10_000.0
+    [bare] = _sweep(state, repo, now=base_now).dirty_brief_ids
+    _ = briefs.resolve_brief(bare, now=base_now, state_dir=state)
+    # Bare resolve cools down instead of ping-ponging 2 minutes later.
+    assert _sweep(state, repo, now=base_now + 120.0).dirty_brief_ids == ()
+    # After the bounded cooldown expires, an unchanged bare-resolved state refiles.
+    after_cooldown = base_now + dirty_report.RESOLVED_COOLDOWN_SECONDS + 1.0
+    [refiled] = _sweep(state, repo, now=after_cooldown).dirty_brief_ids
     assert refiled != bare
 
     evidence = f"Checked {refiled}: the commit is expected; leave the worktree."
     note = briefs.BriefInput("oversee", "Dirty report closed", evidence, "info")
-    _ = briefs.add_brief(note, state_dir=state)
-    _ = briefs.resolve_brief(refiled, state_dir=state)
+    _ = briefs.add_brief(note, now=after_cooldown, state_dir=state)
+    _ = briefs.resolve_brief(refiled, now=after_cooldown, state_dir=state)
+    far_future = after_cooldown + dirty_report.RESOLVED_COOLDOWN_SECONDS * 10
     assert (
-        _sweep(state, repo).dirty_brief_ids,
-        _sweep(state, repo).dirty_brief_ids,
+        _sweep(state, repo, now=after_cooldown + 120.0).dirty_brief_ids,
+        _sweep(state, repo, now=far_future).dirty_brief_ids,
     ) == (
         (),
         (),
@@ -481,7 +487,7 @@ def test_dirty_report_closed_with_evidence_is_not_refiled_until_state_changes(
     (tree / "b").write_text("more\n", encoding="utf-8")
     _git(tree, "add", "b")
     _git(tree, "commit", "-qm", "add b")
-    [changed] = _sweep(state, repo).dirty_brief_ids
+    [changed] = _sweep(state, repo, now=far_future + 10.0).dirty_brief_ids
     [report] = _open_dirty(state)
     assert (report.id, "unmerged=2" in report.summary) == (changed, True)
 
@@ -1224,3 +1230,58 @@ def test_dirty_report_skips_active_dispatches_and_dedupes_unchanged_worktrees(
     )
     assert repeat.brief_id == first.brief_id
     assert len(_open_dirty(state)) == 1
+
+
+@pytest.mark.parametrize("scope", ["panes", "worktrees"])
+def test_resolved_dirty_alert_cools_down_until_fingerprint_changes_or_expiry(
+    tmp_path: Path, scope: str
+) -> None:
+    state, repo = tmp_path / "state", tmp_path / "demo"
+    state.mkdir()
+    _init_repo(repo)
+    item = dirty_report.DirtyItem(
+        "alpha", "demo", str(repo), "master", "1 tracked (a.py)", "1 file changed", 0
+    )
+    t0 = 20_000.0
+    [first] = dirty_report.report_dirty_items(
+        [item], scope=scope, state_dir=state, now=t0
+    )
+    _ = briefs.resolve_brief(first.brief_id, now=t0, state_dir=state)
+
+    # Same fingerprint within cooldown: suppressed across both scopes.
+    assert (
+        dirty_report.report_dirty_items(
+            [item], scope=scope, state_dir=state, now=t0 + 120.0
+        )
+        == ()
+    )
+    other_scope = "worktrees" if scope == "panes" else "panes"
+    assert (
+        dirty_report.report_dirty_items(
+            [item], scope=other_scope, state_dir=state, now=t0 + 120.0
+        )
+        == ()
+    )
+
+    # Fingerprint change during cooldown: re-alerts immediately.
+    changed = dirty_report.DirtyItem(
+        "alpha",
+        "demo",
+        str(repo),
+        "master",
+        "2 tracked (a.py, b.py)",
+        "2 files changed",
+        0,
+    )
+    [re_alert] = dirty_report.report_dirty_items(
+        [changed], scope=scope, state_dir=state, now=t0 + 180.0
+    )
+    assert re_alert.brief_id != first.brief_id
+    _ = briefs.resolve_brief(re_alert.brief_id, now=t0 + 180.0, state_dir=state)
+
+    # After cooldown expires with unchanged fingerprint: re-alerts again.
+    t_expired = t0 + 180.0 + dirty_report.RESOLVED_COOLDOWN_SECONDS + 1.0
+    [after_expiry] = dirty_report.report_dirty_items(
+        [changed], scope=scope, state_dir=state, now=t_expired
+    )
+    assert after_expiry.brief_id != re_alert.brief_id

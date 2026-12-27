@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import time
 from typing import TYPE_CHECKING
 
 from agent_ops import divisions
@@ -16,6 +17,7 @@ if TYPE_CHECKING:
     from agent_ops.dirty_inspect import DirtyItem
 
 HANDOFF_TITLE = "Garden: dirty checkouts"
+RESOLVED_COOLDOWN_SECONDS = 3600.0
 STATUS_FAILED = "?? <git-status-failed>"
 _READ_ONLY = ("--no-optional-locks", "-c", "color.ui=never")
 _SAMPLE_LIMIT = 3
@@ -63,11 +65,24 @@ def format_item(x: DirtyItem) -> str:
     )
 
 
-def closed_lines(reports: Sequence[Brief], every: Sequence[Brief]) -> set[str]:
-    """Item lines of resolved ``reports`` whose id another brief cites as evidence."""
+def closed_lines(
+    reports: Sequence[Brief],
+    every: Sequence[Brief],
+    *,
+    now: float | None = None,
+    cooldown: float = RESOLVED_COOLDOWN_SECONDS,
+) -> set[str]:
+    """Item lines of resolved ``reports`` suppressed by evidence or cooldown."""
+    moment = time.time() if now is None else now
     ids = {b.id for b in reports}
     cited = {i for b in every if b.id not in ids for i in _ID_RE.findall(b.summary)}
-    done = (b.summary for b in reports if b.resolved is not None and b.id in cited)
+    done = (
+        b.summary
+        for b in reports
+        if b.resolved is not None
+        and b.merged_into is None
+        and (b.id in cited or (moment - b.resolved) < cooldown)
+    )
     return {ln for text in done for ln in text.splitlines() if ln.startswith("- [")}
 
 

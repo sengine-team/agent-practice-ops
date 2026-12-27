@@ -483,9 +483,19 @@ def test_clean_routes_dirty_reports_to_division_lead_and_oversee_fallback(
         ("wS:p3",),
         1,
     )
-    _ = briefs.resolve_brief(by_div["sys"].id, state_dir=st_dir)
+    _ = briefs.resolve_brief(by_div["sys"].id, now=1011.0, state_dir=st_dir)
+    assert (
+        dirty_report.report_dirty_items(
+            [item], scope="panes", state_dir=st_dir, now=1012.0
+        )
+        == ()
+    )
+    assert briefs.list_briefs("sys", state_dir=st_dir) == []
     _ = dirty_report.report_dirty_items(
-        [item], scope="panes", state_dir=st_dir, now=1012.0
+        [item],
+        scope="panes",
+        state_dir=st_dir,
+        now=1011.0 + dirty_report.RESOLVED_COOLDOWN_SECONDS + 1.0,
     )
     assert len(briefs.list_briefs("sys", state_dir=st_dir)) == 1
     assert not (st_dir / "handoffs").exists()

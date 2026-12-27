@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 DirtyItem = dirty_inspect.DirtyItem
 InspectHints = dirty_inspect.InspectHints
 HANDOFF_TITLE = dirty_format.HANDOFF_TITLE
+RESOLVED_COOLDOWN_SECONDS = dirty_format.RESOLVED_COOLDOWN_SECONDS
 dirty_receipt = dirty_format.dirty_receipt
 no_pycache = dirty_format.no_pycache
 inspect_dirty_path = dirty_inspect.inspect_dirty_path
@@ -69,18 +70,23 @@ def _sync_brief(
 ) -> briefs.Brief:
     (division, repo, tag), (state_dir, now) = target, store
     same = next((b for b in existing if b.summary == summary), None)
-    for brief in existing:
-        if same is None or brief.id != same.id:
-            _ = briefs.resolve_brief(brief.id, now=now, state_dir=state_dir)
     item = briefs.BriefInput(division, HANDOFF_TITLE, summary, "blocker", repo, tag)
-    return same or briefs.add_brief(item, now=now, state_dir=state_dir, reuse_open=True)
+    winner = same or briefs.add_brief(
+        item, now=now, state_dir=state_dir, reuse_open=True
+    )
+    for brief in existing:
+        if brief.id != winner.id:
+            _ = briefs.resolve_brief(
+                brief.id, now=now, state_dir=state_dir, merged_into=winner.id
+            )
+    return winner
 
 
 def _open_state(
-    tag: str, full: bool, state_dir: Path | None
+    tag: str, full: bool, state_dir: Path | None, now: float | None
 ) -> tuple[set[str], dict[str, list[briefs.Brief]], set[str]]:
     """Paths other open dirty blockers cover, this full scope's own open briefs,
-    and item lines of dirty blockers closed with evidence."""
+    and item lines of resolved dirty blockers suppressed by evidence or cooldown."""
     covered: set[str] = set()
     mine: dict[str, list[briefs.Brief]] = {}
     every = briefs.list_briefs(include_resolved=True, state_dir=state_dir)
@@ -93,7 +99,7 @@ def _open_state(
                 dirty_inspect.canon_path(m.group(1))
                 for m in _PATH_RE.finditer(b.summary)
             )
-    return covered, mine, dirty_format.closed_lines(dirty, every)
+    return covered, mine, dirty_format.closed_lines(dirty, every, now=now)
 
 
 def _group_items(
@@ -139,7 +145,7 @@ def report_dirty_items(
     if dry_run:
         return ()
     tag, full, store = f"{_TAG}{scope}", scope == "worktrees", (state_dir, now)
-    covered, mine, closed = _open_state(tag, full, state_dir)
+    covered, mine, closed = _open_state(tag, full, state_dir, now)
     active = dirty_inspect.active_worktrees(state_dir) if full else ()
     grouped = _group_items(items, covered, closed, active)
     for brief in (b for d, bs in mine.items() if d not in grouped for b in bs):
