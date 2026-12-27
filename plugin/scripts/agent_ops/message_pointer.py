@@ -17,6 +17,7 @@ from agent_ops.message_focus_idle import (
     clear_focus,
     ready_focus_state,
     survey_hold,
+    urgent_hold,
 )
 from agent_ops.message_focus_idle import (
     idle_hold as idle_hold,
@@ -55,6 +56,7 @@ class Desks[R: HerdrRun]:
     record: Callable[[str, tuple[str, ...]], object]
     forget: Callable[[str, tuple[str, ...]], object]
     deadline: float = float("inf")
+    urgent: bool = False
 
 
 @dataclass(frozen=True)
@@ -207,8 +209,12 @@ def _type_pointer[R: HerdrRun](
         return _sent(desks, queue, name, tuple(prior.ids.split()))
     ready = agent.get("interactive_ready") is True
     focus_state = ready_focus_state(mark, ready=ready)
-    hold = idle_hold(name, agent, target_herdr, focus_state=focus_state)
-    if not hold and not ready:
+    hold = (
+        urgent_hold(name, agent, target_herdr, focus_state=focus_state)
+        if desks.urgent
+        else idle_hold(name, agent, target_herdr, focus_state=focus_state)
+    )
+    if not hold and not ready and not desks.urgent:
         hold = f"{name} is not interactive-ready; held until it is"
     if hold:
         return PointerResult(queue, name, False, hold)

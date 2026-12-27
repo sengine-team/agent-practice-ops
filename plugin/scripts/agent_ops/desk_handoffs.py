@@ -69,12 +69,17 @@ def notify(args: Namespace, moment: float) -> tuple[str, int]:
         )
         print(f"Inbox queued: {len(unread)} eligible unread notice(s).")
         texts = division_pause.timed_hold(getattr(args, "timed", False) is True)
-        results = _delivery.flush_pointers(division, hold_paused=texts)
+        urgent = getattr(args, "urgent", False) is True
+        results = (
+            _delivery.flush_pointers(division, hold_paused=texts, urgent=True)
+            if urgent
+            else _delivery.flush_pointers(division, hold_paused=texts)
+        )
         for result in results:
             if not result.typed and result.detail.startswith("no Herdr agent matched"):
                 _ = desk_hook.wake(result.queue, "inbox")
         if not division or division == divisions.OVERSEE_DIVISION:
-            results += flush_oversee(moment)
+            results += flush_oversee(moment, urgent=urgent)
         print(f"Pane notified: {sum(r.typed for r in results)} pointer(s).")
         for result in results:
             print(f"  {_ptr.summary(result)}")
@@ -90,7 +95,11 @@ def _enabled(owed: bool) -> bool:
 
 
 def flush_oversee(
-    moment: float | None = None, *, herdr: Runner | None = None, realert: str = ""
+    moment: float | None = None,
+    *,
+    herdr: Runner | None = None,
+    realert: str = "",
+    urgent: bool = False,
 ) -> list[_ptr.PointerResult]:
     queue, ts = divisions.OVERSEE_DIVISION, time.time() if moment is None else moment
     mark = wake.pointer_mark(queue).with_suffix(".oversee-owed")
@@ -104,7 +113,7 @@ def flush_oversee(
             unread = tuple(
                 i.id for i in inbox if i.delivered is None and i.done is None
             )
-            return _notify_oversee(mark, unread, token, batch, runner)
+            return _notify_oversee(unread, token, batch, runner, urgent=urgent)
     # A pointer that is off owes no alert.
     _ptr.release(mark, queue, wake.forget_notified)
     mark.with_suffix(".typing").unlink(missing_ok=True)
@@ -113,13 +122,15 @@ def flush_oversee(
 
 
 def _notify_oversee(
-    mark: Path,
     unread_ids: tuple[str, ...],
     owed_token: str,
     batch: _ptr.UnreadBatch,
     herdr: Runner,
+    *,
+    urgent: bool = False,
 ) -> list[_ptr.PointerResult]:
     queue = divisions.OVERSEE_DIVISION
+    mark = wake.pointer_mark(queue).with_suffix(".oversee-owed")
     owed = bool(owed_token)
     wake.keep_mark(mark, owed_token or queue)
     desks = _ptr.Desks[Runner](
@@ -143,6 +154,7 @@ def _notify_oversee(
             queue, ids, lambda: "", unread_ids=unread_ids
         ),
         forget=wake.forget_notified,
+        urgent=urgent,
     )
     return _ptr.flush(desks, queue)
 

@@ -1908,3 +1908,81 @@ def test_resending_a_capped_wake_says_the_limit_is_reached(
 
     assert len(desk.prompts()) == sent
     assert "reached its send limit" in out
+
+
+def test_background_working_with_interactive_ready_is_idle_eligible() -> None:
+    bg_agent: dict[str, object] = {
+        "name": "ovr-sys",
+        "agent_status": "working",
+        "background_working": True,
+        "interactive_ready": True,
+        "focused": False,
+    }
+
+    def empty(_args: list[str]) -> CommandResult:
+        return CommandResult(0, EMPTY)
+
+    assert message_focus_idle.idle_hold("ovr-sys", bg_agent, empty) == ""
+    assert "draft" in message_focus_idle.idle_hold(
+        "ovr-sys", bg_agent, lambda _args: CommandResult(0, DRAFT)
+    )
+    assert "session-rating" in message_focus_idle.idle_hold(
+        "ovr-sys", bg_agent, lambda _args: CommandResult(0, SURVEY)
+    )
+    assert "focused" in message_focus_idle.idle_hold(
+        "ovr-sys", bg_agent | {"focused": True}, empty
+    )
+    assert "working" in message_focus_idle.idle_hold(
+        "ovr-sys", bg_agent | {"background_working": False}, empty
+    )
+    assert "working" in message_focus_idle.idle_hold(
+        "ovr-sys", bg_agent | {"interactive_ready": False}, empty
+    )
+
+
+def test_urgent_idle_hold_bypasses_working_and_focus_but_respects_draft_and_survey() -> (
+    None
+):
+    busy_focused: dict[str, object] = {
+        "name": "ovr-sys",
+        "agent_status": "working",
+        "background_working": False,
+        "interactive_ready": False,
+        "focused": True,
+    }
+    assert (
+        message_focus_idle.urgent_hold(
+            "ovr-sys", busy_focused, lambda _args: CommandResult(0, EMPTY)
+        )
+        == ""
+    )
+    assert "draft" in message_focus_idle.urgent_hold(
+        "ovr-sys", busy_focused, lambda _args: CommandResult(0, DRAFT)
+    )
+    assert "session-rating" in message_focus_idle.urgent_hold(
+        "ovr-sys", busy_focused, lambda _args: CommandResult(0, SURVEY)
+    )
+
+
+def test_handoff_deliver_urgent_bypasses_working_and_focus_holds(
+    desk: Desk, capsys: Cap, monkeypatch: MP
+) -> None:
+    _no_wait(monkeypatch)
+    _ = handoffs.add_handoff(
+        handoffs.HandoffInput("sysadmin", "Urgent check", "Act now")
+    )
+    desk.set(status="working", focused=True, ready=False, screen=DRAFT)
+    assert cli.main(["handoff", "deliver", "--division", "sysadmin", "--urgent"]) == 0
+    assert "draft" in capsys.readouterr().out
+    assert desk.prompts() == []
+
+    desk.set(status="working", focused=True, ready=False, screen=SURVEY)
+    assert cli.main(["handoff", "deliver", "--division", "sysadmin", "--urgent"]) == 0
+    assert "session-rating" in capsys.readouterr().out
+    assert desk.prompts() == []
+
+    desk.set(status="working", focused=True, ready=False, screen=EMPTY)
+    assert cli.main(["handoff", "deliver", "--division", "sysadmin", "--urgent"]) == 0
+    out = capsys.readouterr().out
+    assert "Pane notified: 1 pointer(s)." in out
+    assert len(desk.prompts()) == 1

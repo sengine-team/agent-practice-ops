@@ -81,3 +81,8 @@ def configure_handoff_parser(cmd: argparse.ArgumentParser) -> None:
         action="store_true",
         help="a timer's pass: type no ordinary work into paused desks",
     )
+    _ = del_cmd.add_argument(
+        "--urgent",
+        action="store_true",
+        help="bypass working and focus-idle holds while respecting composer drafts and surveys",
+    )

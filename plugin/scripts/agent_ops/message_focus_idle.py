@@ -154,6 +154,22 @@ def survey_hold(name: str, screen: str, *, draft: bool) -> str:
     )
 
 
+def urgent_hold(
+    target: str,
+    agent: Mapping[str, object],
+    herdr: Callable[[list[str]], Output],
+    *,
+    focus_state: Path | None = None,
+) -> str:
+    """Bypass working/focus holds for --urgent delivery while keeping draft/survey safety."""
+    name = agent_text(agent, "name") or target
+    clear_focus(focus_state)
+    screen = herdr(["agent", "read", name, "--source", "visible"])
+    if screen.returncode != 0:
+        return unreadable_hold(name, focused=False)
+    return survey_hold(name, screen.stdout, draft=draft_in_composer(screen.stdout))
+
+
 def idle_hold(
     target: str,
     agent: Mapping[str, object],
@@ -165,7 +181,17 @@ def idle_hold(
     """Return why ``agent`` must not be typed into now, or "" when it is safe."""
     status = agent_text(agent, "agent_status").lower() or "unknown"
     name = agent_text(agent, "name") or target
-    if status not in {"idle", "done"}:
+    effective = (
+        "idle"
+        if (
+            status,
+            agent.get("background_working"),
+            agent.get("interactive_ready"),
+        )
+        == ("working", True, True)
+        else status
+    )
+    if effective not in {"idle", "done"}:
         clear_focus(focus_state)
         return f"{name} is {status}; held until the pane is idle"
     focused = agent.get("focused") is True
