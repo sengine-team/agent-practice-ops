@@ -23,7 +23,7 @@ from agent_ops.jsontypes import JsonObject, loads_object
 
 if TYPE_CHECKING:
     from argparse import Namespace
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
     from pathlib import Path
 
 
@@ -35,9 +35,18 @@ def _oversee_owed(mark: Path) -> str:
     return token if token in ("chat", "wake") else ""
 
 
+def _wake_missing_desks(results: Sequence[_ptr.PointerResult]) -> dict[str, str]:
+    return {
+        r.queue: desk_hook.wake(r.queue, "inbox")
+        for r in results
+        if all((not r.typed, r.detail.startswith("no Herdr agent matched")))
+    }
+
+
 def flush_oversee_wake(moment: float) -> None:
     """The timers' pass over every desk; paused divisions' work stays owed."""
-    _ = _delivery.flush_pointers(hold_paused=division_pause.TIMED_NOTICES)
+    results = _delivery.flush_pointers(hold_paused=division_pause.TIMED_NOTICES)
+    _ = _wake_missing_desks(results)
     _ = flush_oversee(moment)
 
 
@@ -75,14 +84,14 @@ def notify(args: Namespace, moment: float) -> tuple[str, int]:
             if urgent
             else _delivery.flush_pointers(division, hold_paused=texts)
         )
-        for result in results:
-            if not result.typed and result.detail.startswith("no Herdr agent matched"):
-                _ = desk_hook.wake(result.queue, "inbox")
+        wake_outcomes = _wake_missing_desks(results)
         if not division or division == divisions.OVERSEE_DIVISION:
             results += flush_oversee(moment, urgent=urgent)
         print(f"Pane notified: {sum(r.typed for r in results)} pointer(s).")
         for result in results:
-            print(f"  {_ptr.summary(result)}")
+            out = wake_outcomes.get(result.queue, "")
+            suffix = f" [wake: {out}]" * bool(out)
+            print(f"  {_ptr.summary(result)}{suffix}")
     except (handoffs.MigrationError, OSError) as exc:
         print(f"agent-ops: {exc}", file=sys.stderr)
         return division, 1

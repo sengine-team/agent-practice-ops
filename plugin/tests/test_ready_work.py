@@ -833,3 +833,33 @@ def test_wake_idle_ready_retires_superseded_and_stale_unread_notices(
     )
     assert desk_ready.wake_idle_ready("ap", NOW + 20, herdr=idle) == []
     assert getattr(handoffs.find_handoff(newer.id), "done", None) == NOW + 20
+
+
+def test_awake_idle_desk_renudges_after_cooldown_when_zero_workers_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, with_worker: Runner
+) -> None:
+    repo = _init_repo(tmp_path / "repo")
+    _, loaded = _divs(repo)
+    _commit_plan(repo, "a.md", "---\nkind: plan\nstatus: active\n---\n", NOW - 600)
+    monkeypatch.setattr(divisions, "load_divisions", lambda *_a, **_k: loaded)
+    idle = _herdr_runner([{"name": "ovr-ap", "agent_status": "idle"}])
+
+    assert desk_ready.wake_idle_ready("ap", NOW, herdr=idle) == ["agent-practice"]
+    [first] = [
+        h
+        for h in handoffs.list_handoffs("agent-practice", inbox=True)
+        if h.done is None
+    ]
+    assert handoffs.acknowledge(first, now=NOW + 5) is not None
+
+    # Quiet before IDLE_RENUDGE_COOLDOWN_S elapses.
+    before = NOW + desk_ready.IDLE_RENUDGE_COOLDOWN_S - 10
+    assert desk_ready.wake_idle_ready("ap", before, herdr=idle) == []
+
+    # Suppressed while a worker is running even after cooldown elapses.
+    after = NOW + desk_ready.IDLE_RENUDGE_COOLDOWN_S + 10
+    assert desk_ready.wake_idle_ready("ap", after, herdr=with_worker) == []
+
+    # Re-nudges once with 0 workers running after cooldown elapses.
+    assert desk_ready.wake_idle_ready("ap", after + 5, herdr=idle) == ["agent-practice"]
+    assert desk_ready.wake_idle_ready("ap", after + 65, herdr=idle) == []
