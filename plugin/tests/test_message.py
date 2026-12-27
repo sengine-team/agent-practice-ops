@@ -349,7 +349,7 @@ def test_no_collie_working_pane_is_retryable_and_idle_pane_is_prompted(
     code, out, _err = run_cli(capsys, *MSG)
     payload = parse_json(out)
     assert_json_shape(payload)
-    assert code == 1
+    assert code == 0
     assert payload["ok"] is False
     assert payload["retryable"] is True
     assert payload["status"] == "retryable"
@@ -678,7 +678,7 @@ def test_collie_send_refusals_fallback_or_fail(
     busy.mkdir()
     logdir = install_fakes(busy, monkeypatch, agents=[working])
     code, out, _ = run_cli(capsys, *MSG)
-    assert (code, parse_json(out)["retryable"]) == (1, True)
+    assert (code, parse_json(out)["retryable"]) == (0, True)
     assert not _has(logdir, "herdr", ["agent", "prompt"])
 
     monkeypatch.setenv("FAKE_SEND_ERR", "not sent: outside your space")

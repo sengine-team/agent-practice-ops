@@ -186,7 +186,7 @@ def _emit_result(res: MessageResult, *, json_out: bool = False) -> int:
         if LIMIT_NOTE in res.detail:
             _out(LIMIT_NOTE)
         return 0
-    _err(res.detail)
+    (_out, _err)[bool(res.exit_code)](res.detail)
     return res.exit_code
 
 
