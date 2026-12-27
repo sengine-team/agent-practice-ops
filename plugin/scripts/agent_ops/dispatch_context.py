@@ -184,3 +184,13 @@ def provisional_local(
     launch = tuple(map(row.get, ("machine", "agent", "agent_kind", "pane")))
     prompt = prompts.prompts_dir() / f"dispatch-{ident}.md"
     return all((not bound, launch == ("local", "", "", ""), not prompt.exists()))
+
+
+def archivable_remote(row: Mapping[str, object], *, remote_status: str | None) -> bool:
+    """Recognize a closed or incomplete remote launch record safe to archive."""
+    machine = row.get("machine")
+    if not isinstance(machine, str) or not machine or machine == "local":
+        return False
+    if row.get("launching") is True or remote_status == "active":
+        return False
+    return remote_status == "closed" or row.get("agent_kind") in ("", "failed")

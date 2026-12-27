@@ -39,6 +39,7 @@ if TYPE_CHECKING:
 from agent_ops.dispatch_retire_cli import cmd_retire as cmd_retire
 
 type ArchiveEvidence = Callable[[str, Mapping[str, object], Path, Path, str], str]
+type RemoteStatuses = Callable[[Path], Mapping[str, str]]
 
 GUARD = "dispatch-cleanup"
 
@@ -142,8 +143,33 @@ class _SubParsers(Protocol):
     def add_parser(self, name: str, *, help: str) -> argparse.ArgumentParser: ...
 
 
+def _validate_archivable(
+    ident: str,
+    row: Mapping[str, object] | None,
+    raw_repo: str,
+    remote_status: str | None,
+) -> Mapping[str, object]:
+    if row is None or row.get("repo") != raw_repo or row.get("dispatch_id") != ident:
+        raise ValueError(f"{ident} has invalid launch metadata")
+    if dispatch_worktree_store.find_worktree(ident) is not None:
+        raise ValueError(f"{ident} has a worktree record")
+    if merge_holds.fenced(ident):
+        raise ValueError(f"{ident} has an active retirement hold")
+    if not (
+        dispatch_context.provisional_local(ident, row, bound=remote_status is not None)
+        or dispatch_context.archivable_remote(row, remote_status=remote_status)
+    ):
+        raise ValueError(
+            f"{ident} is not an unbound local or closed remote launch record"
+        )
+    return row
+
+
 def archive_record(
-    ident: str, evidence: str, file_evidence: ArchiveEvidence
+    ident: str,
+    evidence: str,
+    file_evidence: ArchiveEvidence,
+    remote_statuses: RemoteStatuses | None = None,
 ) -> tuple[Path, str]:
     """Move a verified provisional launch record after filing its evidence."""
     if re.fullmatch(r"d-[0-9]{8}-[0-9]{4}-[0-9a-f]{4}", ident) is None:
@@ -161,27 +187,29 @@ def archive_record(
         archive = state / "dispatch-archive" / source.name
         if archive.exists() or archive.is_symlink():
             raise ValueError(f"archive already exists at {archive}")
-        row = loads_object(source.read_text(encoding="utf-8"))
-        if (
-            row is None
-            or row.get("repo") != raw_repo
-            or row.get("dispatch_id") != ident
-        ):
-            raise ValueError(f"{ident} has invalid launch metadata")
-        if dispatch_worktree_store.find_worktree(ident) is not None:
-            raise ValueError(f"{ident} has a worktree record")
-        if not dispatch_context.provisional_local(ident, row):
-            raise ValueError(f"{ident} is not an unbound local launch record")
+        remote_status = remote_statuses(repo).get(ident) if remote_statuses else None
+        row = _validate_archivable(
+            ident,
+            loads_object(source.read_text(encoding="utf-8")),
+            raw_repo,
+            remote_status,
+        )
         brief = file_evidence(ident, row, repo, archive, evidence)
         archive.parent.mkdir(parents=True, exist_ok=True)
         _ = source.rename(archive)
         return archive, brief
 
 
-def cmd_archive_args(args: argparse.Namespace, file_evidence: ArchiveEvidence) -> int:
+def cmd_archive_args(
+    args: argparse.Namespace,
+    file_evidence: ArchiveEvidence,
+    remote_statuses: RemoteStatuses | None = None,
+) -> int:
     """Archive one provisional dispatch and file its evidence."""
     try:
-        archive, brief = archive_record(args.dispatch_id, args.evidence, file_evidence)
+        archive, brief = archive_record(
+            args.dispatch_id, args.evidence, file_evidence, remote_statuses
+        )
     except (OSError, ValueError) as exc:
         _ = sys.stderr.write(f"agent-ops: {exc}\n")
         return 1
@@ -198,7 +226,8 @@ def register(sub: _SubParsers) -> None:
     _ = retire.add_argument("ids", nargs="*")
     _ = retire.add_argument("--apply", action="store_true")
     archive = sub.add_parser(
-        "dispatch-archive", help="archive an unbound local launch record"
+        "dispatch-archive",
+        help="archive an unbound local or closed remote launch record",
     )
     _ = archive.add_argument("dispatch_id", metavar="DISPATCH_ID")
     _ = archive.add_argument(

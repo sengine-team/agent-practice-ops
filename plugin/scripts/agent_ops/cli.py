@@ -469,15 +469,28 @@ def _file_dispatch_archive_evidence(
     archive: Path,
     evidence: str,
 ) -> str:
-    if ident in offload.return_statuses(repo):
+    remote_status = offload.return_statuses(repo).get(ident)
+    machine = row.get("machine")
+    if machine == "local" and remote_status is not None:
         raise ValueError(f"{ident} has an offload record")
+    if remote_status == "active":
+        raise ValueError(f"{ident} has an active offload record")
     division = row.get("division")
     if not isinstance(division, str) or not division.strip():
         raise ValueError(f"{ident} has no recorded division")
+    if machine == "local":
+        detail = (
+            "The local record has empty agent, agent kind and pane fields. "
+            f"No dispatch prompt, worktree record or offload record exists for {ident}."
+        )
+    else:
+        detail = (
+            f"Remote launch record on {machine} "
+            f"(offload status: {remote_status or 'none'})."
+        )
     summary = (
-        f"Requested archive destination: {archive}. The local record has empty agent, "
-        "agent kind and pane fields. No dispatch prompt, worktree record or "
-        f"offload record exists for {ident}. Operator evidence: {evidence.strip()}"
+        f"Requested archive destination: {archive}. {detail} "
+        f"Operator evidence: {evidence.strip()}"
     )
     filed = briefs.add_brief(
         briefs.BriefInput(
@@ -510,7 +523,9 @@ def _dispatch_archive(args: argparse.Namespace) -> int:
     if denied := divisions.require_orchestrator(os.environ):
         _err(f"agent-ops: {denied}")
         return 1
-    return dispatch_cleanup.cmd_archive_args(args, _file_dispatch_archive_evidence)
+    return dispatch_cleanup.cmd_archive_args(
+        args, _file_dispatch_archive_evidence, offload.return_statuses
+    )
 
 
 _COMMANDS: Mapping[str, _Handler] = {

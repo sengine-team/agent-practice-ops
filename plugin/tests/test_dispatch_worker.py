@@ -396,6 +396,74 @@ def test_dispatch_archive_retry_reuses_evidence(tmp_path: Path) -> None:
     assert briefs.list_briefs("agent-practice") == [brief]
 
 
+@pytest.mark.parametrize(
+    ("remote_status", "agent_kind", "launching", "expect_ok"),
+    [
+        ("closed", "agy", False, True),
+        (None, "", False, True),
+        (None, "failed", False, True),
+        ("active", "agy", False, False),
+        ("closed", "agy", True, False),
+        (None, "agy", False, False),
+    ],
+)
+def test_dispatch_archive_remote_records(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    remote_status: str | None,
+    agent_kind: str,
+    launching: bool,
+    expect_ok: bool,
+) -> None:
+    from agent_ops import briefs, offload_return
+
+    repo, ident = init_repo(tmp_path), "d-20261226-1842-688f"
+    source = _record_dispatch(
+        repo,
+        ident,
+        dispatch_id=ident,
+        division="books",
+        mode="build",
+        machine="remote-a",
+        agent="ao-build-demo-64b5",
+        agent_kind=agent_kind,
+        pane="w4Z:p2",
+        launching=launching,
+    )
+    _ = prompts.write_prompt(f"dispatch-{ident}", "Remote U2 prompt")
+    if remote_status is not None:
+        offload_return.remember(
+            offload_return.RemoteDispatch(
+                ident,
+                "books",
+                str(repo),
+                "build",
+                "remote-a",
+                "remote-a-ssh",
+                "/mnt/data/offload/dispatch-d-20261226-1842-688f",
+                status=remote_status,
+            )
+        )
+    record = source.read_bytes()
+    evidence = "Remote U2 failed in b-20261226-1844-a756 and landed locally at 7db0f54"
+    status = cli.main(["dispatch-archive", ident, "--evidence", evidence])
+    archive = paths.state_dir() / "dispatch-archive" / source.name
+    filed = briefs.list_briefs("books")
+    if expect_ok:
+        assert status == 0
+        assert not source.exists()
+        assert archive.read_bytes() == record
+        (brief,) = filed
+        assert (brief.run_id, brief.severity) == (ident, "info")
+        assert evidence in brief.summary
+        assert brief.id in capsys.readouterr().out
+    else:
+        assert status == 1
+        assert source.read_bytes() == record
+        assert not archive.exists()
+        assert not filed
+
+
 def test_stale_incomplete_record_skips_when_agent_absent_on_machine(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
