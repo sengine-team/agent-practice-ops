@@ -291,3 +291,126 @@ def test_batch_blocker_dedupes_and_cools_down_held_briefs(
     assert fourth.brief_id
     assert fourth.brief_id != first.brief_id
     assert len(briefs.list_briefs("agent-practice", state_dir=state_dir)) == 1
+
+
+def test_verify_full_and_clear_unwedge_external_master_advance(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from agent_ops import (
+        briefs,
+        verification_batch,
+        verification_batch_checks,
+        verification_push,
+    )
+    from agent_ops.commands import make_runner
+
+    repo = _repo(tmp_path, monkeypatch, 0)
+    state_dir = tmp_path / "state" / "agent-ops"
+    base = git(repo, "rev-parse", "HEAD").strip()
+    merged = _commit_file(repo, "batch.txt", "batch\n", "batch merge")
+
+    batch = verification_batch.tracked_batch(repo, "master", make_runner("git"))
+    assert batch is not None
+    batch.record_member(
+        "merged-unverified",
+        verification_batch.Member("d-adv", base, merged, merged),
+    )
+
+    # Non-master branch ahead of pending master must not bypass pending batch refusal.
+    _ = git(repo, "switch", "-c", "feature")
+    _ = _commit_file(repo, "feat.txt", "feat\n", "feature commit")
+    assert cli.main(["verify", "--full", "--repo", str(repo)]) == 2
+    assert "pending" in capsys.readouterr().err
+    _ = git(repo, "switch", "master")
+
+    # Verified batch still at master HEAD must stay refused by verify-batch clear.
+    assert verification_batch_checks.verify(batch, merged, fresh=True).passed
+    assert cli.main(["verify-batch", "clear", "--repo", str(repo)]) == 2
+    assert "ancestor" in capsys.readouterr().err
+
+    # External advance on master: clear refuses until HEAD is verified.
+    external = _commit_file(repo, "ext.txt", "ext\n", "external advance")
+    assert cli.main(["verify-batch", "clear", "--repo", str(repo)]) == 2
+    assert "ancestor" in capsys.readouterr().err
+
+    # Unpushed ancestor PushHold & push-failed brief stay preserved when cleared.
+    push_b = briefs.add_brief(
+        briefs.BriefInput("agent-practice", "Push failed", "detail", "blocker"),
+        state_dir=state_dir,
+    )
+    batch.record("push-failed", commit=merged, brief_id=push_b.id)
+    unpushed_hold = verification_push.record_push_hold(
+        verification_push.PushHold(str(repo), "master", merged, "unpushed", push_b.id),
+        state_dir=state_dir,
+    )
+
+    assert cli.main(["verify", "--full", "--repo", str(repo)]) == 0
+    assert external in capsys.readouterr().out
+    assert require_full(repo, external)
+
+    assert cli.main(["verify-batch", "clear", "--repo", str(repo)]) == 0
+    assert "Cleared stale verification batch" in capsys.readouterr().out
+    assert not batch.pending()
+    assert (
+        verification_push.push_hold(repo, "master", state_dir=state_dir)
+        == unpushed_hold
+    )
+    assert any(
+        b.id == push_b.id
+        for b in briefs.list_briefs("agent-practice", state_dir=state_dir)
+    )
+
+
+def test_verify_batch_clear_resolves_blocker_briefs_and_clears_push_holds(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from agent_ops import briefs, verification_batch, verification_push
+    from agent_ops.commands import make_runner
+
+    repo = _repo(tmp_path, monkeypatch, 0)
+    other = tmp_path / "other"
+    other.mkdir()
+    base = git(repo, "rev-parse", "HEAD").strip()
+    orphaned = _commit_file(repo, "orphan.txt", "stale\n", "orphaned merge")
+    _ = git(repo, "reset", "--hard", "-q", base)
+    state_dir = tmp_path / "state" / "agent-ops"
+
+    batch = verification_batch.tracked_batch(repo, "master", make_runner("git"))
+    assert batch is not None
+    batch.record_member(
+        "merged-unverified",
+        verification_batch.Member("d-leak", base, orphaned, orphaned),
+    )
+    held_b = briefs.add_brief(
+        briefs.BriefInput("agent-practice", "Batch held", "detail", "blocker"),
+        state_dir=state_dir,
+    )
+    push_b = briefs.add_brief(
+        briefs.BriefInput("agent-practice", "Push failed", "detail", "blocker"),
+        state_dir=state_dir,
+    )
+    batch.record("held-batch-blocker", commit=orphaned, brief_id=held_b.id)
+    batch.record("push-failed", commit=orphaned, brief_id=push_b.id)
+    _ = verification_push.record_push_hold(
+        verification_push.PushHold(
+            str(repo), "master", orphaned, "rejected", push_b.id
+        ),
+        state_dir=state_dir,
+    )
+    other_hold = verification_push.record_push_hold(
+        verification_push.PushHold(str(other), "master", orphaned, "unrelated"),
+        state_dir=state_dir,
+    )
+
+    assert cli.main(["verify-batch", "clear", "--repo", str(repo)]) == 0
+    assert "Cleared stale verification batch" in capsys.readouterr().out
+    assert not batch.pending()
+    assert briefs.list_briefs("agent-practice", state_dir=state_dir) == []
+    assert verification_push.push_hold(repo, "master", state_dir=state_dir) is None
+    assert (
+        verification_push.push_hold(other, "master", state_dir=state_dir) == other_hold
+    )

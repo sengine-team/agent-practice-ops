@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs, ledger, verification_batch_checks
+from agent_ops import briefs, ledger, verification_batch, verification_batch_checks
 from agent_ops import dispatch_worktree_store as _store
 from agent_ops.dispatch_worktree_batch_disposition import (
     HELD_BRIEF_COOLDOWN_S as HELD_BRIEF_COOLDOWN_S,
@@ -26,11 +26,13 @@ from agent_ops.dispatch_worktree_batch_publication import (
     push_batch,
 )
 from agent_ops.dispatch_worktree_batch_recovery import request_recovery
-from agent_ops.dispatch_worktree_finish import finalize_clean_merge
+from agent_ops.dispatch_worktree_finish import (
+    finalize_clean_merge,
+    resolve_batch_blockers,
+)
 from agent_ops.dispatch_worktree_run import is_completed_run
 
 if TYPE_CHECKING:
-    from agent_ops import verification_batch
     from agent_ops.dispatch_worktree_store import DispatchWorktree, IntegrateResult
 
 
@@ -104,6 +106,10 @@ class _Resolution:
     def mark_reverted(
         self, members: list[verification_batch.Member], recovered: str
     ) -> None:
+        _ = resolve_batch_blockers(
+            verification_batch.blocker_brief_ids(self.batch),
+            state_dir=self.state_dir,
+        )
         _store.finish_records(
             frozenset(row.dispatch for row in members), "reverted", self.state_dir
         )
@@ -196,6 +202,9 @@ class _Resolution:
             ]
         if held := self._push(last.merge):
             return [held]
+        _ = resolve_batch_blockers(
+            verification_batch.blocker_brief_ids(batch), state_dir=self.state_dir
+        )
         outcomes = [self.publish(member) for member in self.members]
         batch.record("published", commit=last.merge, log=str(result.log))
         return outcomes

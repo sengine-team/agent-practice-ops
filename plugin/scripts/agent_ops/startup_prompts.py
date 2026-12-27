@@ -53,8 +53,11 @@ def is_hook_review_prompt(output: str) -> bool:
     return _has_any(" ".join(output.lower().split()), _HOOK_REVIEW_MARKERS)
 
 
-# Our own echoed launch line carries tool rules such as ``Bash(git tag --delete *)``.
-_TOOL_RULE = re.compile(r"\b(?:bash|read|edit|write|webfetch)\([^)]*\)", re.IGNORECASE)
+# Our own echoed launch line carries tool rules such as ``Bash(git tag --delete *)``
+# and ``command(git tag --delete)``.
+_TOOL_RULE = re.compile(
+    r"\b(?:bash|command|read|read_file|edit|write|webfetch)\([^)]*\)", re.IGNORECASE
+)
 
 
 def has_unsafe_marker(text: str) -> bool:

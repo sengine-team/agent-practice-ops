@@ -14,9 +14,29 @@ from agent_ops.dispatch_worktree_run import is_completed_run
 from agent_ops.dispatch_worktree_target import push_landed_target
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
+
     from agent_ops.commands import Runner
     from agent_ops.dispatch_worktree_store import DispatchWorktree, IntegrateResult
     from agent_ops.git_merge_diagnostics import MergeFailure
+
+
+def resolve_batch_blockers(
+    brief_ids: Collection[str], state_dir: Path | None = None
+) -> int:
+    """Resolve open blocker briefs recorded for a verification batch."""
+    targets = {item for item in brief_ids if item}
+    if not targets:
+        return 0
+    resolved = 0
+    for item in briefs.list_briefs(state_dir=state_dir):
+        if (
+            item.id in targets
+            and item.severity == "blocker"
+            and briefs.resolve_brief(item.id, state_dir=state_dir) is not None
+        ):
+            resolved += 1
+    return resolved
 
 
 def push_target(

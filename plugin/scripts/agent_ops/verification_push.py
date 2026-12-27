@@ -214,6 +214,11 @@ def clear_push_hold(
     return True
 
 
+def all_holds(*, state_dir: Path | None = None) -> tuple[PushHold, ...]:
+    """Return every recorded push hold."""
+    return tuple(_read_holds(_holds_path(state_dir)).values())
+
+
 def active_push_hold(
     repo: str | Path,
     target_branch: str,
@@ -232,9 +237,18 @@ def active_push_hold(
     )
     if not ok or not tip:
         return hold
-    if not verify_on_origin(repo, target_branch, tip, git_run, remote=remote).on_origin:
-        return hold
-    if not _git(git_run, repo, "merge-base", "--is-ancestor", hold.commit, tip)[0]:
+    checked = verify_on_origin(repo, target_branch, tip, git_run, remote=remote)
+    if not checked.on_origin and (
+        not checked.origin_sha
+        or not _git(
+            git_run,
+            repo,
+            "merge-base",
+            "--is-ancestor",
+            hold.commit,
+            checked.origin_sha,
+        )[0]
+    ):
         return hold
     cleared = clear_push_hold(
         repo, target_branch, remote=remote, expected=hold, state_dir=state_dir

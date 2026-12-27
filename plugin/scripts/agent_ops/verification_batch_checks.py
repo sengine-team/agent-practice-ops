@@ -15,8 +15,19 @@ from agent_ops.verification_merge_checks import merge_limit as merge_limit
 from agent_ops.verification_merge_checks import verify as verify
 
 
+def _git_identity(batch: Batch) -> tuple[str, str]:
+    """Resolve effective repo/global git identity before entering empty scratch HOME."""
+    code_n, name = batch.run("config", "--get", "user.name")
+    code_e, email = batch.run("config", "--get", "user.email")
+    return (
+        name if code_n == 0 and name else "agent-ops",
+        email if code_e == 0 and email else "agent-ops@localhost",
+    )
+
+
 def _revert_commit(batch: Batch, members: list[Member]) -> str | None:
     failed = members[-1].merge
+    name, email = _git_identity(batch)
     with scratch_checkout(batch.repo, failed) as scratch:
 
         def run(*args: str) -> tuple[int | None, str]:
@@ -28,6 +39,12 @@ def _revert_commit(batch: Batch, members: list[Member]) -> str | None:
                 return None
         if (
             run(
+                "-c",
+                f"user.name={name}",
+                "-c",
+                f"user.email={email}",
+                "-c",
+                "commit.gpgsign=false",
                 "commit",
                 "--allow-empty",
                 "-m",

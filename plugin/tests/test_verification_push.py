@@ -450,3 +450,31 @@ def test_restricted_fetch_cannot_confirm_stale_tracking_ref(tmp_path: Path) -> N
     assert not result.on_origin
     assert result.origin_sha == published
     assert _git(repo, "rev-parse", "origin/master") == published
+
+
+def test_active_push_hold_clears_orphaned_and_published_holds(tmp_path: Path) -> None:
+    repo, _origin = _init_repo_with_origin(tmp_path)
+    state = tmp_path / "state"
+    base = _git(repo, "rev-parse", "master")
+    _git(repo, "commit", "--allow-empty", "-m", "orphaned")
+    orphaned = _git(repo, "rev-parse", "master")
+    _git(repo, "reset", "--hard", base)
+    _ = verification_push.record_push_hold(
+        verification_push.PushHold(str(repo), "master", orphaned, "stale hold"),
+        state_dir=state,
+    )
+
+    assert verification_push.active_push_hold(repo, "master", state_dir=state) is None
+    assert verification_push.push_hold(repo, "master", state_dir=state) is None
+
+    _git(repo, "commit", "--allow-empty", "-m", "published")
+    pushed = _git(repo, "rev-parse", "master")
+    _git(repo, "push", "origin", "master")
+    _git(repo, "commit", "--allow-empty", "-m", "local ahead")
+    _ = verification_push.record_push_hold(
+        verification_push.PushHold(str(repo), "master", pushed, "already pushed"),
+        state_dir=state,
+    )
+
+    assert verification_push.active_push_hold(repo, "master", state_dir=state) is None
+    assert verification_push.push_hold(repo, "master", state_dir=state) is None
