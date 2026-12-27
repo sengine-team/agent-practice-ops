@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from itertools import chain
 from typing import TYPE_CHECKING
 
@@ -36,10 +37,16 @@ def ready_peer_snapshots(herdr: Runner) -> list[desk_idle.Herdr]:
     ]
 
 
-def ready_capacity_epoch(
+@dataclass(frozen=True)
+class CapacityState:
+    last_busy: float
+    running: bool
+
+
+def ready_capacity_state(
     div: divisions.Division, peers: Sequence[desk_idle.Herdr], moment: float
-) -> float:
-    """Recheck old work after workers finish while allowing new work immediately."""
+) -> CapacityState:
+    """Return last_busy epoch and whether workers are running."""
     mark = wake.pointer_mark(div.name).with_suffix(".ready-busy")
     try:
         previous = float(mark.read_text(encoding="utf-8"))
@@ -50,10 +57,17 @@ def ready_capacity_epoch(
     ):
         if previous <= 0:
             divisions.atomic_write(mark, str(moment))
-        return 0.0
+        return CapacityState(0.0, True)
     if previous > 0:
         divisions.atomic_write(mark, str(-previous))
-    return abs(previous)
+    return CapacityState(abs(previous), False)
+
+
+def ready_capacity_epoch(
+    div: divisions.Division, peers: Sequence[desk_idle.Herdr], moment: float
+) -> float:
+    """Recheck old work after workers finish while allowing new work immediately."""
+    return ready_capacity_state(div, peers, moment).last_busy
 
 
 def ready_inboxes(

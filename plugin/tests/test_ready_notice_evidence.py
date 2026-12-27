@@ -196,3 +196,42 @@ def test_active_deferral_strips_resolved_reconsider_on_unchanged_open_authority(
     assert evidence.waiting == {"handoff h-a", "handoff h-b"}
     assert "handoff h-a" not in evidence.reconsider
     assert "handoff h-b" not in evidence.reconsider
+
+
+def test_stale_deferrals_use_retirement_timestamps_for_reconsider() -> None:
+    from agent_ops import briefs, divisions, handoffs, ready_work_evidence
+
+    root = divisions.state_path()
+    blocker = briefs.add_brief(
+        briefs.BriefInput("agent-practice", "Blocker", "blocked", "blocker"),
+        now=100.0,
+        state_dir=root,
+    )
+    prereq = handoffs.add_handoff(
+        handoffs.HandoffInput("agent-practice", "Prereq", "body"),
+        now=100.0,
+    )
+    _ = briefs.add_brief(
+        briefs.BriefInput(
+            "agent-practice",
+            "Defer",
+            (
+                f"defer dependency {blocker.id} handoff h-blocked\n"
+                f"defer dependency {prereq.id} handoff h-prereq\n"
+                "defer capacity q-vanished handoff h-cap\n"
+                "defer worker d-vanished handoff h-worker"
+            ),
+            "decision",
+        ),
+        now=110.0,
+        state_dir=root,
+    )
+    assert briefs.resolve_brief(blocker.id, state_dir=root, now=500.0) is not None
+    assert handoffs.mark_done(prereq.id, now=600.0) is not None
+
+    evidence = ready_work_evidence.deferrals("agent-practice", root, moment=900.0)
+    assert evidence.waiting == frozenset()
+    assert evidence.reconsider["handoff h-blocked"] == 500.0
+    assert evidence.reconsider["handoff h-prereq"] == 600.0
+    assert evidence.reconsider["handoff h-cap"] == 900.0
+    assert evidence.reconsider["handoff h-worker"] == 900.0

@@ -985,3 +985,52 @@ def test_standing_desk_briefs_forbid_in_session_cron() -> None:
     ):
         assert "Never use in-session cron, loop, or schedule tools" in brief
         assert "agent-ops handoff add --after" in brief
+
+
+def test_wake_division_inbox_falls_back_to_ensure_oversee(
+    divs: Divs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_ops import division_pause
+
+    ensure = FakeEnsure()
+    start = (ensure, None)
+    gone = FakeHerdr(leader=None, workspace=False)
+    assert desk_wake.wake_division("ap", "inbox", runner=gone, start=start) == "started"
+    assert len(ensure.calls) == 1
+    assert ensure.calls[0].division == "agent-practice"
+
+    # Paused division does not auto-launch via ensure_oversee.
+    monkeypatch.setattr(division_pause, "paused", lambda: {"agent-practice"})
+    assert desk_wake.wake_division("ap", "inbox", runner=gone, start=start) == "stopped"
+    assert len(ensure.calls) == 1
+
+
+def test_flush_oversee_wake_and_notify_wake_missing_herdr_agent(
+    divs: Divs, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from argparse import Namespace
+
+    from agent_ops import desk_handoffs, desk_ready, message_delivery, message_pointer
+
+    woken: list[tuple[str, str]] = []
+    desk_hook.register(lambda t, r: woken.append((t, r)) or "started")
+    missing = message_pointer.PointerResult(
+        queue="agent-practice",
+        agent="ovr-ap",
+        typed=False,
+        notified=(),
+        detail="no Herdr agent matched ovr-ap",
+    )
+    monkeypatch.setattr(message_delivery, "flush_pointers", lambda *_a, **_k: [missing])
+    monkeypatch.setattr(desk_handoffs, "flush_oversee", lambda *_a, **_k: [])
+    monkeypatch.setattr(desk_ready, "wake_idle_ready", lambda *_a, **_k: [])
+
+    desk_handoffs.flush_oversee_wake(1000.0)
+    assert woken == [("agent-practice", "inbox")]
+
+    woken.clear()
+    args = Namespace(division="agent-practice", handoff_command="deliver", timed=False)
+    _, code = desk_handoffs.notify(args, 1000.0)
+    assert code == 0
+    assert woken == [("agent-practice", "inbox")]
+    assert "[wake: started]" in capsys.readouterr().out

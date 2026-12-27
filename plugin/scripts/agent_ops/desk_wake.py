@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from agent_ops import (
+    division_pause,
     divisions,
     divisions_hierarchy,
     oversee,
@@ -101,9 +102,45 @@ def wake_division(
         with divisions.file_lock(
             rotation_stop.leader_lock_path(divisions.agent_name(div))
         ):
-            return _wake_locked(div, reason, run, loaded, start[1])
+            outcome = _wake_locked(div, reason, run, loaded, start[1])
+        if outcome.startswith("fallback:"):
+            return _ensure_fallback(
+                (div, loaded), run, start, reason, outcome.removeprefix("fallback:")
+            )
+        return outcome
     except (OverseeError, quota_select.OverrideError, OSError, ValueError) as exc:
         return f"failed: {exc}"
+
+
+def _ensure_fallback(
+    target: tuple[divisions.Division, Mapping[str, divisions.Division]],
+    run: Runner,
+    start: tuple[Ensure, str | PermSpec | None],
+    reason: str,
+    context: str,
+) -> str:
+    div, configured = target
+    if div.name in division_pause.paused():
+        if context == "needs-reconciliation":
+            raise ValueError("desk needs reconciliation")
+        return "stopped"
+    ensure, perms = start
+    opts = oversee.OverseeOptions(
+        division=div.name,
+        permissions=perms or oversee.OverseeOptions.permissions,
+    )
+    res = ensure(opts, runner=run, configured=configured)
+    name = divisions.agent_name(div)
+    state_file(name).unlink(missing_ok=True)
+    log_event(
+        "desk-wake",
+        division=div.name,
+        agent=name,
+        reason=reason,
+        action=res.action,
+        fallback=context,
+    )
+    return "awake" if res.action == "exists" else "started"
 
 
 def _wake_locked(
@@ -116,6 +153,11 @@ def _wake_locked(
     snapshot = Herdr.read(run)
     context = _wake_context(snapshot, div, configured)
     if isinstance(context, str):
+        if context in ("stopped", "needs-reconciliation"):
+            if reason == "inbox":
+                return f"fallback:{context}"
+            if context == "needs-reconciliation":
+                raise ValueError("desk needs reconciliation")
         return context
     desk, rec, phase = context
     ws = desk.ws_id
@@ -155,7 +197,7 @@ def _wake_context(
         return "awake"
     valid_phases = ("sleeping", "starting", "cleanup", "event")
     if desk.ws_label != divisions.workspace_label(div) or phase not in valid_phases:
-        raise ValueError("desk needs reconciliation")
+        return "needs-reconciliation"
     return desk, rec, phase
 
 

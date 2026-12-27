@@ -34,6 +34,7 @@ from agent_ops.desk_ready_snapshot import snapshot_items as snapshot_items
 
 REANNOUNCE_COOLDOWN_S = 1800.0
 DEFERRAL_REWAKE_COOLDOWN_S = 1800.0
+IDLE_RENUDGE_COOLDOWN_S = 7200.0
 
 
 def _fingerprint(items: tuple[str, ...]) -> str:
@@ -66,7 +67,7 @@ def _announcements(
 def _item_ready(
     seen: float | None,
     rearm: float,
-    last_busy: float,
+    cap: desk_capacity.CapacityState,
     moment: float,
     *,
     released_rearm: float = 0.0,
@@ -77,7 +78,8 @@ def _item_ready(
     return any(
         (
             all((rearm > seen, elapsed >= DEFERRAL_REWAKE_COOLDOWN_S)),
-            all((last_busy > seen, elapsed >= REANNOUNCE_COOLDOWN_S)),
+            all((cap.last_busy > seen, elapsed >= REANNOUNCE_COOLDOWN_S)),
+            all((not cap.running, elapsed >= IDLE_RENUDGE_COOLDOWN_S)),
         )
     )
 
@@ -120,7 +122,7 @@ def _wake_ready_work(
     loaded: Mapping[str, divisions.Division],
     scope: leader_load.ReadyScope,
     inbox: Sequence[handoffs.Handoff],
-    last_busy: float,
+    cap: desk_capacity.CapacityState,
 ) -> bool:
     holds = ready_work_keys(div.name, scope.root)
     items = _ready_items(div, loaded, scope, holds)
@@ -130,7 +132,7 @@ def _wake_ready_work(
     held, latest, _ = _announcements(div.name, checks, holds)
     if f"ready-work:{div.name}:{_fingerprint(items)}" in holds:
         return False
-    deferred = deferrals(div.name, scope.root)
+    deferred = deferrals(div.name, scope.root, moment=scope.moment)
     candidates = tuple(
         i
         for i in items
@@ -154,7 +156,7 @@ def _wake_ready_work(
         _item_ready(
             latest.get(n),
             reconsider.get(n, 0.0),
-            last_busy,
+            cap,
             scope.moment,
             released_rearm=released.get(n, 0.0),
         )
@@ -165,16 +167,17 @@ def _wake_ready_work(
         (max(released.get(n, 0.0), reconsider.get(n, 0.0)) for n in candidate_ids),
         default=0.0,
     )
-    cooled = any(
-        all(
-            (
-                n in latest,
-                scope.moment - latest.get(n, scope.moment) >= REANNOUNCE_COOLDOWN_S,
-            )
-        )
-        for n in candidate_ids
+    max_elapsed = max(
+        (scope.moment - latest.get(n, scope.moment) for n in candidate_ids), default=0.0
     )
-    wake_epoch = int(max(rearm_epoch, (0.0, last_busy)[cooled]))
+    renudge_ready = all((not cap.running, max_elapsed >= IDLE_RENUDGE_COOLDOWN_S))
+    idle_bucket = (
+        int(scope.moment // IDLE_RENUDGE_COOLDOWN_S)
+        * int(IDLE_RENUDGE_COOLDOWN_S)
+        * int(renudge_ready)
+    )
+    busy_epoch = (0.0, cap.last_busy)[max_elapsed >= REANNOUNCE_COOLDOWN_S]
+    wake_epoch = int(max(rearm_epoch, busy_epoch, float(idle_bucket)))
     dedupe_key = (key, f"{key}:epoch:{wake_epoch}")[wake_epoch > 0]
     opts = wake.WakeOptions(key=dedupe_key, now=scope.moment, pointer=True)
     review = review_backpressure.check_backpressure(
@@ -264,7 +267,7 @@ def wake_idle_ready(
     for div in targets:
         agent, inbox = divisions.agent_name(div), inboxes.get(div.name, ())
         status = statuses.get(agent, "")
-        last_busy = desk_capacity.ready_capacity_epoch(div, machines, moment)
+        cap = desk_capacity.ready_capacity_state(div, machines, moment)
         if all((status, status not in desk_idle.RESTING)):
             continue
         inbox = _retire_superseded_ready_notices(div, configured, scope, inbox)
@@ -273,6 +276,6 @@ def wake_idle_ready(
         )
         if any((unread, not status)):
             continue
-        if _wake_ready_work(div, configured, scope, inbox, last_busy):
+        if _wake_ready_work(div, configured, scope, inbox, cap):
             woken.append(div.name)
     return woken
