@@ -26,6 +26,10 @@ class ActionRejected(DashboardError):
     """The server rejected an action before it committed."""
 
 
+class RevisionConflict(ActionRejected):
+    """The target changed after the owner reviewed the action."""
+
+
 class DashboardClient:
     def __init__(self, base_url: str, token: str, *, timeout: float = 2.0) -> None:
         address = urllib.parse.urlsplit(base_url.rstrip("/"))
@@ -132,8 +136,11 @@ class DashboardClient:
         except (UnicodeDecodeError, json.JSONDecodeError):
             raise DashboardError(f"dashboard returned HTTP {status}") from None
         error = decoded.get("error") if isinstance(decoded, JsonMap) else None
-        message = error.get("message") if isinstance(error, JsonMap) else None
-        retryable = error.get("retryable") if isinstance(error, JsonMap) else None
+        fields = error if isinstance(error, JsonMap) else JsonMap()
+        message, retryable = fields.get("message"), fields.get("retryable")
         if isinstance(message, str) and retryable is False:
-            raise ActionRejected(message)
+            rejected = {"stale_revision": RevisionConflict}.get(
+                str(fields.get("code")), ActionRejected
+            )
+            raise rejected(message)
         raise DashboardError(f"dashboard returned HTTP {status}")

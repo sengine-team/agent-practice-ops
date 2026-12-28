@@ -68,7 +68,7 @@ def notice_kind(
 ) -> Literal["inspection", "review", "owner-answer"] | None:
     if row.get("source") == "brief":
         return None
-    if purpose == "route":
+    if purpose == "route" or purpose.startswith("dashboard-answer-"):
         return "owner-answer" if field(row, "answer") else "inspection"
     # Recovery requests have no recheck receipt, so they always go out.
     return "review" if purpose in _REVIEWS else None

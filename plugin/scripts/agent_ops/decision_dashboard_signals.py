@@ -104,11 +104,8 @@ def is_waiting_row(row: Mapping[str, object]) -> bool:
     """Return True when a decision record is still waiting for action."""
     if is_reappeared_stale(row):
         return True
-    return (
-        row.get("cleared") is None
-        and row.get("local_disposition") is None
-        and row.get("answer") is None
-    )
+    settled = ("cleared", "local_disposition", "answer", "tabled")
+    return all(row.get(key) is None for key in settled)
 
 
 def _is_owner_handoff(handoff: Handoff) -> bool:
@@ -154,3 +151,15 @@ def created_timestamp(row: Mapping[str, object], brief: Brief | None) -> float:
         if (stamp := num_field(row, key)) is not None and stamp > 0
     ]
     return min(stamps, default=0.0)
+
+
+def owner_priority(
+    row: Mapping[str, object],
+    brief: Brief | None,
+    handoff_index: Mapping[str, Handoff],
+) -> str:
+    if is_owner_initiated(row, brief, handoff_index):
+        return "Owner requested"
+    if gate_disposition(row.get("provenance")) == "owner-required":
+        return "Owner approval"
+    return "Owner choice"

@@ -78,8 +78,15 @@ def now_building(rows: Rows, now: float) -> tuple[list[dict[str, Scalar]], int]:
     return items[:NOW_BUILDING_LIMIT], len(items)
 
 
+def _pending_owner(row: Mapping[str, Scalar]) -> bool:
+    state = row.get("state")
+    if state is not None:
+        return state == "pending"
+    return row.get("tier") == "owner-required" and row.get("stale") is not True
+
+
 def waiting_on_you(rows: Rows, now: float) -> list[dict[str, Scalar]]:
-    """Return owner-required decisions and open owner holds, active first, oldest next."""
+    """Return the ordered owner queue followed by open owner holds."""
     items: list[dict[str, Scalar]] = [
         {
             "route": "decisions",
@@ -91,12 +98,16 @@ def waiting_on_you(rows: Rows, now: float) -> list[dict[str, Scalar]]:
             "age_seconds": row.get("age_seconds"),
             "age": row.get("age"),
             "owner_initiated": row.get("owner_initiated") is True,
+            "priority": row.get("priority") or "Owner choice",
             "active": row.get("active") is True,
         }
         for row in rows("decisions") or ()
-        if row.get("tier") == "owner-required" and row.get("stale") is not True
+        if _pending_owner(row)
     ]
-    for row in rows("holds") or ():
+    holds = sorted(
+        rows("holds") or (), key=lambda row: str(row.get("created_at") or "9999")
+    )
+    for row in holds:
         if row.get("authority") != "owner" or row.get("state") != "open":
             continue
         age = _age_seconds(row.get("created_at"), now)
@@ -111,13 +122,22 @@ def waiting_on_you(rows: Rows, now: float) -> list[dict[str, Scalar]]:
                 "age_seconds": age,
                 "age": format_age(age) if age is not None else None,
                 "owner_initiated": False,
+                "priority": "Hold",
                 "active": False,
             }
         )
-    items.sort(
-        key=lambda item: (
-            item["active"] is not True,
-            -(age if isinstance(age := item["age_seconds"], int) else -1),
-        )
-    )
     return items
+
+
+def empty_usage(filters: Mapping[str, str]) -> dict[str, object]:
+    data: dict[str, object] = {
+        "window": filters.get("window", "24h"),
+        "total": None,
+        "items": [],
+        "totals": None,
+        "coverage": {},
+        "rate_version": None,
+    }
+    if filters.get("group") == "context":
+        data["top_sessions"] = []
+    return data

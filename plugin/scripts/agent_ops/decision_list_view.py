@@ -38,6 +38,8 @@ def _decision_stamp(row: JsonObject) -> float:
 def _decision_status(row: JsonObject) -> str:
     if row.get("answer") is not None:
         return "answered"
+    if row.get("tabled") is not None:
+        return "deferred"
     if row.get("local_disposition") is not None:
         return "local"
     if row.get("cleared") is not None:
@@ -69,11 +71,8 @@ def _decision_line(row: JsonObject, *, full: bool) -> str:
 
 
 def _is_unresolved(row: JsonObject) -> bool:
-    return (
-        row.get("cleared") is None
-        and row.get("local_disposition") is None
-        and row.get("answer") is None
-    )
+    settled = ("cleared", "local_disposition", "answer", "tabled")
+    return all(row.get(key) is None for key in settled)
 
 
 def _scope_and_order(

@@ -1,39 +1,24 @@
-import { action, detailPath, get } from "./dashboard_api.js";
+import { action, detailPath, get, receiptText, recoverReceipt } from "./dashboard_api.js";
 
 export function actionForm(byId, context, refresh) {
   let draft = null;
   let sending = false;
   const confirmation = byId("confirm-action");
-  const review = byId("review-action");
+  const review = byId("review-actions");
   const choice = byId("action-choice");
   const reply = byId("action-text");
   const actionStatus = byId("action-status");
   const receiptStatus = byId("receipt-status");
-  const inputLabels = { "hold.release": "Release note", "hold.add": "Reason", "decision.answer": "Reply" };
+  const inputLabels = { "hold.release": "Release note", "hold.add": "Reason", "decision.close": "Reason", "decision.defer": "Reason", "decision.answer": "Reply" };
   const checkReceipt = byId("check-receipt");
   const receiptKey = "dashboard-request-id";
   const actionNames = {
-    "decision.answer": "Answer decision", "hold.release": "Release hold", "hold.add": "Place hold",
+    "decision.answer": "Answer decision", "decision.close": "Close decision",
+    "decision.defer": "Defer decision", "hold.release": "Release hold", "hold.add": "Place hold",
   };
 
-  function displayReceipt(result) {
-    const receipt = result.receipt ?? result;
-    const labels = { recorded: "Recorded", routed: "Routed", acknowledged: "Acknowledged",
-      held: "Held", released: "Released" };
-    receiptStatus.textContent = `${labels[result.routing_status ?? receipt.state]} · ${receipt.target_id} · ${receipt.request_id}`;
-  }
-
-  async function recover() {
-    const { token } = context();
-    const id = sessionStorage.getItem(receiptKey);
-    if (!id) return;
-    try {
-      const result = await action(token, id);
-      if (result) displayReceipt(result);
-      else receiptStatus.textContent = `No receipt found for request ${id}`;
-    } catch (error) {
-      receiptStatus.textContent = `${error.message} · Request ${id}`;
-    }
+  function recover() {
+    return recoverReceipt(context().token, sessionStorage.getItem(receiptKey), receiptStatus);
   }
   checkReceipt.addEventListener("click", recover);
 
@@ -42,12 +27,13 @@ export function actionForm(byId, context, refresh) {
     draft = previous?.revision === data.revision ? previous
       : { id, kind, revision: data.revision, text: previous?.text };
     const choices = kind === "decision.answer" ? data.item.choices ?? [] : [];
-    choice.replaceChildren(...choices.map(({ id, label }) => new Option(label, id)));
+    choice.replaceChildren(new Option("Use a written reply", ""),
+      ...choices.map(({ id, label }) => new Option(label, id)));
     choice.parentElement.hidden = !choices.length;
-    reply.parentElement.hidden = !!choices.length;
     reply.parentElement.firstChild.textContent = inputLabels[kind];
     reply.value = draft.text ?? "";
-    choice.value = draft.choice ?? (choices[0]?.id || "");
+    choice.value = choices.some(({ id }) => id === draft.choice) ? draft.choice : "";
+    reply.parentElement.hidden = !!choice.value;
     choice.disabled = reply.disabled = !!draft.payload;
     const scope = [data.item.repo, data.item.division, data.item.branch, data.item.target_id].filter(Boolean);
     byId("action-scope").textContent = [`${actionNames[kind]} · ${id}`, ...scope,
@@ -58,7 +44,7 @@ export function actionForm(byId, context, refresh) {
     (field.disabled ? confirmation.querySelector('[type="submit"]') : field).focus();
   }
 
-  review.addEventListener("click", async () => {
+  async function reviewAction(kind) {
     const { token, target } = context();
     if (!target || sending) return;
     const selected = target;
@@ -66,8 +52,7 @@ export function actionForm(byId, context, refresh) {
       const detail = await get(detailPath(selected.kind, selected.id), token);
       if (selected !== context().target) return;
       const data = detail?.data;
-      const kind = data?.allowed_actions?.[0];
-      if (!actionNames[kind]) {
+      if (!data?.allowed_actions?.includes(kind)) {
         actionStatus.textContent = "This action is no longer available. Refresh the details.";
         return;
       }
@@ -75,24 +60,28 @@ export function actionForm(byId, context, refresh) {
     } catch (error) {
       actionStatus.textContent = error.message;
     }
-  });
+  }
 
-  reply.addEventListener("input", () => { if (draft) draft.text = reply.value; });
-  choice.addEventListener("change", () => { if (draft) draft.choice = choice.value; });
+  reply.addEventListener("input", () => { draft.text = reply.value; });
+  choice.addEventListener("change", () => {
+    draft.choice = choice.value;
+    reply.parentElement.hidden = !!choice.value;
+  });
   byId("cancel-action").addEventListener("click", () => {
     confirmation.hidden = true;
     review.hidden = false;
-    review.focus();
+    review.querySelector("button")?.focus();
   });
 
   confirmation.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (!draft || sending) return;
     const selected = draft;
-    const inputs = { "hold.release": "note", "hold.add": "reason" };
-    const field = inputs[selected.kind] ?? (choice.parentElement.hidden ? "reply" : "choice_id");
-    const value = field === "choice_id" ? choice.value : reply.value.trim();
-    if (!selected.payload && !value) {
+    const inputs = { "hold.release": "note", "hold.add": "reason",
+      "decision.close": "reason", "decision.defer": "reason" };
+    const field = inputs[selected.kind] ?? (choice.value ? "choice_id" : "reply");
+    const value = field === "choice_id" ? choice.value : reply.value;
+    if (!selected.payload && !value.trim()) {
       actionStatus.textContent = "Enter a value before confirming.";
       return;
     }
@@ -106,10 +95,13 @@ export function actionForm(byId, context, refresh) {
     actionStatus.textContent = `Submitting request ${payload.request_id}…`;
     try {
       const result = (retry && await action(token, payload.request_id)) || await action(token, payload.request_id, payload);
-      displayReceipt(result);
-      actionStatus.textContent = "";
-      draft = null;
-      confirmation.hidden = true;
+      receiptStatus.textContent = receiptText(result);
+      void recover();
+      if (draft === selected) {
+        actionStatus.textContent = "";
+        draft = null;
+        confirmation.hidden = true;
+      }
       refresh();
     } catch (error) {
       actionStatus.textContent = `${error.message} · Request ${payload.request_id}`;
@@ -124,8 +116,29 @@ export function actionForm(byId, context, refresh) {
   });
 
   return {
-    hide() { confirmation.hidden = review.hidden = true; },
-    render(allowed) { review.hidden = !confirmation.hidden || !allowed; },
+    hide() {
+      draft = null;
+      confirmation.hidden = review.hidden = true;
+      actionStatus.textContent = "";
+    },
+    render(data) {
+      if (draft?.revision !== data?.revision && !draft?.payload && !confirmation.hidden) {
+        confirmation.hidden = true;
+        actionStatus.textContent = "This decision changed. Review the current details before confirming.";
+      }
+      const kinds = data?.allowed_actions ?? [];
+      if (review.dataset.kinds !== kinds.join(",")) {
+        review.dataset.kinds = kinds.join(",");
+        review.replaceChildren(...kinds.map((kind) => {
+          const item = document.createElement("button");
+          item.type = "button";
+          item.textContent = actionNames[kind];
+          item.addEventListener("click", () => void reviewAction(kind));
+          return item;
+        }));
+      }
+      review.hidden = !confirmation.hidden || !kinds.length;
+    },
     connect() {
       checkReceipt.hidden = !sessionStorage.getItem(receiptKey);
       void recover();

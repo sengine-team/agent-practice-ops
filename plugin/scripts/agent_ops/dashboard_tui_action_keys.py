@@ -5,13 +5,14 @@ from __future__ import annotations
 import curses
 from typing import TYPE_CHECKING
 
+from agent_ops.dashboard_tui_actions import next_draft, toggle_answer_input
 from agent_ops.dashboard_tui_state import is_list, mapping
 
 if TYPE_CHECKING:
     from agent_ops.dashboard_tui_data import DashboardSession
     from agent_ops.dashboard_tui_state import ActionDraft, DashboardState
 
-_BACK, _SAVE = 2, 19
+_BACK, _NEXT_ACTION, _SAVE, _TOGGLE_ANSWER = 2, 14, 19, 20
 
 
 def edit_action(session: DashboardSession, key: int) -> None:
@@ -25,6 +26,10 @@ def edit_action(session: DashboardSession, key: int) -> None:
         session.submit_action()
     elif key == _BACK:
         session.state.action = None
+    elif key == _NEXT_ACTION:
+        _next_action(session)
+    elif key == _TOGGLE_ANSWER:
+        _toggle_answer(session)
     elif draft.field == "choice_id":
         _choose(session, key)
     else:
@@ -58,6 +63,21 @@ def _choose(session: DashboardSession, key: int) -> None:
     if draft is not None and ids:
         step = -1 if key == curses.KEY_UP else 1
         draft.value = ids[(ids.index(draft.value) + step) % len(ids)]
+
+
+def _next_action(session: DashboardSession) -> None:
+    detail, draft = session.state.detail, session.state.action
+    if detail is None or draft is None:
+        return
+    session.state.action = next_draft(detail, draft)
+
+
+def _toggle_answer(session: DashboardSession) -> None:
+    detail, draft = session.state.detail, session.state.action
+    if detail is None or draft is None:
+        return
+    if (replacement := toggle_answer_input(detail, draft)) is not None:
+        session.state.action = replacement
 
 
 def _edit_text(draft: ActionDraft, key: int) -> None:

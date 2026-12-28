@@ -28,6 +28,32 @@ def test_decision_counts_include_filtered_matches_beyond_page():
     assert rows[0]["id"] == "a"
 
 
+def test_decision_pages_filter_deferred_rows_before_applying_offset():
+    rows = project_rows(
+        "decisions",
+        [
+            {"id": "a", "title": "First", "tier": "owner-required", "state": "pending"},
+            {
+                "id": "b",
+                "title": "Deferred",
+                "tier": "owner-required",
+                "state": "deferred",
+            },
+            {
+                "id": "c",
+                "title": "Second",
+                "tier": "owner-required",
+                "state": "pending",
+            },
+        ],
+    )
+    page = list_data(
+        "decisions", rows, {"state": "pending", "offset": "1", "limit": "1"}
+    )
+    assert page["total"] == 2
+    assert [item["id"] for item in page["items"]] == ["c"]
+
+
 def test_unobserved_decision_counts_stay_unknown():
     assert set(list_data("decisions", None, {})["tier_counts"].values()) == {None}
     assert set(list_data("decisions", (), {})["tier_counts"].values()) == {0}
@@ -144,7 +170,9 @@ def test_waiting_on_you_keeps_only_owner_items():
             "decisions": [
                 decision("b-old", "owner-required", age_seconds=900, age="15m"),
                 decision("b-active", "owner-required", active=True),
+                decision("b-aged", "owner-required", stale=True, state="pending"),
                 decision("b-stale", "owner-required", stale=True),
+                decision("b-ineligible", "owner-required", state="triage"),
                 decision("b-staff", "oversee-qualification"),
                 decision("b-lead", "division-review"),
                 decision("b-lost", "unrouted/stale"),
@@ -173,13 +201,14 @@ def test_waiting_on_you_keeps_only_owner_items():
     data = snapshot.read("overview", None, {}, 1000)["data"]
     rows = data["waiting_on_you"]
     assert [(r["id"], r["kind"], r["route"]) for r in rows] == [
-        ("b-active", "decision", "decisions"),
         ("b-old", "decision", "decisions"),
+        ("b-active", "decision", "decisions"),
+        ("b-aged", "decision", "decisions"),
         ("h-owner", "hold", "holds"),
     ]
-    assert rows[2]["question"] == "Owner review: Check UI"
-    assert rows[2]["age"] == "10m"
-    assert data["waiting_on_you_total"] == 3
+    assert rows[3]["question"] == "Owner review: Check UI"
+    assert rows[3]["age"] == "10m"
+    assert data["waiting_on_you_total"] == 4
 
 
 def test_failed_glance_sources_mark_panels_stale_not_empty():

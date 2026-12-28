@@ -21,6 +21,7 @@ from agent_ops.decision_dashboard_render import (
     format_age,
     render_json,
     render_text,
+    sort_key,
     watch_frame,
 )
 from agent_ops.decision_dashboard_signals import (
@@ -180,17 +181,13 @@ def _effective_limit(options: DashboardOptions) -> int:
     return 0 if options.json_out else list_format.DEFAULT_LIST_LIMIT
 
 
-def _sort_key(item: DashboardItem) -> tuple[bool, bool, int, str]:
-    return (not item.active, not item.owner_initiated, -item.age_seconds, item.id)
-
-
 def _group_tiers(
     items: Sequence[DashboardItem], cap: int
 ) -> tuple[tuple[TierGroup, ...], dict[str, int]]:
     groups: list[TierGroup] = []
     counts: dict[str, int] = {}
     for tier_key, label in TIERS:
-        ordered = sorted((i for i in items if i.tier == tier_key), key=_sort_key)
+        ordered = sorted((i for i in items if i.tier == tier_key), key=sort_key)
         total = len(ordered)
         shown = ordered[:cap] if cap and total > cap else ordered
         counts[tier_key] = total

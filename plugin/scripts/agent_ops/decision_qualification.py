@@ -12,6 +12,7 @@ from agent_ops import (
     decision_records,
     divisions,
 )
+from agent_ops.decision_dialog import field
 from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
@@ -23,9 +24,9 @@ if TYPE_CHECKING:
 def record_qualification(
     key: str, provenance: JsonObject, choices: tuple[decision_choices.Choice, ...]
 ) -> str:
-    if refusal := decision_records.qualification_refusal(
-        provenance
-    ) or decision_choices.validate(choices):
+    if refusal := qualification_refusal(provenance) or decision_choices.validate(
+        choices
+    ):
         return refusal
     if choices and decision_records.gate_needs_lead(provenance):
         return "Staff choices require an owner-required qualification."
@@ -44,6 +45,31 @@ def record_qualification(
     return refusal or ""
 
 
+def qualification_refusal(provenance: JsonObject) -> str:
+    """Validate the native provenance required to qualify one owner question."""
+    if provenance.get("basis") not in decision_records.PROVENANCE_BASES:
+        return "Qualification requires a valid --basis."
+    owner_choice = provenance.get("basis") == "owner-choice"
+    required = decision_records.PROVENANCE_FIELDS + (
+        () if owner_choice else decision_records.GATE_REVIEW_FIELDS
+    )
+    missing = next(
+        (name for name in required if not field(provenance, name).strip()), ""
+    )
+    if missing:
+        return f"Qualification requires a nonblank --{missing.replace('_', '-')}."
+    if owner_choice and not provenance.keys().isdisjoint(
+        (*decision_records.GATE_REVIEW_FIELDS, "disposition")
+    ):
+        return "--basis owner-choice cannot use approval gate fields."
+    if (
+        not owner_choice
+        and provenance.get("disposition") not in decision_records.GATE_DISPOSITIONS
+    ):
+        return "Approval gate qualification requires a valid --disposition."
+    return ""
+
+
 def _record(
     row: JsonObject,
     provenance: JsonObject,
@@ -56,7 +82,7 @@ def _record(
     active = row.get("active") is True and decision_records.eligible(row)
     if active and not decision_records.gate_needs_lead(provenance):
         if _adds_class(row, provenance, choices):
-            _add_class(row, provenance)
+            decision_records.add_qualification_class(row, provenance)
             return None
         if row.get("provenance") != provenance:
             return "The active question already has different provenance."
@@ -84,13 +110,6 @@ def _adds_class(
     if choices and choices != decision_choices.current(row):
         return False
     return rest == old
-
-
-def _add_class(row: JsonObject, provenance: JsonObject) -> None:
-    kept, stale = decision_choices.current(row), decision_choices.stale(row)
-    row["provenance"] = provenance
-    if kept or stale:
-        decision_choices.record(row, kept)
 
 
 _QUALIFICATION_MESSAGES = {

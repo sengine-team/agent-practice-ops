@@ -12,7 +12,11 @@ if TYPE_CHECKING:
 from agent_ops import dashboard_row_projection
 from agent_ops.dashboard_row_projection import FIELDS as FIELDS
 from agent_ops.dashboard_row_projection import Scalar as Scalar
+from agent_ops.dashboard_row_projection import decision_notes as decision_notes
+from agent_ops.dashboard_row_projection import deferred_decision as deferred_decision
+from agent_ops.dashboard_row_projection import observed_decision as observed_decision
 from agent_ops.dashboard_row_projection import project_rows as project_rows
+from agent_ops.dashboard_row_projection import text as text
 from agent_ops.dashboard_row_projection import timestamp as timestamp
 
 Row = dashboard_row_projection.Row
@@ -43,27 +47,34 @@ def _matches(row: Row, division: str | None, query: str) -> bool:
         return False
     return not query or any(
         query in value.casefold()
-        for key in ("label", "id", "target_id")
+        for key in ("label", "id", "target_id", "question", "context", "recommendation")
         if isinstance(value := row.get(key), str)
     )
+
+
+def _filtered_rows(rows: Sequence[Row], filters: Mapping[str, str]) -> list[Row]:
+    division = filters.get("division")
+    query = filters.get("q", "").casefold()
+    state = filters.get("state")
+    return [
+        row
+        for row in rows
+        if _matches(row, division, query)
+        and (state is None or row.get("state") == state)
+    ]
 
 
 def _page(
     rows: Sequence[Row], filters: Mapping[str, str], limit: int, counts: dict[str, int]
 ) -> tuple[int, list[dict[str, object]]]:
-    division = filters.get("division")
-    query = filters.get("q", "").casefold()
-    items: list[dict[str, object]] = []
-    total = 0
-    for row in rows:
-        if (division is not None or query) and not _matches(row, division, query):
-            continue
-        total += 1
-        if len(items) < limit or limit < 0:
-            items.append(dict(row))
-        if counts and isinstance(tier := row.get("tier"), str) and tier in counts:
-            counts[tier] += 1
-    return total, items
+    offset = int(filters.get("offset", "0"))
+    if offset < 0:
+        raise ValueError("offset must be non-negative")
+    matched = _filtered_rows(rows, filters)
+    for tier in counts:
+        counts[tier] = sum(row.get("tier") == tier for row in matched)
+    upper = None if limit < 0 else offset + limit
+    return len(matched), [dict(row) for row in matched[offset:upper]]
 
 
 def list_data(
@@ -72,7 +83,9 @@ def list_data(
     """Count matching rows and decision tiers while retaining only the requested page."""
     limit = int(filters.get("limit", "50"))
     counts: dict[str, int] = dict.fromkeys(_TIERS, 0) if view == "decisions" else {}
-    filtered = bool(filters.get("q")) or "division" in filters
+    filtered = bool(filters.get("q")) or any(
+        key in filters for key in ("division", "state", "offset")
+    )
     if not filtered and not counts:
         return {
             "total": len(rows) if rows is not None else None,

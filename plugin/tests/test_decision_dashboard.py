@@ -245,7 +245,8 @@ def test_build_snapshot_groups_all_four_tiers_and_excludes_resolved() -> None:
     assert by_tier["owner-required"][0].active is True
     assert by_tier["owner-required"][0].stale is True
     assert by_tier["owner-required"][0].owner_initiated is True
-    assert by_tier["owner-required"][1].owner_initiated is False
+    assert by_tier["owner-required"][0].priority == "Owner requested"
+    assert by_tier["owner-required"][1].priority == "Owner approval"
 
     assert [item.id for item in by_tier["oversee-qualification"]] == ["b-qual"]
     assert by_tier["oversee-qualification"][0].age == "1h 35m"

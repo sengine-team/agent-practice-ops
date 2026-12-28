@@ -13,7 +13,6 @@ from agent_ops import (
     decision_records,
     divisions,
 )
-from agent_ops import decision_dashboard_receipts as ledgers
 from agent_ops.decision_dialog import field
 from agent_ops.jsontypes import JsonObject
 
@@ -24,7 +23,9 @@ class _Sources:
         self.refs: defaultdict[str, list[JsonObject]] = defaultdict(list)
         if not division or "/" in division:
             return
-        for item in ledgers.strict_rows(briefs.briefs_dir() / f"{division}.json"):
+        for item in decision_records.strict_rows(
+            briefs.briefs_dir() / f"{division}.json"
+        ):
             self.records[field(item, "id")].append(item)
             if item.get("severity") == "info":
                 for key in set(
@@ -93,14 +94,14 @@ def _render(items: list[JsonObject], json_out: bool) -> str:
 def report(division: str | None, *, json_out: bool) -> str:
     """Index each source once. An exact citation still needs human review."""
     state = divisions.state_path()
-    rows = ledgers.current_rows()
+    rows = decision_records.current_rows()
     archived = {
         field(r, "id")
-        for r in ledgers.strict_rows(state / "archive" / "decisions.jsonl")
+        for r in decision_records.strict_rows(state / "archive" / "decisions.jsonl")
     }
     held = {
         field(r, "key")
-        for r in ledgers.strict_rows(state / "merge-holds.json")
+        for r in decision_records.strict_rows(state / "merge-holds.json")
         if r.get("released") is None
     }
     copies = decision_duplicates.duplicates(rows, decision_records.eligible)

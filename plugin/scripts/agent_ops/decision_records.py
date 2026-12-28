@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, TypeGuard
 
 from agent_ops import divisions
 from agent_ops.decision_dialog import field
 from agent_ops.jsontypes import JsonObject as JsonObject
+from agent_ops.jsontypes import is_list, loads_object
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
 
-from agent_ops.decision_review_receipt import owner_tier as _owner_tier
 from agent_ops.decision_review_receipt import qualify as qualify
 from agent_ops.decision_review_receipt import qualify_refusal as qualify_refusal
 from agent_ops.decision_review_receipt import review_receipt as review_receipt
@@ -53,19 +55,9 @@ def gate_needs_lead(provenance: object) -> bool:
 
 
 def qualification_refusal(provenance: JsonObject) -> str:
-    if provenance.get("basis") not in PROVENANCE_BASES:
-        return "Qualification requires a valid --basis."
-    owner_choice = provenance.get("basis") == "owner-choice"
-    required = PROVENANCE_FIELDS + (() if owner_choice else GATE_REVIEW_FIELDS)
-    if missing := _missing_field(provenance, required):
-        return f"Qualification requires a nonblank --{missing}."
-    if owner_choice and not provenance.keys().isdisjoint(
-        (*GATE_REVIEW_FIELDS, "disposition")
-    ):
-        return "--basis owner-choice cannot use approval gate fields."
-    if not owner_choice and provenance.get("disposition") not in GATE_DISPOSITIONS:
-        return "Approval gate qualification requires a valid --disposition."
-    return ""
+    from agent_ops.decision_qualification import qualification_refusal as validate
+
+    return validate(provenance)
 
 
 def open_question(row: JsonObject | None) -> TypeGuard[JsonObject]:
@@ -107,37 +99,83 @@ def list_decisions() -> list[JsonObject]:
     return divisions.read_json_list(path_for_decisions())
 
 
-_QUALIFY = (
-    "agent-ops decisions qualify {id} --basis reserved-action "
-    "--disposition owner-required --class <owner-tier class> ..."
-)
+def presentation_refusal(
+    row: JsonObject,
+    ident: str,
+    *,
+    active: bool,
+    duplicate_ids: Mapping[str, str] | None = None,
+) -> str:
+    from agent_ops.decision_duplicates import presentation_refusal as refusal
+
+    return refusal(row, ident, active=active, duplicate_ids=duplicate_ids)
 
 
-def presentation_refusal(row: JsonObject, ident: str, *, active: bool) -> str:
-    if not open_question(row) or not eligible(row):
-        why = question_refusal(row) or (answer_gate_refusal(row.get("provenance")))
-        return f"decision {ident} is not an open owner question: {why}"
-    prov = row.get("provenance")
-    if not has_provenance(prov):
-        return f"decision {ident} is not qualified; run `{_QUALIFY.format(id=ident)}`"
-    owner = prov.get("disposition") == "owner-required"
-    if not (owner or prov.get("basis") == "owner-choice"):
-        return (
-            f"decision {ident} is not owner-required; run "
-            f"`{_QUALIFY.format(id=ident)}` if an owner-tier class covers it"
-        )
-    if active and row.get("active") is not True:
-        return "decision is not in the active slot"
-    if refusal := _owner_tier(prov.get("class")):
-        return refusal
-    return _duplicate_refusal(row, ident)
+def dashboard_eligible(
+    row: JsonObject, duplicate_ids: Mapping[str, str] | None = None
+) -> bool:
+    """Return whether a row is a qualified owner decision for dashboard action.
+
+    Dashboard access deliberately ignores the presenter slot.  The same
+    qualification, owner-tier, and duplicate checks still apply to every row.
+    """
+    from agent_ops.decision_duplicates import (
+        dashboard_eligible as eligible_for_dashboard,
+    )
+
+    return eligible_for_dashboard(row, duplicate_ids)
 
 
-def _duplicate_refusal(row: JsonObject, ident: str) -> str:
+def decision_duplicates(rows: Sequence[JsonObject]) -> dict[str, str]:
+    """Expose native duplicate detection over an already-read decision snapshot."""
     from agent_ops.decision_duplicates import duplicates
 
-    if row.get("source") == "brief" and (
-        original := duplicates(list_decisions(), eligible).get(ident)
-    ):
-        return f"decision {ident} duplicates {original}. Review with agent-ops decisions reconcile"
-    return ""
+    return duplicates(list(rows), eligible)
+
+
+def add_qualification_class(row: JsonObject, provenance: JsonObject) -> None:
+    """Add an owner class without invalidating unchanged attested choices."""
+    from agent_ops import decision_choices
+
+    kept, stale = decision_choices.current(row), decision_choices.stale(row)
+    row["provenance"] = provenance
+    if kept or stale:
+        decision_choices.record(row, kept)
+
+
+class DecisionSourceUnavailable(OSError):
+    """The live decision source or a retained receipt cannot be read safely."""
+
+
+class DecisionSourceCorrupt(DecisionSourceUnavailable):
+    """An authoritative ledger contains malformed records."""
+
+
+def strict_rows(path: Path) -> list[JsonObject]:
+    try:
+        content = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return []
+    except (OSError, UnicodeError) as exc:
+        raise DecisionSourceUnavailable("The decision ledger is unavailable") from exc
+    if path.suffix == ".json":
+        try:
+            raw = json.loads(content, object_pairs_hook=JsonObject)
+        except json.JSONDecodeError as exc:
+            raise DecisionSourceCorrupt("The decision ledger is corrupt") from exc
+        if not is_list(raw) or not all(isinstance(row, JsonObject) for row in raw):
+            raise DecisionSourceCorrupt("The decision ledger is corrupt")
+        return [row for row in raw if isinstance(row, JsonObject)]
+    rows: list[JsonObject] = []
+    for line in content.splitlines():
+        if not line.strip():
+            continue
+        if (row := loads_object(line)) is None:
+            raise DecisionSourceCorrupt("The decision archive is corrupt")
+        rows.append(row)
+    return rows
+
+
+def current_rows() -> list[JsonObject]:
+    """Read the active decision ledger without accepting a corrupt empty result."""
+    return strict_rows(path_for_decisions())

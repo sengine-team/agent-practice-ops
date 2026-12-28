@@ -30,14 +30,21 @@ def draw_form(
 
 
 def _scope(item: JsonMap, target: str, size: int) -> list[str]:
-    names = ("division", "repo", "branch", "target_id", "gate")
+    names = ("division", "repo", "priority", "branch", "target_id", "gate")
     scope = [str(value) for name in names if (value := item.get(name))]
     question = item.get("question") or item.get("reason") or item.get("title") or target
-    return [
+    context = item.get("context") or item.get("summary")
+    recommendation = item.get("recommendation")
+    lines = [
         f"Target: {target}",
         f"Scope: {' · '.join(scope)}",
         *wrap(str(question), size),
     ]
+    if context:
+        lines.extend(wrap(f"Context: {context}", size))
+    if recommendation:
+        lines.extend(wrap(f"Recommendation: {recommendation}", size))
+    return lines
 
 
 def _input(item: JsonMap, action: ActionDraft) -> str:
@@ -55,4 +62,7 @@ def _controls(action: ActionDraft) -> str:
         return "Ctrl+B back to re-review"
     if action.attempted:
         return "Ctrl+S checks receipt and retries"
-    return "Ctrl+S confirms · Ctrl+B cancels"
+    actions = "Ctrl+N changes action"
+    if action.kind == "decision.answer":
+        actions = f"{actions} · Ctrl+T choice/reply"
+    return f"Ctrl+S confirms · Ctrl+B cancels · {actions}"

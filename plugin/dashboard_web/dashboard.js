@@ -1,11 +1,8 @@
 import { actionForm } from "./dashboard_actions.js";
-import { detailPath, get, listPath, sourceStatus } from "./dashboard_api.js";
-import { button, fields, findRow, renderDetail, renderList, setStatus } from "./dashboard_render.js";
+import { get, listPath, sourceStatus } from "./dashboard_api.js";
+import { button, fields, findRow, loadDetail, renderList, setStatus } from "./dashboard_render.js";
 
-const subviews = {
-  overview: [], work: ["divisions", "workers", "runs", "queue"],
-  decisions: ["decisions", "holds"], usage: [],
-};
+import { decisionPage, wireViews } from "./dashboard_glance.js";
 
 function start() {
   const byId = (id) => document.getElementById(id);
@@ -23,7 +20,11 @@ function start() {
   let returnFocus = null;
   let scrollBeforeDetail = 0;
   let mostRecent = null;
+  const pager = decisionPage(byId, refresh);
+  const decisionList = () => ["decisions", "deferred"].includes(section);
+  const endpoint = () => decisionList() ? "decisions" : section;
   const actions = actionForm(byId, () => ({ token, target }), refresh);
+  const paintViews = wireViews(byId, button, change);
 
   const authRecovery = new Map([
     ["identity", () => setStatus(byId("status"), "Dashboard access denied. Check your Serve identity.")],
@@ -35,7 +36,8 @@ function start() {
   ]);
 
   function showDetail(kind, id, row = {}) {
-    target = { kind, id };
+    actions.hide();
+    target = { kind: kind === "deferred" ? "decisions" : kind, id };
     returnFocus = document.activeElement;
     scrollBeforeDetail = window.scrollY;
     byId("detail").hidden = false;
@@ -62,10 +64,11 @@ function start() {
   }
 
   function paintList(data) {
-    const signature = JSON.stringify(data);
+    const signature = JSON.stringify([pager.offset, data]);
     if (signature === fingerprint) return;
     fingerprint = signature;
-    renderList({ data, section, count: byId("count"), results, showDetail });
+    if (decisionList()) pager.paint(data.total);
+    renderList({ data, section, count: byId("count"), results, showDetail, offset: pager.offset });
   }
 
   function handlePollError(error, requested) {
@@ -87,7 +90,9 @@ function start() {
     pending = false;
     const requested = version;
     try {
-      const envelope = await get(listPath(section, saved.get(section)), token);
+      const filters = { ...saved.get(section) };
+      if (decisionList()) Object.assign(filters, pager.filters(section));
+      const envelope = await get(listPath(endpoint(), filters), token);
       if (requested !== version || !envelope) return;
       if (byId("dashboard").hidden) {
         byId("dashboard").hidden = false;
@@ -95,14 +100,9 @@ function start() {
       }
       mostRecent = envelope;
       paintList(envelope.data);
-      setStatus(byId("status"), sourceStatus(envelope, section));
-      if (target) {
-        const detail = await get(detailPath(target.kind, target.id), token);
-        if (requested !== version) return;
-        renderDetail({ detail, target, section, envelope,
-          content: byId("detail-content"), notice: byId("detail-status") });
-        actions.render(detail?.data.allowed_actions?.length);
-      }
+      setStatus(byId("status"), sourceStatus(envelope, endpoint()));
+      await loadDetail({ target, token, current: () => requested === version, section, envelope,
+        content: byId("detail-content"), notice: byId("detail-status"), actions });
     } catch (error) {
       handlePollError(error, requested);
     } finally {
@@ -120,24 +120,13 @@ function start() {
   function change(nextView, nextSection) {
     closeDetail(false);
     section = nextSection;
+    pager.reset();
     mostRecent = null;
     view = nextView;
     fingerprint = "";
     results.replaceChildren();
     byId("count").textContent = "";
-    for (const entry of byId("views").querySelectorAll("button")) {
-      if (entry.dataset.view === view) entry.setAttribute("aria-current", "page");
-      else entry.removeAttribute("aria-current");
-    }
-    const sections = byId("sections");
-    const allowed = subviews[view];
-    sections.replaceChildren();
-    sections.hidden = !allowed.length;
-    for (const item of allowed) {
-      const entry = button(item, () => change(view, item));
-      entry.setAttribute("aria-pressed", String(item === section));
-      sections.append(entry);
-    }
+    paintViews(view, section);
     form.reset();
     for (const [name, value] of Object.entries(saved.get(section) ?? {})) form.elements.namedItem(name).value = value;
     form.hidden = section === "overview";
@@ -155,6 +144,7 @@ function start() {
     for (const input of form.querySelectorAll("input, select")) {
       if (!input.closest("[hidden]")) filters[input.name] = input.value;
     }
+    pager.reset();
     saved.set(section, filters);
     closeDetail(false);
     refresh();
@@ -174,12 +164,6 @@ function start() {
     showDetail(section, byId("target-id").value.trim());
   });
   byId("back").addEventListener("click", () => closeDetail());
-  for (const entry of byId("views").querySelectorAll("button")) {
-    entry.addEventListener("click", () => {
-      const next = entry.dataset.view;
-      change(next, next === "work" ? "divisions" : next);
-    });
-  }
   document.addEventListener("visibilitychange", () => { if (!document.hidden) void poll(); });
   setInterval(() => { void poll(); }, 2000);
   refresh();

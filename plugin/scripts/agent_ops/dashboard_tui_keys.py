@@ -11,7 +11,15 @@ from agent_ops.dashboard_tui_state import VIEWS
 if TYPE_CHECKING:
     from agent_ops.dashboard_tui_data import DashboardSession
 
-_BACK, _FILTER, _OPEN, _REFRESH, _EXIT = 2, 6, 15, 18, 24
+_BACK, _FILTER, _NEXT_PAGE, _OPEN, _PREVIOUS_PAGE, _REFRESH, _EXIT = (
+    2,
+    6,
+    14,
+    15,
+    16,
+    18,
+    24,
+)
 
 
 def handle_key(session: DashboardSession, key: int, width: int) -> bool:
@@ -29,6 +37,10 @@ def handle_key(session: DashboardSession, key: int, width: int) -> bool:
         state.filter_text = state.query
     elif key == _OPEN:
         _open(session)
+    elif key == _NEXT_PAGE:
+        session.change_page(1)
+    elif key == _PREVIOUS_PAGE:
+        session.change_page(-1)
     elif key == _BACK:
         state.focus, state.detail = "list", None
     elif key in (curses.KEY_UP, curses.KEY_DOWN):
@@ -59,8 +71,8 @@ def _horizontal(session: DashboardSession, step: int, width: int) -> None:
         state.focus = "list" if step < 0 else "detail"
     else:
         state.view = VIEWS[(VIEWS.index(state.view) + step) % len(VIEWS)]
-        state.focus, state.detail = "list", None
-        state.selected_id, state.selected_index = None, 0
+        state.focus, state.detail, state.page = "list", None, 0
+        state.selected_id, state.selected_index, state.page_total = None, 0, None
         session.refresh()
 
 
@@ -69,8 +81,8 @@ def _edit_filter(session: DashboardSession, key: int, text: str) -> None:
     if key == _BACK:
         state.filter_text = None
     elif key == _OPEN:
-        state.filter_text, state.query = None, text.strip()
-        state.focus, state.detail = "list", None
+        state.filter_text, state.query, state.page = None, text.strip(), 0
+        state.focus, state.detail, state.page_total = "list", None, None
         session.refresh()
     elif key in (curses.KEY_BACKSPACE, 127, 8):
         state.filter_text = text[:-1]

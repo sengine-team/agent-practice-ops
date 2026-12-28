@@ -63,13 +63,17 @@
       <div class="panels" id="panels">
         <section id="list" aria-label="Dashboard results">
           <p id="count"></p>
+          <nav id="decision-pages" aria-label="Decision pages" hidden>
+            <button id="previous-page" type="button">Previous page</button>
+            <button id="next-page" type="button">Next page</button>
+          </nav>
           <div id="results"></div>
         </section>
         <section id="detail" aria-label="Details" hidden>
           <button id="back" type="button">Back to results</button>
           <p id="detail-status"></p>
           <div id="detail-content"></div>
-          <button id="review-action" type="button" hidden>Review action</button>
+          <div id="review-actions" hidden></div>
           <form id="confirm-action" hidden>
             <p id="action-scope"></p>
             <label>Choice <select id="action-choice"></select></label>

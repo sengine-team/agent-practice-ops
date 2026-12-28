@@ -18,15 +18,21 @@ from agent_ops import (
     handoffs,
 )
 from agent_ops.commands import make_runner
+from agent_ops.decision_answer_record import (
+    dashboard_closed_revision,
+    recovered_question_keys,
+)
 from agent_ops.decision_dialog import field
 from agent_ops.decision_records import (
+    current_rows,
     eligible,
-    list_decisions,
     path_for_decisions,
 )
 from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from agent_ops.decision_dialog import SourceState
     from agent_ops.decision_scan import Snapshot
 
@@ -68,6 +74,9 @@ def _observe(rows: list[JsonObject], scan: Snapshot, now: float) -> None:
         if row is None:
             row = JsonObject(**asdict(dialog), seen=now)
             rows.append(row)
+        elif dashboard_closed_revision(row, dialog.id):
+            visible.add(field(row, "id"))
+            continue
         elif row.get("cleared") is not None:
             row.update(cleared=None, reappeared=now)
         if dialog.semantic_key:
@@ -114,20 +123,30 @@ def promote() -> None:
     """Fill the single owner-question slot from the current eligible rows."""
     path = path_for_decisions()
     with divisions.file_lock(path):
-        rows = list_decisions()
+        rows = current_rows()
         _ = _select(rows)
         divisions.write_json_list(path, rows)
 
 
-def _recovered_questions(rows: list[JsonObject]) -> set[str]:
-    return {
-        field(r, "semantic_key") or field(r, "id")
-        for r in rows
-        if any(
-            r.get(f"{stage}-recovery-oversee_receipt")
-            for stage in ("review", "review-gate", "review-authorized-route")
-        )
-    }
+def _route_rows(
+    rows: list[JsonObject],
+    scan: Snapshot | None,
+    config: Mapping[str, divisions.Division],
+    now: float,
+) -> None:
+    receipts = {item.id: item for item in handoffs.list_handoffs(include_done=True)}
+    recovered = recovered_question_keys(rows)
+    for row in rows:
+        if isinstance(row.get("dashboard_dispositions"), JsonObject):
+            decision_routes.reconcile_dashboard_dispositions(row, receipts, now)
+            if row.get("tabled") is not None or row.get("cleared") is not None:
+                continue
+        decision_routes.route_dialog(row, receipts, now)
+        decision_lead_grace.close_obsolete_unknown(row, receipts, now)
+        decision_local.close_completed(row, now)
+        if scan is not None:
+            decision_recovery.recover(row, scan, config, now, recovered)
+            decision_recovery.stale(row, scan, config, now)
 
 
 def tick(now: float) -> bool:
@@ -136,7 +155,7 @@ def tick(now: float) -> bool:
     review_path = path.with_name("decision-scan-notice.json")
     run = make_runner("herdr", seconds=HERDR_SCAN_TIMEOUT_S)
     with divisions.file_lock(path):
-        rows = list_decisions()
+        rows = current_rows()
         stored = next(iter(divisions.read_json_list(review_path)), None)
         if stored is None:
             revs = decision_briefs.review_revisions(
@@ -152,15 +171,7 @@ def tick(now: float) -> bool:
             _observe(rows, scan, now)
         decision_briefs.observe(rows, now)
         divisions.write_json_list(path, rows)
-        receipts = {item.id: item for item in handoffs.list_handoffs(include_done=True)}
-        recovered = _recovered_questions(rows)
-        for row in rows:
-            decision_routes.route_dialog(row, receipts, now)
-            decision_lead_grace.close_obsolete_unknown(row, receipts, now)
-            decision_local.close_completed(row, now)
-            if scan is not None:
-                decision_recovery.recover(row, scan, config, now, recovered)
-                decision_recovery.stale(row, scan, config, now)
+        _route_rows(rows, scan, config, now)
         decision_review_receipt.escalate_authority_deferrals(rows, now)
         pending = _select(rows)
         desk = scan.desk if scan else JsonObject(name=divisions.OVERSEE_DIVISION)
