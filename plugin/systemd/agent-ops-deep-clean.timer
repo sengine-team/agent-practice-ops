@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Agent Ops deep cleanup every 30 minutes
+PartOf=agent-ops-workshop.target
+
+[Timer]
+OnCalendar=*:0/30
+RandomizedDelaySec=30s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

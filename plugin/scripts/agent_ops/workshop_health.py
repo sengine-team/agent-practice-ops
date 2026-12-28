@@ -26,7 +26,8 @@ DEFAULT_UNITS = (
     "agent-ops-tick.timer",
     "agent-ops-reap-panes.timer",
     DESK_SLEEP,
-    "agent-ops-cleanup.timer",
+    "agent-ops-light-clean.timer",
+    "agent-ops-deep-clean.timer",
     "agent-ops-dashboard.service",
 )
 

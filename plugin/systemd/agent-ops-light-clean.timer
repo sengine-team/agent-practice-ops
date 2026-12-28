@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Agent Ops light cleanup every 5 minutes
+PartOf=agent-ops-workshop.target
+
+[Timer]
+OnCalendar=*:0/5
+RandomizedDelaySec=30s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

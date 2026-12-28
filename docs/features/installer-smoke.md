@@ -34,16 +34,22 @@ Run `TMPDIR=/var/tmp just smoke` from the repository root. The fixture provides 
 
 1. Use `./install.sh` (or `just install`) to install the CLI and register every available host, or select hosts
    explicitly with `--host auto|all|claude|codex|grok|agy|none|CSV`. Add `--revision REV` for an earlier commit,
-   `--dry-run` to preview, `--systemd` to refresh managed user unit links, `--cleanup-timer` to link the cleanup
-   units without enabling them, `--uninstall` to remove registrations, or `--skip-cli` / `--cli-only` to split
-   launcher and host work. `--uninstall --cleanup-timer` also unlinks managed cleanup units and a managed wants link,
-   including units that still point at an older managed snapshot.
+   `--dry-run` to preview, `--systemd` to refresh managed user units, `--uninstall` to remove registrations, or
+   `--skip-cli` / `--cli-only` to split launcher and host work. On revisions before the workshop cleanup migration,
+   `--cleanup-timer` links the daily units and leaves enablement to the operator. On revisions with the migration,
+   it refreshes user units from the installed snapshot and applies the cleanup migration.
 2. Check the smoke suite's final exit status. Zero means all installation, idempotency, uninstall, and refusal
    assertions passed.
 3. The replay checks the installed `agent-ops` command link and exercises it. Reinstalling Codex preserves its
    trusted hook file.
 4. The replay places an existing command at the destination and later changes a snapshot. It checks that the
    installer refuses both cases.
+5. On a revision with the cleanup migration, the replay checks that the installer refuses to proceed while the daily
+   cleanup service is running. With the service idle, it checks that the installer stops and masks the daily
+   timer before it starts the light and deep timers, carries forward the daily timer's enablement, and preserves the
+   daily service drop-in. It also checks that `--uninstall --cleanup-timer` removes the two tiers, restores the saved
+   daily timer and retains its enablement link. See the [install instructions](../../README.md#install-for-one-host)
+   for the revision rollback command.
 
 ## Gotchas
 

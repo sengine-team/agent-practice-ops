@@ -379,7 +379,41 @@ if [[ "$*" == '--user is-active --quiet agent-ops-dashboard.service' ]]; then
 	[[ -n ${AOPS_DASHBOARD_ACTIVE:-} ]]
 	exit
 fi
+case $2 in
+show)
+	unit="$XDG_CONFIG_HOME/systemd/user/$3"
+	case $5 in
+	FragmentPath) if [[ -f $unit ]]; then printf '%s\n' "$unit"; fi ;;
+	ActiveState)
+		if [[ $3 == agent-ops-cleanup.timer && -n ${AOPS_DAILY_ACTIVE:-} &&
+			! -e $XDG_CONFIG_HOME/daily-stopped ]]; then
+			echo active
+		elif [[ $3 == agent-ops-cleanup.service ]] &&
+			[[ -n ${AOPS_DAILY_BUSY:-} || ( -n ${AOPS_DAILY_RACE:-} && -e $XDG_CONFIG_HOME/daily-stopped ) ]]; then
+			echo activating
+		else
+			echo inactive
+		fi
+		;;
+	LoadState) if [[ -L $unit && $(readlink "$unit") == /dev/null ]]; then echo masked; fi ;;
+	UnitFileState) echo enabled ;;
+	esac
+	exit
+	;;
+esac
 case "$*" in
+'--user stop agent-ops-cleanup.timer') touch "$XDG_CONFIG_HOME/daily-stopped" ;;
+'--user start agent-ops-cleanup.timer') rm -f "$XDG_CONFIG_HOME/daily-stopped" ;;
+'--user enable agent-ops-light-clean.timer agent-ops-deep-clean.timer'|'--user disable agent-ops-light-clean.timer agent-ops-deep-clean.timer')
+	for timer in "${@:3}"; do
+		link="$XDG_CONFIG_HOME/systemd/user/timers.target.wants/$timer"
+		if [[ $2 == enable ]]; then ln -sfn -- "../$timer" "$link"; else rm -f -- "$link"; fi
+	done
+	;;
+'--user start agent-ops-light-clean.timer agent-ops-deep-clean.timer')
+	[[ $(readlink "$XDG_CONFIG_HOME/systemd/user/agent-ops-cleanup.timer") == /dev/null ]]
+	;;
+'--user stop agent-ops-light-clean.timer agent-ops-deep-clean.timer') ;;
 '--user disable --now agent-ops-desk-sleep.timer')
 	rm -- "$XDG_CONFIG_HOME/systemd/user/timers.target.wants/agent-ops-desk-sleep.timer"
 	exit
@@ -392,8 +426,9 @@ case "$*" in
 	echo inactive
 	exit 3
 	;;
+ '--user daemon-reload'|'--user restart agent-ops-dashboard.service') ;;
+*) exit 2 ;;
 esac
-[[ "$*" == '--user daemon-reload' || "$*" == '--user restart agent-ops-dashboard.service' ]]
 printf '%s\n' "$*" >>"$AOPS_SYSTEMCTL_CALLS"
 exit "${AOPS_SYSTEMCTL_STATUS:-0}"
 SH
@@ -459,7 +494,7 @@ done
 [[ ! -e "$units/timers.target.wants/agent-ops-workshop-health.timer" ]]
 [[ ! -e "$units/default.target.wants/agent-ops-workshop.target" ]]
 for unit in agent-ops-tick.timer agent-ops-reap-panes.timer agent-ops-desk-sleep.timer \
-	agent-ops-cleanup.timer agent-ops-dashboard.service agent-ops-workshop-health.timer; do
+	agent-ops-light-clean.timer agent-ops-deep-clean.timer agent-ops-dashboard.service agent-ops-workshop-health.timer; do
 	grep -Eq "^Wants=.*\\b${unit//./\\.}\\b" "$units/agent-ops-workshop.target"
 	fragment="$installed/plugin/systemd/$unit"
 	if [[ $unit == agent-ops-reap-panes.timer ]]; then
@@ -485,21 +520,77 @@ cmp "$AGENT_RUNS_INSTALL_LOG" "$scratch/calls.before-mismatch"
 ln -sfnT "$snapshot/plugin/scripts/agent-ops" "$command_link"
 
 cleanup_preview=$("$root/install.sh" --cleanup-timer --dry-run)
-grep -Fq 'Would link Agent Ops cleanup units without enabling the timer.' <<<"$cleanup_preview"
+grep -Fq 'Would install Agent Ops cleanup tiers and retire any previous daily timer.' <<<"$cleanup_preview"
 [[ ! -e "$units/agent-ops-cleanup.timer" ]]
-"$root/install.sh" --cleanup-timer
-[[ $(readlink "$units/agent-ops-cleanup.service") == "$snapshot/plugin/systemd/agent-ops-cleanup.service" ]]
-[[ $(readlink "$units/agent-ops-cleanup.timer") == "$snapshot/plugin/systemd/agent-ops-cleanup.timer" ]]
-[[ ! -e "$units/timers.target.wants/agent-ops-cleanup.timer" ]]
-grep -Fq 'agent-ops clean --apply --keep-done' "$root/plugin/systemd/agent-ops-cleanup.service"
-mkdir -p -- "$units/timers.target.wants"
-ln -sfnT -- ../agent-ops-cleanup.timer "$units/timers.target.wants/agent-ops-cleanup.timer"
-ln -sfnT -- "$installed/plugin/systemd/agent-ops-cleanup.service" "$units/agent-ops-cleanup.service"
-ln -sfnT -- "$installed/plugin/systemd/agent-ops-cleanup.timer" "$units/agent-ops-cleanup.timer"
+ln -s -- "../agent-ops-cleanup.timer" "$units/timers.target.wants/agent-ops-cleanup.timer"
+ln -s -- "$installed/plugin/systemd/agent-ops-cleanup.service" "$units/agent-ops-cleanup.service"
+ln -s -- "$installed/plugin/systemd/agent-ops-cleanup.timer" "$units/agent-ops-cleanup.timer"
+mkdir -p "$units/agent-ops-cleanup.service.d"
+legacy_override="$units/agent-ops-cleanup.service.d/host-sessions.conf"
+cp -- "$scratch/timeout.conf" "$legacy_override"
+# Simulate a pre-migration workshop and a running daily cleanup.
+rm -- "$units"/agent-ops-{light,deep}-clean.{timer,service}
+: >"$AOPS_SYSTEMCTL_CALLS"
+if AOPS_DAILY_ACTIVE=1 AOPS_DAILY_BUSY=1 "$root/install.sh" --cleanup-timer; then
+	printf '%s\n' 'Migration accepted a running daily cleanup service.' >&2
+	exit 1
+fi
+[[ ! -s $AOPS_SYSTEMCTL_CALLS && ! -e "$units/agent-ops-deep-clean.timer" ]]
+[[ $(readlink "$units/agent-ops-cleanup.timer") == "$installed/plugin/systemd/agent-ops-cleanup.timer" ]]
+
+git -C "$root" show HEAD:plugin/hooks/codex/hooks.json >"$snapshot/plugin/hooks/codex/hooks.json"
+ln -sfnT -- "$installed/plugin/scripts/agent-ops" "$command_link"
+assert_legacy_cleanup() {
+	local command timer service enabled unit
+	command=$(readlink -- "$command_link")
+	timer=$(readlink -- "$units/agent-ops-cleanup.timer")
+	service=$(readlink -- "$units/agent-ops-cleanup.service")
+	enabled=$(readlink -- "$units/timers.target.wants/agent-ops-cleanup.timer")
+	[[ $command == "$installed/plugin/scripts/agent-ops" ]]
+	[[ $timer == "$installed/plugin/systemd/agent-ops-cleanup.timer" ]]
+	[[ $service == "$installed/plugin/systemd/agent-ops-cleanup.service" ]]
+	[[ $enabled == ../agent-ops-cleanup.timer ]]
+	cmp "$scratch/timeout.conf" "$legacy_override"
+	[[ ! -e "$XDG_CONFIG_HOME/daily-stopped" && ! -e "$units/.agent-ops-daily-cleanup-state" ]]
+	[[ ! -e "$units/agent-ops-cleanup.timer.previous" && ! -L "$units/agent-ops-cleanup.timer.previous" ]]
+	for unit in agent-ops-{light,deep}-clean.{timer,service}; do
+		[[ ! -e "$units/$unit" && ! -L "$units/$unit" && ! -L "$units/timers.target.wants/$unit" ]]
+	done
+}
+if AOPS_DAILY_ACTIVE=1 AOPS_DAILY_BUSY=1 "$root/install.sh" --host none --systemd 2>"$scratch/cleanup-upgrade.error"; then
+	printf '%s\n' 'Upgrade accepted a running daily cleanup service.' >&2
+	exit 1
+fi
+grep -Fq 'Daily cleanup is running.' "$scratch/cleanup-upgrade.error"
+[[ ! -s $AOPS_SYSTEMCTL_CALLS ]]
+assert_legacy_cleanup
+
+if AOPS_DAILY_ACTIVE=1 AOPS_DAILY_RACE=1 "$root/install.sh" --host none 2>"$scratch/cleanup-upgrade.error"; then
+	printf '%s\n' 'Upgrade accepted daily cleanup starting during migration.' >&2
+	exit 1
+fi
+grep -Fq 'Daily cleanup started during migration.' "$scratch/cleanup-upgrade.error"
+diff -u <(printf '%s\n' '--user stop agent-ops-cleanup.timer' '--user start agent-ops-cleanup.timer') "$AOPS_SYSTEMCTL_CALLS"
+assert_legacy_cleanup
+
+: >"$AOPS_SYSTEMCTL_CALLS"
+AOPS_DAILY_ACTIVE=1 "$root/install.sh" --host none --systemd
+upgraded_command=$(readlink -- "$command_link")
+[[ $upgraded_command == "$snapshot/plugin/scripts/agent-ops" ]]
+[[ $(readlink "$units/agent-ops-cleanup.timer") == /dev/null ]]
+[[ $(readlink "$units/agent-ops-cleanup.timer.previous") == "$installed/plugin/systemd/agent-ops-cleanup.timer" ]]
+[[ $(readlink "$units/timers.target.wants/agent-ops-cleanup.timer") == ../agent-ops-cleanup.timer ]]
+cmp "$scratch/timeout.conf" "$legacy_override"
+diff -u <(printf '%s\n' '--user stop agent-ops-cleanup.timer' '--user daemon-reload' '--user daemon-reload' \
+	'--user enable agent-ops-light-clean.timer agent-ops-deep-clean.timer' \
+	'--user start agent-ops-light-clean.timer agent-ops-deep-clean.timer') "$AOPS_SYSTEMCTL_CALLS"
+for unit in agent-ops-{light,deep}-clean.{timer,service}; do
+	[[ -f "$units/$unit" && ! -L "$units/$unit" ]]
+	cmp "$snapshot/plugin/systemd/$unit" "$units/$unit"
+done
 
 # A plain install updates existing workshop units and installs missing definitions.
 : >"$AOPS_SYSTEMCTL_CALLS"
-git -C "$root" show HEAD:plugin/hooks/codex/hooks.json >"$snapshot/plugin/hooks/codex/hooks.json"
 sed -i '/^PartOf=agent-ops-workshop.target$/d' "$installed/plugin/systemd/agent-ops-dashboard.service"
 cp "$installed/plugin/systemd/agent-ops-dashboard.service" "$dashboard"
 rm -- "$units/agent-ops-workshop.target" "$units/agent-ops-workshop-health.service" \
@@ -511,15 +602,13 @@ for unit in agent-ops-workshop.target agent-ops-workshop-health.service agent-op
 	[[ ! -L "$units/$unit" ]]
 	cmp "$snapshot/plugin/systemd/$unit" "$units/$unit"
 done
-diff -u <(printf '%s\n' '--user daemon-reload') "$AOPS_SYSTEMCTL_CALLS"
-for unit in agent-ops-cleanup.service agent-ops-cleanup.timer; do
-	[[ $(readlink "$units/$unit") == "$snapshot/plugin/systemd/$unit" ]]
-done
+diff -u <(printf '%s\n' '--user daemon-reload' \
+	'--user enable agent-ops-light-clean.timer agent-ops-deep-clean.timer' \
+	'--user start agent-ops-light-clean.timer agent-ops-deep-clean.timer') "$AOPS_SYSTEMCTL_CALLS"
+[[ $(readlink "$units/agent-ops-cleanup.timer") == /dev/null ]]
 : >"$AOPS_SYSTEMCTL_CALLS"
 AOPS_DASHBOARD_ACTIVE=1 "$root/install.sh" --cli-only
 grep -Fxq -- '--user restart agent-ops-dashboard.service' "$AOPS_SYSTEMCTL_CALLS"
-ln -sfnT -- "$installed/plugin/systemd/agent-ops-cleanup.service" "$units/agent-ops-cleanup.service"
-ln -sfnT -- "$installed/plugin/systemd/agent-ops-cleanup.timer" "$units/agent-ops-cleanup.timer"
 
 escalate_preview=$("$root/install.sh" --garden-escalate-timer --dry-run)
 grep -Fq 'Would link Agent Ops garden escalation units without enabling the timer.' <<<"$escalate_preview"
@@ -899,10 +988,21 @@ grep -Fxq 'OnUnitActiveSec=30min' "$refresh_timer"
 grep -Fxq 'ExecStart=%h/.local/bin/agent-ops garden --since 24h' "$refresh"
 grep -Fxq 'OnUnitActiveSec=30s' "$tick_timer"
 grep -Fxq 'AccuracySec=5s' "$tick_timer"
+: >"$AOPS_SYSTEMCTL_CALLS"
 "$root/install.sh" --host none --uninstall --cleanup-timer --garden-escalate-timer --desk-sleep-timer --maintenance-timer --sprawl-full-scan-timer
-[[ ! -e "$units/agent-ops-cleanup.service" ]]
-[[ ! -e "$units/agent-ops-cleanup.timer" ]]
-[[ ! -e "$units/timers.target.wants/agent-ops-cleanup.timer" ]]
+[[ $(readlink "$units/agent-ops-cleanup.service") == "$installed/plugin/systemd/agent-ops-cleanup.service" ]]
+[[ $(readlink "$units/agent-ops-cleanup.timer") == "$installed/plugin/systemd/agent-ops-cleanup.timer" ]]
+[[ $(readlink "$units/timers.target.wants/agent-ops-cleanup.timer") == ../agent-ops-cleanup.timer ]]
+[[ ! -e "$units/agent-ops-cleanup.timer.previous" ]]
+cmp "$scratch/timeout.conf" "$legacy_override"
+for unit in agent-ops-{light,deep}-clean.{timer,service}; do
+	[[ ! -e "$units/$unit" && ! -e "$units/timers.target.wants/$unit" ]]
+done
+diff -u <(printf '%s\n' '--user stop agent-ops-light-clean.timer agent-ops-deep-clean.timer' \
+	'--user disable agent-ops-light-clean.timer agent-ops-deep-clean.timer' \
+	'--user daemon-reload' '--user daemon-reload' '--user start agent-ops-cleanup.timer') <(head -n 5 "$AOPS_SYSTEMCTL_CALLS")
+rm -- "$units/agent-ops-cleanup.timer" "$units/agent-ops-cleanup.service" \
+	"$units/timers.target.wants/agent-ops-cleanup.timer" "$legacy_override"
 [[ ! -e "$units/agent-ops-desk-sleep.service" ]]
 [[ ! -e "$units/agent-ops-desk-sleep.timer" ]]
 [[ ! -e "$units/timers.target.wants/agent-ops-desk-sleep.timer" ]]

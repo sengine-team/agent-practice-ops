@@ -83,7 +83,13 @@ The optional T0 timer runs every 30 seconds. It queues each active run and the f
 
 An install that updates the `agent-ops` command also moves existing managed user unit links to the new snapshot and restarts a running dashboard. To refresh the links alone, run `./install.sh --systemd`. The command uses the snapshot selected by the installed `agent-ops` link, preserves enabled timers and local drop-ins, and runs `systemctl --user daemon-reload`. If the reload fails, the links already point to the installed snapshot. Fix the reported error and rerun the command to finish the refresh.
 
-To link the optional cleanup-only timer without enabling it, run `./install.sh --cleanup-timer`. That unit runs `agent-ops clean --apply --keep-done` daily at 04:40 and stays separate from `agent-ops-tick.timer`. Enable it yourself with `systemctl --user enable --now agent-ops-cleanup.timer` if you want the scheduled pass.
+Revisions before the workshop cleanup migration use `agent-ops-cleanup.timer` for the daily 04:40 pass. On those revisions, `./install.sh --cleanup-timer` links the unit. To start it and enable it at login, run `systemctl --user enable --now agent-ops-cleanup.timer`.
+
+When upgrading to a revision with the workshop cleanup timers, add `--systemd` to the install command. Use `./install.sh --cleanup-timer` to refresh systemd units from an already installed revision. The installer stops and masks the daily timer before starting either replacement. It saves the daily timer and its prior active state and keeps the service, drop-ins, and enablement links. If daily cleanup is running, let it finish and retry. An active daily timer or active managed workshop starts both replacements. The replacements inherit any persistent or runtime enablement from the daily timer.
+
+`agent-ops-light-clean.timer` runs every five minutes. `agent-ops-deep-clean.timer` runs every thirty minutes. Both add a random delay of up to thirty seconds, skip missed runs, and can run while the tick timer is paused. See [Preview and apply bounded Agent Ops cleanup](docs/features/deterministic-cleanup.md) for what each pass does.
+
+To roll back from a migrated revision, use the installer from that revision and run `./install.sh --host none --systemd --revision <previous-commit>`. To remove just the two cleanup tiers and keep the installed CLI revision, run `./install.sh --uninstall --cleanup-timer` from the same checkout. Both paths remove the managed replacement units and restore the saved daily timer if present. If a cleanup service is running, let it finish and retry.
 
 Link the repository maintenance units from the installed Agent Ops snapshot, then enable the timer.
 

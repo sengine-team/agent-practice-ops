@@ -1,0 +1,10 @@
+[Unit]
+Description=Agent Ops lightweight host cleanup
+
+[Service]
+Type=oneshot
+TimeoutStartSec=120
+UnsetEnvironment=AGENT_RUNS_UNIT AGENT_OPS_DISPATCH_ID AGENT_OPS_CHAT_SUBJECT AGENT_OPS_MODE AGENT_RUNS_MODE
+ExecStartPre=/usr/bin/mkdir -p %h/.local/state/update-rollout
+ExecStart=/usr/bin/flock -n -E 0 %h/.local/state/update-rollout/update.lock /usr/bin/flock -n -E 0 %t/agent-ops-cleanup.lock %h/.local/bin/agent-ops host-clean --light --apply
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:%h/.local/share/mise/shims
