@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shlex
+import time
 from typing import TYPE_CHECKING
 
 from agent_ops.commands import make_runner
@@ -92,6 +93,22 @@ def ssh_run(host: OffloadHost, ssh: Runner | None, command: str) -> CommandResul
     """Run one remote command on ``host.ssh_host`` over this machine's SSH master."""
     args = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host.ssh_host, command)
     return (make_runner(PEER_SSH, seconds=120.0) if ssh is None else ssh)(args)
+
+
+FETCH_ATTEMPTS = 4
+FETCH_PAUSE = 1.0
+_REF_LOCK = ("cannot lock ref", "unable to update local ref", ".lock': File exists")
+
+
+def ssh_fetch(host: OffloadHost, ssh: Runner | None, command: str) -> CommandResult:
+    """Run a remote ``git fetch``, retrying while a parallel fetch holds a ref lock."""
+    done = ssh_run(host, ssh, command)
+    for attempt in range(1, FETCH_ATTEMPTS):
+        if done.returncode == 0 or not any(m in done.stderr for m in _REF_LOCK):
+            break
+        time.sleep(FETCH_PAUSE * attempt)
+        done = ssh_run(host, ssh, command)
+    return done
 
 
 def ssh_ok(

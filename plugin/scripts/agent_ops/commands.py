@@ -56,6 +56,7 @@ def _run_in_group(
 ) -> CommandResult:
     with subprocess.Popen(
         argv,
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=text,
