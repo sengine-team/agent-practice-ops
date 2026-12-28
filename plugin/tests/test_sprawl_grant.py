@@ -14,6 +14,7 @@ from agent_ops import (
     sprawl_approvals,
     sprawl_exports,
     sprawl_grant,
+    sprawl_repo,
 )
 
 if TYPE_CHECKING:
@@ -667,3 +668,9 @@ def test_edge_lines_keep_a_literal_deleted_in_the_tree(
     _ = (setup.repo / "src" / "tools.py").write_text("x = 1\n", encoding="utf-8")
     assert _grant(setup, EDGE) == 0
     assert f"{EDGE_LINE}src/tools.py=practice" in _lines(setup, tree)
+
+
+def test_globs_contained_refuses_a_parent_step_after_a_newline() -> None:
+    parent = {"paths": ["src/**"]}
+    assert not sprawl_repo.globs_contained(parent, {"paths": ["src/a\nb/../../x"]})
+    assert sprawl_repo.globs_contained(parent, {"paths": ["src/a/x.py"]})

@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 _NO_UP = r"(?!(?:.*/)?\.\.(?:/|$))"
 _PATH = re.compile(_NO_UP + r"[A-Za-z0-9_.+@-]+(?:/[A-Za-z0-9_.+@-]+)*")
 _GLOB = re.compile(_NO_UP + r"[A-Za-z0-9_.+@*?\[\]-]+(?:/[A-Za-z0-9_.+@*?\[\]-]+)*")
-_UP = re.compile(r"(?:.*/)?\.\.(?:/.*)?")
+_UP = re.compile(r"(?:.*/)?\.\.(?:/.*)?", re.DOTALL)
 _META = frozenset("*?[")
 _EDGE_SUFFIXES = frozenset({".py", ".ts", ".tsx"})
 
