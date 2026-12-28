@@ -388,7 +388,8 @@ show)
 		if [[ $3 == agent-ops-cleanup.timer && -n ${AOPS_DAILY_ACTIVE:-} &&
 			! -e $XDG_CONFIG_HOME/daily-stopped ]]; then
 			echo active
-		elif [[ $3 == agent-ops-cleanup.service && -n ${AOPS_DAILY_BUSY:-} ]]; then
+		elif [[ $3 == agent-ops-cleanup.service ]] &&
+			[[ -n ${AOPS_DAILY_BUSY:-} || ( -n ${AOPS_DAILY_RACE:-} && -e $XDG_CONFIG_HOME/daily-stopped ) ]]; then
 			echo activating
 		else
 			echo inactive
@@ -536,7 +537,46 @@ if AOPS_DAILY_ACTIVE=1 AOPS_DAILY_BUSY=1 "$root/install.sh" --cleanup-timer; the
 fi
 [[ ! -s $AOPS_SYSTEMCTL_CALLS && ! -e "$units/agent-ops-deep-clean.timer" ]]
 [[ $(readlink "$units/agent-ops-cleanup.timer") == "$installed/plugin/systemd/agent-ops-cleanup.timer" ]]
-AOPS_DAILY_ACTIVE=1 "$root/install.sh" --cleanup-timer
+
+git -C "$root" show HEAD:plugin/hooks/codex/hooks.json >"$snapshot/plugin/hooks/codex/hooks.json"
+ln -sfnT -- "$installed/plugin/scripts/agent-ops" "$command_link"
+assert_legacy_cleanup() {
+	local command timer service enabled unit
+	command=$(readlink -- "$command_link")
+	timer=$(readlink -- "$units/agent-ops-cleanup.timer")
+	service=$(readlink -- "$units/agent-ops-cleanup.service")
+	enabled=$(readlink -- "$units/timers.target.wants/agent-ops-cleanup.timer")
+	[[ $command == "$installed/plugin/scripts/agent-ops" ]]
+	[[ $timer == "$installed/plugin/systemd/agent-ops-cleanup.timer" ]]
+	[[ $service == "$installed/plugin/systemd/agent-ops-cleanup.service" ]]
+	[[ $enabled == ../agent-ops-cleanup.timer ]]
+	cmp "$scratch/timeout.conf" "$legacy_override"
+	[[ ! -e "$XDG_CONFIG_HOME/daily-stopped" && ! -e "$units/.agent-ops-daily-cleanup-state" ]]
+	[[ ! -e "$units/agent-ops-cleanup.timer.previous" && ! -L "$units/agent-ops-cleanup.timer.previous" ]]
+	for unit in agent-ops-{light,deep}-clean.{timer,service}; do
+		[[ ! -e "$units/$unit" && ! -L "$units/$unit" && ! -L "$units/timers.target.wants/$unit" ]]
+	done
+}
+if AOPS_DAILY_ACTIVE=1 AOPS_DAILY_BUSY=1 "$root/install.sh" --host none --systemd 2>"$scratch/cleanup-upgrade.error"; then
+	printf '%s\n' 'Upgrade accepted a running daily cleanup service.' >&2
+	exit 1
+fi
+grep -Fq 'Daily cleanup is running.' "$scratch/cleanup-upgrade.error"
+[[ ! -s $AOPS_SYSTEMCTL_CALLS ]]
+assert_legacy_cleanup
+
+if AOPS_DAILY_ACTIVE=1 AOPS_DAILY_RACE=1 "$root/install.sh" --host none 2>"$scratch/cleanup-upgrade.error"; then
+	printf '%s\n' 'Upgrade accepted daily cleanup starting during migration.' >&2
+	exit 1
+fi
+grep -Fq 'Daily cleanup started during migration.' "$scratch/cleanup-upgrade.error"
+diff -u <(printf '%s\n' '--user stop agent-ops-cleanup.timer' '--user start agent-ops-cleanup.timer') "$AOPS_SYSTEMCTL_CALLS"
+assert_legacy_cleanup
+
+: >"$AOPS_SYSTEMCTL_CALLS"
+AOPS_DAILY_ACTIVE=1 "$root/install.sh" --host none --systemd
+upgraded_command=$(readlink -- "$command_link")
+[[ $upgraded_command == "$snapshot/plugin/scripts/agent-ops" ]]
 [[ $(readlink "$units/agent-ops-cleanup.timer") == /dev/null ]]
 [[ $(readlink "$units/agent-ops-cleanup.timer.previous") == "$installed/plugin/systemd/agent-ops-cleanup.timer" ]]
 [[ $(readlink "$units/timers.target.wants/agent-ops-cleanup.timer") == ../agent-ops-cleanup.timer ]]
@@ -551,7 +591,6 @@ done
 
 # A plain install updates existing workshop units and installs missing definitions.
 : >"$AOPS_SYSTEMCTL_CALLS"
-git -C "$root" show HEAD:plugin/hooks/codex/hooks.json >"$snapshot/plugin/hooks/codex/hooks.json"
 sed -i '/^PartOf=agent-ops-workshop.target$/d' "$installed/plugin/systemd/agent-ops-dashboard.service"
 cp "$installed/plugin/systemd/agent-ops-dashboard.service" "$dashboard"
 rm -- "$units/agent-ops-workshop.target" "$units/agent-ops-workshop-health.service" \

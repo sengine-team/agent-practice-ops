@@ -163,7 +163,7 @@ cleanup_idle() {
 
 retire_daily_cleanup() {
 	local units=$1 timer="$1/$daily_cleanup" record="$1/.agent-ops-daily-cleanup-state"
-	local fragment active enabled link_target='' load_state
+	local fragment active enabled link_target='' load_state captured=0
 	if [[ -L $timer ]]; then link_target=$(readlink -- "$timer"); fi
 	if [[ ! -f $record ]]; then
 		fragment=$(cleanup_property "$daily_cleanup" FragmentPath)
@@ -189,15 +189,20 @@ retire_daily_cleanup() {
 		receipt=$(mktemp "$units/.agent-ops-daily-cleanup-state.XXXXXXXX")
 		printf '%s %s\n' "$active" "$enabled" >"$receipt"
 		rename_over "$receipt" "$record"
+		captured=1
 	fi
 	[[ -f $timer.previous && ! -L $record ]] || die 'Missing daily cleanup rollback state.'
 	load_state=$(cleanup_property "$daily_cleanup" LoadState)
 	if [[ $link_target != /dev/null ]]; then
 		read -r active enabled <"$record"
-		cleanup_idle agent-ops-cleanup.service || die 'Daily cleanup is running. Retry after it finishes.'
+		if ! cleanup_idle agent-ops-cleanup.service; then
+			if ((captured)); then rm -- "$record" "$timer.previous"; fi
+			die 'Daily cleanup is running. Retry after it finishes.'
+		fi
 		systemctl --user stop "$daily_cleanup"
 		if ! cleanup_idle agent-ops-cleanup.service; then
 			if [[ $active == active ]]; then systemctl --user start "$daily_cleanup"; fi
+			if ((captured)); then rm -- "$record" "$timer.previous"; fi
 			die 'Daily cleanup started during migration. Retry after it finishes.'
 		fi
 		link_over /dev/null "$timer"
@@ -361,7 +366,7 @@ refresh_systemd() {
 		target="$snapshot/plugin/systemd/$unit"
 		if [[ ! -f $target || -L $target ]]; then
 			((! systemd)) || die "Missing unit $target for $link."
-			# The command already moved, so a unit this version dropped must not stop the install.
+			# Implicit refresh leaves links for units this version dropped.
 			printf 'Warning: %s has no unit for %s. Remove that link.\n' "${snapshot##*/}" "$link" >&2
 			continue
 		fi
@@ -650,7 +655,7 @@ prune_providers() {
 		fi
 	else
 		# Bootstrap rollback from the old command link or the newest other snapshot.
-		path=${previous%/plugin/scripts/agent-ops}
+		path=${prior_command%/plugin/scripts/agent-ops}
 		if [[ $path != "$snapshot" && -d $path && ! -L $path ]] && managed_snapshot "$path"; then
 			rollback=${path##*/}
 		else
@@ -938,7 +943,7 @@ PYCODE
 fi
 
 snapshot="$providers/$revision"
-target="$snapshot/plugin/scripts/agent-ops"
+candidate_command="$snapshot/plugin/scripts/agent-ops"
 market=agent-practice-ops-local
 selector=agent-ops@$market
 
@@ -1143,7 +1148,7 @@ if ((dry)); then
 	if ((cli)); then
 		if ((remove)); then
 			printf 'Would unlink %s if managed.\n' "$command_link"
-		else printf 'Would link %s to %s.\n' "$command_link" "$target"; fi
+		else printf 'Would link %s to %s.\n' "$command_link" "$candidate_command"; fi
 	fi
 	if ((systemd)); then echo 'Would refresh installed systemd links.'; fi
 	if ((dashboard_service)); then echo 'Would copy the Agent Ops dashboard service without enabling it.'; fi
@@ -1303,9 +1308,9 @@ file_install_brief() {
 # that can still run comes first.
 earlier_command() {
 	local id path last='' older=''
-	[[ -n $previous ]] || return 0
+	[[ -n $prior_command ]] || return 0
 	if [[ -f $history && ! -L $history ]]; then read -r last older <"$history" || :; fi
-	path=${previous%/plugin/scripts/agent-ops}
+	path=${prior_command%/plugin/scripts/agent-ops}
 	path=${path##*/}
 	if [[ $path == "$unfinished_command" ]]; then path=; fi
 	local -a ids=("$last" "$older" "$path")
@@ -1354,10 +1359,10 @@ roll_back() {
 		return 0
 	fi
 	# The install history can name this run's own build as the one to keep.
-	if [[ $earlier == "$target" ]]; then outcome='the command is still on this build'; fi
+	if [[ $earlier == "$candidate_command" ]]; then outcome='the command is still on this build'; fi
 	link_pending=0
 	if ((${#moved[@]} == 0)); then restore_marker; fi
-	if [[ $previous == "$target" ]]; then outcome+='; agent hosts and services may still use it'; fi
+	if [[ $prior_command == "$candidate_command" ]]; then outcome+='; agent hosts and services may still use it'; fi
 }
 
 # Undo an install that stopped early, then drop scratch files.
@@ -1390,7 +1395,7 @@ refuse_post_install() {
 }
 
 check_post_install() {
-	local post_file="$stage/post-gate.json" binary=$target verdict details
+	local post_file="$stage/post-gate.json" binary=$candidate_command verdict details
 	if ((cli)); then binary=$command_link; fi
 	run_post_install_gate "$pre_gate_file" "$post_file" "$binary" || :
 	verdict=$(gate_verdict post-install "$post_file")
@@ -1404,7 +1409,7 @@ check_post_install() {
 
 pre_gate_file=
 stage=
-previous=
+prior_command=
 link_pending=0
 untouched=0
 moved=()
@@ -1429,7 +1434,7 @@ fi
 mkdir -p -- "$providers"
 exec {install_lock}<"$providers"
 flock "$install_lock"
-if [[ -L $command_link ]]; then previous=$(readlink -- "$command_link"); fi
+if [[ -L $command_link ]]; then prior_command=$(readlink -- "$command_link"); fi
 if [[ -f $marker ]]; then
 	while read -r id item || [[ -n $id ]]; do
 		item=${item:-command} # An older marker named only the revision.
@@ -1445,7 +1450,7 @@ if [[ -f $marker ]]; then
 	save_marker "$unfinished"
 fi
 if ((cli && ! remove)) && [[ -e $command_link || -L $command_link ]]; then
-	if [[ $previous != */plugin/scripts/agent-ops ]] || ! managed_snapshot "${previous%/plugin/scripts/agent-ops}"; then
+	if [[ $prior_command != */plugin/scripts/agent-ops ]] || ! managed_snapshot "${prior_command%/plugin/scripts/agent-ops}"; then
 		die "Move the existing $command_link aside before installing this revision."
 	fi
 fi
@@ -1461,7 +1466,7 @@ if ((! remove)); then
 	else
 		rename_over "$stage/source" "$snapshot"
 	fi
-	[[ -x $target ]] || die "Incomplete snapshot at $snapshot."
+	[[ -x $candidate_command ]] || die "Incomplete snapshot at $snapshot."
 	{
 		uncovered
 		for item in ${scope[@]+"${scope[@]}"}; do printf '%s %s\n' "$revision" "$item"; done
@@ -1471,7 +1476,7 @@ if ((! remove)); then
 	if ((cli)); then
 		mkdir -p -- "$bin_dir"
 		link_pending=1
-		if [[ $previous != "$target" ]]; then link_over "$target" "$command_link"; fi
+		if [[ $prior_command != "$candidate_command" ]]; then link_over "$candidate_command" "$command_link"; fi
 	fi
 	# Prove the command before any agent host or service moves to this revision.
 	if [[ -n $pre_gate_file ]]; then check_post_install; fi
@@ -1482,8 +1487,6 @@ for host in ${hosts[@]+"${hosts[@]}"}; do
 	"${host}_host"
 	herdr_integration_host "$host"
 done
-link_pending=0
-moved=()
 if ((cleanup_timer && remove)); then
 	remove_cleanup_timers
 fi
@@ -1500,8 +1503,8 @@ fi
 if ((sprawl_full_timer && remove)); then
 	remove_copied_timer_units 'weekly full Sprawl scan' agent-sprawl-full-scan.service agent-sprawl-full-scan.timer
 fi
-if ((cli && remove)) && [[ $previous == */plugin/scripts/agent-ops ]] &&
-	managed_snapshot "${previous%/plugin/scripts/agent-ops}"; then
+if ((cli && remove)) && [[ $prior_command == */plugin/scripts/agent-ops ]] &&
+	managed_snapshot "${prior_command%/plugin/scripts/agent-ops}"; then
 	rm -- "$command_link"
 fi
 if ((systemd || (! remove && (dashboard_service || cleanup_timer || garden_escalate_timer || desk_sleep_timer || maintenance_timer || sprawl_full_timer)))); then
@@ -1530,6 +1533,9 @@ if ((! remove)); then
 		warn_agy_provider_drift
 		follow_installed_units
 	fi
+	# Keep rollback armed until explicit and implicit unit refreshes have finished.
+	link_pending=0
+	moved=()
 	manage_desk_timer
 	prune_providers
 fi
