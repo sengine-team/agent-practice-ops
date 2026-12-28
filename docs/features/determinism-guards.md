@@ -54,6 +54,26 @@ guard runs inside `agent-ops handoff ack`. Cleanup is
    preview, then add `--apply`. It closes idle panes inside the worktree,
    removes the worktree and branch without `--force`, and marks the record `reaped`.
 
+## Garden determinism patterns
+
+The Garden digest audits session transcripts for turns that an LLM spent on work
+a script could do. It reports these patterns:
+
+- `info-only-completion-wake`: an overseer turn that only read or acknowledged a
+  completion wake. A turn counts only when every notice its wake prompt lists is
+  an `[info]` brief or a merge outcome, such as `gate: pass` or `outcome=merged`.
+  A list with any other notice, or with unseen `+N more` notices, does not count.
+  A prompt longer than the 400-character transcript cap counts as unknown, so it
+  never counts.
+- `short-readonly-survey`: a worker dispatch of 1 to 3 turns that ran only
+  read-only commands.
+- `mechanical-brief-turns`, `mechanical-branch-delete-turns` and
+  `mechanical-sprawl-grant-turns`: turns that only filed briefs, deleted merged
+  branches or ran sprawl grant checks.
+
+Quiet results no longer wake the desk, as described in the desk-sleep feature, so
+the first pattern should fall toward zero.
+
 ## Gotchas
 
 - Claude is the only fully covered host. Codex's direct `request_user_input`

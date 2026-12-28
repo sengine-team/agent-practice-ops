@@ -108,8 +108,13 @@ class Brief:
 
     @property
     def wakes_desk(self) -> bool:
-        """True for blockers, decisions, worker results, or briefs needing attention."""
-        return self.work == "action" or self.is_worker_result or self.needs_attention
+        """True for briefs needing attention, work=action, or non-quiet worker results.
+
+        Quiet results stay in the ledger without an immediate desk wake.
+        """
+        if self.work == "action" or self.needs_attention:
+            return True
+        return self.is_worker_result and not self.is_quiet_result
 
     @property
     def is_quiet_result(self) -> bool:
