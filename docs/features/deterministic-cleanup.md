@@ -40,6 +40,11 @@ From an operator terminal, run `agent-ops garden` or `agent-ops clean`. From thi
 4. Run `just clean` to preview. Run `just clean --apply` to apply. Both pass `--keep-done`, so done worker panes stay open. Session prune still follows the existing `clean` rules.
 5. After installing Agent Ops, run `./install.sh --cleanup-timer` to link `agent-ops-cleanup.service` and `agent-ops-cleanup.timer`. Enable the timer yourself if you want the daily 04:40 pass. The cleanup timer stays separate from `agent-ops-tick.timer`. `./install.sh --uninstall --cleanup-timer` unlinks those managed units and a managed `timers.target.wants` link.
 
+When forced branch removal needs an archive, cleanup verifies the archive ref against
+the exact branch tip before deleting the branch. A ref under
+`refs/archive/cleanup/<branch>/<commit>` counts as archive evidence only when it points
+directly to that commit and the branch matches a cleanup record.
+
 ## Gotchas
 
 Successful cleanup records `reaped` for an active or conflicted dispatch when

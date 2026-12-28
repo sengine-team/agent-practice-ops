@@ -28,6 +28,17 @@ qualified choice to the owner, and track acknowledgment of the answer.
 
 ## How to get to it
 
+Open **Decisions** in the web dashboard or terminal UI to see the full qualified owner queue.
+Owner-initiated decisions appear first, then other owner-required approvals, then other owner
+choices. Within each group, the oldest decisions appear first. Terminal users can use the arrows
+to select a row, Ctrl+N/P to page, and Ctrl+O to review it.
+
+Review the exact question and select **Answer**, **Close**, or **Defer**. An answer can use an
+offered choice or free text. Close cancels the question and requires a reason. Defer requires a
+reason and tables the question under its owning desk until that desk is reopened. Confirm the
+action and check its receipt. If the source changes before confirmation, review it again before
+submitting. The dashboard requires owner authority for these actions.
+
 From a division leader or General Staff terminal run `agent-ops decisions list` for
 recorded decisions and receipts. Run `agent-ops decisions scan` for the current Herdr
 dialogs and open decision briefs. `agent-ops decisions next` shows the qualified owner
