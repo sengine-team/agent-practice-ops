@@ -2,7 +2,7 @@
 kind: feature
 status: active
 date: 2026-12-12
-last_verified: 2026-12-15
+last_verified: 2026-12-28
 actors: [human, llm]
 surfaces: [cli]
 ---
@@ -15,7 +15,7 @@ List portable offload hosts, estimate the dispatch workload, and place the worke
 
 - **Kind:** feature
 - **Status:** active
-- **Last verified:** 2026-12-15
+- **Last verified:** 2026-12-28
 - **Read when:** listing offload hosts, toggling a host, cleaning remote workspaces, syncing a warm clone, or
   dispatching with `--machine`.
 - **Search terms:** offload, host.toml, offload return, return_ssh_host, main-only, brief relay, branch return,
@@ -172,8 +172,11 @@ Every `agent-ops tick-dispatches` run then reads each active remote dispatch wit
 to the host. Nothing on the host connects back:
 
 1. It copies the worker's new briefs from the offload host's brief store into this machine's store, once each, with
-   `[relayed from <host> brief <id>]` added to the summary. Automatic Stop notices stay behind. The copied completion
-   brief is what lets `agent-ops clean` close the remote pane.
+   `[relayed from <host> brief <id>]` added to the summary. Automatic Stop notices stay behind. The copy keeps the
+   remote brief's severity, `work` and `handoff_id`. A relayed `info` brief with `work = "history"` therefore stays a
+   quiet result, as it would locally: it does not wake the desk and is acknowledged once its dispatch merges. A relayed
+   brief with a `handoff_id` stays linked to that handoff in the brief ledger. The copied completion brief is what lets
+   `agent-ops clean` close the remote pane.
 2. After a build's `info` gate brief arrives, it fetches `dispatch/<id>` from the remote workspace with
    `GIT_SSH_COMMAND=peer-ssh`, checks that the tip descends from the dispatch base, and checks it out at
    `.worktrees/dispatch-<id>` in this machine's repository. The normal dispatch merge then integrates it in the same
