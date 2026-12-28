@@ -19,6 +19,8 @@ class TurnActivity:
     tools: tuple[str, ...] = ()
     commands: tuple[str, ...] = ()
     timestamp: float | None = None
+    prompt_truncated: bool = False
+    """True when the prompt hit the length cap, so its notice list is incomplete."""
 
 
 @dataclass(frozen=True)
@@ -40,6 +42,7 @@ class TurnBuilder:
         self._tools: list[str] = []
         self._commands: list[str] = []
         self._ts: float | None = None
+        self._clipped: bool = False
         self._active: bool = False
         self._after_gap: bool = False
         self._truncated: bool = False
@@ -49,6 +52,7 @@ class TurnBuilder:
         self._tools = []
         self._commands = []
         self._ts = None
+        self._clipped = False
         self._active = False
 
     def mark_gap(self) -> None:
@@ -59,7 +63,8 @@ class TurnBuilder:
 
     def start_turn(self, prompt: str, timestamp: float | None = None) -> None:
         self._after_gap = False
-        cleaned = prompt.strip()[:_MAX_PROMPT_CHARS]
+        full = prompt.strip()
+        cleaned = full[:_MAX_PROMPT_CHARS]
         if (
             self._active
             and not self._tools
@@ -70,6 +75,7 @@ class TurnBuilder:
             return
         self.finish_turn()
         self._prompt = cleaned
+        self._clipped = len(full) > _MAX_PROMPT_CHARS
         self._ts = timestamp
         self._active = True
 
@@ -83,7 +89,9 @@ class TurnBuilder:
         if self._ts is None and timestamp is not None:
             self._ts = timestamp
         piece = chunk.lstrip() if not self._prompt else chunk
-        self._prompt = (self._prompt + piece)[:_MAX_PROMPT_CHARS]
+        joined = self._prompt + piece
+        self._clipped = self._clipped or len(joined) > _MAX_PROMPT_CHARS
+        self._prompt = joined[:_MAX_PROMPT_CHARS]
 
     def add_tool(
         self,
@@ -107,7 +115,11 @@ class TurnBuilder:
         if prompt or self._tools or self._commands:
             self._turns.append(
                 TurnActivity(
-                    prompt, tuple(self._tools), tuple(self._commands), self._ts
+                    prompt,
+                    tuple(self._tools),
+                    tuple(self._commands),
+                    self._ts,
+                    self._clipped,
                 )
             )
         self._reset_current()

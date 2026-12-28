@@ -62,6 +62,14 @@ _INFO_WAKE_RE = re.compile(
     r"dispatch\b.*\b(?:merged|finished|completed))",
     re.IGNORECASE,
 )
+_NOTICE_LIST_RE = re.compile(
+    r"inbox notice\(s\)[^(]*\((.*)\)", re.IGNORECASE | re.DOTALL
+)
+_QUIET_NOTICE_RE = re.compile(
+    r"(?:\[info\]|gate:\s*pass|outcome\s*=\s*merged|merged cleanly|auto-integrated)",
+    re.IGNORECASE,
+)
+_UNSEEN_NOTICE_RE = re.compile(r"^\+\d+\s+(?:more|older unread)$", re.IGNORECASE)
 _ACTIONABLE_WAKE_RE = re.compile(
     r"(?:\bdecision\b|\bblocker\b|gate:\s*fail|\bconflict\b|\bfailed\b|\bstuck\b|"
     r"owner directive|action required|review needed|sprawl grant)",
@@ -177,9 +185,21 @@ def is_info_wake(turn: TurnActivity, has_write: bool, classes: set[CmdClass]) ->
     """Return True when a turn only acknowledged an info-only completion wake."""
     if has_write or not (classes <= SAFE_SURVEY_CLASSES):
         return False
-    if not turn.prompt or _ACTIONABLE_WAKE_RE.search(turn.prompt):
+    if not turn.prompt or turn.prompt_truncated:
         return False
+    if _ACTIONABLE_WAKE_RE.search(turn.prompt):
+        return False
+    if listed := _NOTICE_LIST_RE.search(turn.prompt):
+        return _all_quiet_notices(listed.group(1))
     return bool(_INFO_WAKE_RE.search(turn.prompt))
+
+
+def _all_quiet_notices(listing: str) -> bool:
+    """True when every listed notice is an info brief or a merge outcome."""
+    parts = [part.strip() for part in listing.split(";") if part.strip()]
+    if not parts or any(_UNSEEN_NOTICE_RE.match(part) for part in parts):
+        return False
+    return all(_QUIET_NOTICE_RE.search(part) for part in parts)
 
 
 def mechanical_kind(has_write: bool, classes: set[CmdClass]) -> PatternKind | None:

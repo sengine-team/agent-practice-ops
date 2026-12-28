@@ -346,7 +346,7 @@ def test_passive_no_wake_and_actionable_wake_briefs(
         ),
         now=NOW,
     )
-    assert routine.wakes_desk
+    assert not routine.wakes_desk
     history = briefs.add_brief(
         briefs.BriefInput(
             "agent-practice",
@@ -359,7 +359,8 @@ def test_passive_no_wake_and_actionable_wake_briefs(
         ),
         now=NOW,
     )
-    assert history.wakes_desk
+    assert not history.wakes_desk
+    assert woken == []
 
     for sev, title, msg, rid in (
         ("decision", "sprawl grant needed", "Need grant", "d-dec"),
@@ -374,16 +375,14 @@ def test_passive_no_wake_and_actionable_wake_briefs(
         handoffs.HandoffInput("agent-practice", "Follow-up", "Actionable"),
         now=NOW + 2,
     )
-    assert [reason.split(":", 1)[-1].strip() for _, reason in woken[:5]] == [
-        "gate: pass fix",
-        "Investigation complete",
+    assert [reason.split(":", 1)[-1].strip() for _, reason in woken[:3]] == [
         "sprawl grant needed",
         "gate: fail ci",
         "gate: pass held",
     ]
-    assert woken[5][1].startswith("handoff ")
+    assert woken[3][1].startswith("handoff ")
     assert briefs.wake_brief(passive, force=True) == "awake"
-    assert woken[6:] == [(passive.division, passive.wake_reason())]
+    assert woken[4:] == [(passive.division, passive.wake_reason())]
 
 
 def test_tick_wakes_for_a_pending_dispatch_but_not_a_merge(
@@ -446,8 +445,9 @@ def test_tick_wakes_for_a_pending_dispatch_but_not_a_merge(
 @pytest.mark.parametrize(
     ("title", "summary", "work", "run_id", "wakes"),
     [
-        ("gate: pass install", "Live on the desktop. No commit.", "", "d-1", True),
-        ("Receipt filed", "Archived the branch.", "history", "d-1", True),
+        ("gate: pass install", "Live on the desktop. No commit.", "", "d-1", False),
+        ("Receipt filed", "Archived the branch.", "history", "d-1", False),
+        ("Receipt filed", "Archived the branch.", "", "d-1", True),
         ("gate: pass install", "Restart the service.", "action", "d-1", True),
         ("gate: pass install", "Live.\nhold: owner-review", "", "d-1", True),
         ("gate: pass tests", "gate: fail sprawl", "", "d-1", True),

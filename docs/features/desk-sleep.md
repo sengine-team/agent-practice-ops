@@ -92,12 +92,15 @@ Work producers start a sleeping desk at once, with no wait for any timer:
   Only `--kind wake` does. A default or `followup` message cannot find a
   sleeping desk's pane, so it is held for retry and the desk stays asleep.
 - `agent-ops brief add` starts a sleeping desk and queues a deduplicated canonical
-  division inbox pointer notice for any `decision` or `blocker` brief, any brief
-  needing attention, or any worker result brief (one with `--run`, including passed
-  gates and `--work history` results), waking idle leads immediately (and retrying
-  once a busy lead becomes idle). A brief filed by that same division lead does not
-  queue a new inbox notice on its own desk. `tick-dispatches` auto-acknowledges
-  unread notices for quiet merged results (passed gates and `--work history`).
+  division inbox pointer notice for any `decision` or `blocker` brief, a failed
+  gate, a hold, a `--work action` brief, or an untagged worker result brief: one
+  with `--run` that is neither a passed gate nor `--work history`. It wakes idle
+  leads immediately and retries once a busy lead becomes idle. A brief filed by
+  that same division lead does not queue a new inbox notice on its own desk.
+- A quiet result does not wake the desk. A quiet result is an `info` brief with
+  no hold and no `--work action` that is a passed gate or a `--work history`
+  result. It stays in the brief ledger, and `tick-dispatches` auto-acknowledges
+  its notice once the dispatch merges.
 - `agent-ops tick-dispatches` queues deduplicated division inbox pointer notices for `merged`, `conflict`, `failed`, and `held` dispatch outcomes and flushes owed pointers.
 - `agent-ops desks sleep` with no division named flushes owed pointers before it looks for idle desks.
 - Single-run `agent-ops tick --wake` passes queue inbox pointer wakes and flush owed pointers.
