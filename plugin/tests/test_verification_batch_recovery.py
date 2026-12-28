@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import subprocess
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -29,6 +30,7 @@ from agent_ops import (
     verification_batch_checks,
     verification_merge_checks,
     verification_push,
+    verification_scratch,
 )
 from agent_ops.commands import make_runner
 from agent_ops.verification_scratch import Scratch
@@ -60,6 +62,8 @@ def _interrupt_after(patches: pytest.MonkeyPatch, checkpoint: str) -> None:
     record = verification_batch.Batch.record
 
     def interrupt(batch: verification_batch.Batch, kind: str, **fields: object) -> None:
+        if kind == checkpoint == "full-result":
+            _ = fields.pop("storage_exhausted", None)
         record(batch, kind, **fields)
         if kind == checkpoint:
             raise SystemExit(1)
@@ -332,6 +336,95 @@ def test_local_only_batch_ignores_an_earlier_push_hold(
     assert landed.outcome == "merged"
     assert git(origin, "rev-parse", "master") == base
     assert not (origin / "attempts").exists()
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    ["new", "cached", "failed", "interrupted", "no-disk", "held", "changed-tree"],
+)
+def test_pending_master_retries_same_tip_after_quota_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scenario: str
+) -> None:
+    repo, state, base, origin, rec = _local_only_batch(tmp_path, monkeypatch)
+    (origin / "reject").unlink()
+    disk = tmp_path / "disk"
+    disk.mkdir()
+    monkeypatch.setenv("BUILD_SCRATCH_ROOT", str(disk))
+    monkeypatch.setattr(
+        verification_scratch,
+        "_disk_backed",
+        lambda path: path == disk and scenario != "no-disk",
+    )
+    quota_log = (
+        "FAILED test_artifact_store.py::test_retrieve[copy]\n"
+        f"E   OSError: [Errno {errno.EDQUOT}] Disk quota exceeded: '/tmp/artifact'\n"
+    )
+    attempts: list[tuple[str, Path]] = []
+
+    def full(
+        argv: list[str], scratch: Scratch, _timeout: float
+    ) -> tuple[int, str, float]:
+        if argv != ["just", "ci"]:
+            return 0, "", 0.0
+        assert git(origin, "rev-parse", "master") == base
+        attempts.append((git(scratch.checkout, "rev-parse", "HEAD"), scratch.root))
+        if len(attempts) == 1:
+            return 1, quota_log, 0.0
+        assert scratch.env()["TMPDIR"] == scratch.env()["BUILD_SCRATCH_ROOT"]
+        match scenario:
+            case "interrupted":
+                raise SystemExit(1)
+            case "failed":
+                return 1, "AssertionError: fixture retry failed\n", 0.0
+            case "held":
+                _ = merge_holds.add_hold(
+                    merge_holds.new_hold(rec.dispatch_id, "fixture merge hold", "lead"),
+                    state_dir=state,
+                )
+            case "changed-tree":
+                _ = (scratch.checkout / "app.txt").write_text(
+                    "modified", encoding="utf-8"
+                )
+        return 0, "full suite passed\n", 0.0
+
+    monkeypatch.setattr(verification_merge_checks, "command", full)
+    if scenario in {"cached", "interrupted"}:
+        with monkeypatch.context() as patches:
+            if scenario == "cached":
+                _interrupt_after(patches, "full-result")
+            with pytest.raises(SystemExit):
+                _ = _integrate(state)
+        assert Path(rec.worktree).is_dir()
+
+    (landed,) = _integrate(state)
+
+    tip = git(repo, "rev-parse", "HEAD")
+    batch = verification_batch.tracked_batch(repo, "master", make_runner("git"))
+    assert batch is not None
+    logs = [path.read_text(encoding="utf-8") for path in batch.folder.glob("*.log")]
+    assert quota_log in logs
+    assert sum(event.kind == "full-storage-retry" for event in batch.entries()) == 1
+    assert not any(event.kind == "recovery-requested" for event in batch.entries())
+    expected_attempts = 1 if scenario == "no-disk" else 2
+    assert [sha for sha, _ in attempts] == [tip] * expected_attempts
+    assert [root.parent for _, root in attempts[1:]] == [disk] * (expected_attempts - 1)
+    if scenario in {"new", "cached"}:
+        assert landed.outcome == "merged"
+        assert git(origin, "rev-parse", "master") == tip
+        assert "full suite passed\n" in logs
+        return
+    assert landed.outcome == "pending"
+    assert git(origin, "rev-parse", "master") == base
+    assert [member.dispatch for member in batch.pending()] == [rec.dispatch_id]
+    if scenario != "held":
+        assert landed.brief_id
+        assert "Original log" in landed.detail
+        assert (
+            "No writable local disk" if scenario == "no-disk" else "Retry log"
+        ) in landed.detail
+    (resumed,) = _integrate(state)
+    assert resumed.brief_id == landed.brief_id
+    assert len(attempts) == expected_attempts
 
 
 @pytest.mark.parametrize("moved", [False, True])

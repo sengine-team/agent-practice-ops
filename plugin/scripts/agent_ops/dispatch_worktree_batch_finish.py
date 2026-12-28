@@ -47,7 +47,7 @@ def batch_blocker(
     members = batch.pending()
     tip = members[-1].merge if members else batch.tip()
     prior = recent_held_brief(batch, tip, time.time() if now is None else now)
-    if prior:
+    if prior and batch.entries()[-1].kind != "full-storage-retry-held":
         return rec.result("pending", detail, brief_id=prior)
     brief = briefs.add_brief(
         briefs.BriefInput(
@@ -85,9 +85,9 @@ class _Resolution:
                 )
             ]
         result = batch.result(member.merge)
-        if result is not None and not result.passed:
-            return self.red(result)
-        if not can_resume_publication(batch, member.merge):
+        if (result is None or result.passed) and not can_resume_publication(
+            batch, member.merge
+        ):
             return [
                 batch_blocker(
                     batch,
@@ -96,7 +96,7 @@ class _Resolution:
                     self.state_dir,
                 )
             ]
-        result = result or verification_batch_checks.verify(batch, member.merge)
+        result = batch.verify_pending(member.merge, result)
         if not result.passed:
             return self.red(result)
         if batch.recovery_dispatch() == member.dispatch:
