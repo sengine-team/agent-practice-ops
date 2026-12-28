@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import itertools
+import functools
 import re
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
@@ -14,9 +14,12 @@ from agent_ops.sprawl_scopes import opt_int
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-_PATH = re.compile(r"[A-Za-z0-9_.+@-]+(?:/[A-Za-z0-9_.+@-]+)*")
-_GLOB = re.compile(r"[A-Za-z0-9_.+@*?\[\]-]+(?:/[A-Za-z0-9_.+@*?\[\]-]+)*")
+_NO_UP = r"(?!(?:.*/)?\.\.(?:/|$))"
+_PATH = re.compile(_NO_UP + r"[A-Za-z0-9_.+@-]+(?:/[A-Za-z0-9_.+@-]+)*")
+_GLOB = re.compile(_NO_UP + r"[A-Za-z0-9_.+@*?\[\]-]+(?:/[A-Za-z0-9_.+@*?\[\]-]+)*")
+_UP = re.compile(r"(?:.*/)?\.\.(?:/.*)?")
 _META = frozenset("*?[")
+_EDGE_SUFFIXES = frozenset({".py", ".ts", ".tsx"})
 
 type Charters = Mapping[str, Mapping[str, object]]
 
@@ -34,42 +37,66 @@ def charters(root: Path) -> dict[str, dict[str, object]]:
 
 
 def _safe(path: str) -> bool:
-    return _PATH.fullmatch(path) is not None and ".." not in path.split("/")
+    return _PATH.fullmatch(path) is not None
 
 
-def _matches_one(root: Path, pattern: str, *, include_pattern: bool) -> set[str]:
-    if not _GLOB.fullmatch(pattern) or ".." in pattern.split("/"):
+def _field(table: Mapping[str, object] | None, field: str) -> set[str]:
+    return str_set(table, field) or set()
+
+
+def _matches_one(root: Path, pattern: str) -> set[str]:
+    if not _GLOB.fullmatch(pattern):
         return set()
     try:
         found = list(root.glob(pattern))
     except (OSError, ValueError, NotImplementedError):
         found = []
-    chosen = found if include_pattern else list(filter(Path.is_file, found))
-    hits = [p.relative_to(root).as_posix() for p in chosen]
-    return set(filter(_safe, [pattern, *hits])) if include_pattern else set(hits)
+    return {p.relative_to(root).as_posix() for p in filter(Path.is_file, found)}
 
 
-def _glob_hits(root: Path, patterns: object, *, include_pattern: bool) -> set[str]:
-    if not is_list(patterns):
-        return set()
-    groups = (
-        _matches_one(root, p, include_pattern=include_pattern)
-        for p in patterns
-        if isinstance(p, str)
+def _glob_hits(root: Path, patterns: Iterable[str]) -> set[str]:
+    return set[str]().union(*map(functools.partial(_matches_one, root), patterns))
+
+
+def _growth_globs(root: Path) -> set[str]:
+    growth = (read_toml(root / "agent-practice-sprawl.toml") or {}).get("growth")
+    table = growth if is_table(growth) else None
+    return _field(table, "generated") | _field(table, "vendor")
+
+
+def _absent_literal(root: Path, pattern: str) -> bool:
+    return not (_META & set(pattern) or (root / pattern).exists())
+
+
+def _edge_source(skipped: set[str], rel: str) -> bool:
+    posix = PurePosixPath(rel)
+    return all(
+        (
+            _safe(rel),
+            posix.suffix in _EDGE_SUFFIXES,
+            "__pycache__" not in posix.parts,
+            not any(map(posix.full_match, skipped)),
+        )
     )
-    return set(itertools.chain.from_iterable(groups))
 
 
-def module_files(root: Path, table: Mapping[str, object]) -> set[str]:
-    """The safe relative file paths a [[module]] table's ``paths`` cover under ``root``."""
-    return _glob_hits(root, table.get("paths"), include_pattern=True)
+def edge_source_files(root: Path, table: Mapping[str, object]) -> set[str]:
+    """The source files a [[module]] table's ``paths`` give the import graph.
+
+    Keeps ``.py``, ``.ts`` and ``.tsx`` files outside ``__pycache__`` and the
+    repository's [growth] generated and vendor globs. A literal path with a
+    source suffix stays even when missing, so a file deleted in one tree still
+    names its edge from the other.
+    """
+    patterns = _field(table, "paths")
+    missing = filter(functools.partial(_absent_literal, root), patterns)
+    named = _glob_hits(root, patterns).union(missing)
+    return set(filter(functools.partial(_edge_source, _growth_globs(root)), named))
 
 
 def existing_files(root: Path, table: Mapping[str, object]) -> set[str]:
     """Actual files on disk under ``root`` matched by a module's ``paths`` and ``tests``."""
-    return _glob_hits(root, table.get("paths"), include_pattern=False) | _glob_hits(
-        root, table.get("tests"), include_pattern=False
-    )
+    return _glob_hits(root, _field(table, "paths") | _field(table, "tests"))
 
 
 def _nonblank(path: Path) -> int:
@@ -119,7 +146,7 @@ def external_clean(main: Charters, tree: Charters, name: str) -> bool:
 
 
 def _glob_covered(child: str, parent: str) -> bool:
-    if ".." in PurePosixPath(child).parts or ".." in PurePosixPath(parent).parts:
+    if any(map(_UP.fullmatch, (child, parent))):
         return False
     prefix = parent[:-2]
     recursive = parent.endswith("/**") and child.startswith(prefix)
@@ -138,11 +165,10 @@ def globs_contained(
     parent_tbl: Mapping[str, object], child_tbl: Mapping[str, object]
 ) -> bool:
     """Whether every path and test glob of ``child_tbl`` stays inside ``parent_tbl``."""
-    for field in ("paths", "tests"):
-        parent_globs = str_set(parent_tbl, field) or set()
-        child_globs = str_set(child_tbl, field) or set()
-        if not all(
-            any(_glob_covered(g, pg) for pg in parent_globs) for g in child_globs
-        ):
-            return False
-    return True
+    return all(
+        all(
+            any(_glob_covered(g, pg) for pg in _field(parent_tbl, field))
+            for g in _field(child_tbl, field)
+        )
+        for field in ("paths", "tests")
+    )

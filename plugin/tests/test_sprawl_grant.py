@@ -631,3 +631,39 @@ def test_grant_refusal_names_the_mismatch(
     err = capsys.readouterr().err
     assert "expert opinion" in err
     assert reason in err
+
+
+def test_edge_lines_name_only_graph_source_files(setup: Setup) -> None:
+    more = setup.repo / "src" / "more"
+    (more / "__pycache__").mkdir()
+    _ = (more / "__pycache__" / "extra.cpython-314.pyc").write_bytes(b"\0")
+    _ = (more / "__pycache__" / "stale.py").write_text("x = 1\n", encoding="utf-8")
+    _ = (more / "api.ts").write_text("x\n", encoding="utf-8")
+    (more / "pkg.py").mkdir()
+    _ = (more / "notes.txt").write_text("n\n", encoding="utf-8")
+    _ = (more / "view.tsx").write_text("x\n", encoding="utf-8")
+    _ = (more / "made.py").write_text("x = 1\n", encoding="utf-8")
+    _ = (more / "lib.py").write_text("x = 1\n", encoding="utf-8")
+    text = (setup.repo / "agent-practice-sprawl.toml").read_text(encoding="utf-8")
+    growth = (
+        '[growth]\ngenerated = ["src/more/made.py"]\nvendor = ["src/more/lib.py"]\n'
+    )
+    _ = (setup.repo / "agent-practice-sprawl.toml").write_text(
+        growth + text.replace('"src/more/*.py"', '"src/more/**"'), encoding="utf-8"
+    )
+    assert _grant(setup, EDGE) == 0
+    edges = [line for line in _lines(setup) if line.startswith(EDGE_LINE)]
+    assert edges == [
+        f"{EDGE_LINE}src/more/api.ts=practice",
+        f"{EDGE_LINE}src/more/extra.py=practice",
+        f"{EDGE_LINE}src/more/view.tsx=practice",
+        f"{EDGE_LINE}src/tools.py=practice",
+    ]
+
+
+def test_edge_lines_keep_a_literal_deleted_in_the_tree(
+    setup: Setup, tree: Path
+) -> None:
+    _ = (setup.repo / "src" / "tools.py").write_text("x = 1\n", encoding="utf-8")
+    assert _grant(setup, EDGE) == 0
+    assert f"{EDGE_LINE}src/tools.py=practice" in _lines(setup, tree)
