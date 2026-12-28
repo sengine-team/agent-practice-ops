@@ -2,7 +2,7 @@
 kind: feature
 status: active
 date: 2026-12-12
-last_verified: 2026-12-14
+last_verified: 2026-12-28
 actors: [human, llm]
 surfaces: [cli]
 ---
@@ -15,7 +15,7 @@ Keep aged Agent Ops state, dead temporary files, and merged dispatch worktrees f
 
 - **Kind:** feature
 - **Status:** active
-- **Last verified:** 2026-12-14
+- **Last verified:** 2026-12-28
 - **Read when:** running `agent-ops garden` or `agent-ops clean` for state, tmp, worktree, or host-session cleanup, or installing the cleanup timer.
 - **Search terms:** agent-ops clean, garden cleanup, host.toml, --apply, dead PID, dispatch worktree, cleanup timer.
 
@@ -54,10 +54,12 @@ return that saves work for manual review or returns with no commits records
 
 `--dry-run` keeps all cleanup in preview (no deletions, handoffs, or dirty-worktree briefs) even when `--apply` is also passed. Live PIDs, live Herdr panes, live runs, freshly launched dispatches, locked or detached worktrees, and unknown tmp names stay. Dirty or unmerged worktrees are never stashed, reset, committed, or deleted by `clean`; per sweep they are grouped by owning division (with `oversee` used only for repos without a division) and reported via one deduped `"Garden: dirty checkouts"` handoff (`--receipt clean-dirty-<division>-<cwd-hash>`) plus a matching division `blocker` brief listing division, repo, worktree path, branch, status summary, diffstat, and unmerged commit count so the division lead can dispatch a `--mode garden` worker. An unreadable `dispatch-worktrees.json` refuses reap, and when Herdr is unreachable worktree reaping fails closed without deleting worktrees, pruning branches, or modifying open dirty briefs. Clean, unmerged `status=active` build dispatches awaiting `tick-dispatches` integration are kept without filing dirty reports. A worktree whose folder (`run-<id>-...`) or branch (`run/<id>/...`) names a live run is kept and never reported. A report the lead resolved is not filed again for an unchanged item when another brief cites that report's id as the evidence for closing it. The item is reported again once its line changes, for example a new commit or new edits. `agent-ops clean` remains an orchestrator command, so a dispatched worker cannot run it. Garden dry-run stays available to workers. Missing or invalid `host.toml` keeps portable defaults: 21-day state retention, 30-day host-session retention, and fast tmp from `TMPDIR`, then `XDG_RUNTIME_DIR`, then the OS temp directory. Dead-PID cleanup uses `AGENT_OPS_TMP_ROOT` when set, otherwise `/tmp/agent-ops` for the default state directory, otherwise `state/pane-tmp`. A `paths.fast_tmp` value in `host.toml` still wins as `fast_tmp/agent-ops`.
 
+Five minutes after a finished worker pane's agent is gone, `clean` reaps panes that were held for a dirty worktree, unmerged commits, or unverified ancestry. A branch that is patch-equivalent to the integration branch counts as merged. Otherwise `clean` saves the dirty snapshot or branch tip under `refs/archive/dispatch/`, removes the worktree, and notifies the division lead with the ref. It also terminates orphaned process groups left in the pane session after the agent exits, then closes the pane.
+
 Cleanup keeps managed worktrees covered by an open dispatch or branch merge hold and skips their dirty-checkout reports. If the hold store is unreadable, the worktree sweep stops before reaping or updating reports.
 
 ## Verification
 
-- Isolated cleanup replays live in `plugin/tests/test_cleanup.py` and `plugin/tests/test_cleanup_worktrees.py`.
+- Isolated cleanup replays live in `plugin/tests/test_cleanup.py`, `plugin/tests/test_cleanup_worktrees.py`, and `plugin/tests/test_clean_stale_reap.py`.
 - Installer linking without enabling the timer is covered by `tests/install-smoke.bash`.
 - Receipt-based pane close remains in [Clean worker panes using completion receipts](receipt-based-clean.md).

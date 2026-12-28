@@ -2,7 +2,7 @@
 kind: process
 status: active
 date: 2026-12-13
-last_verified: 2026-12-27
+last_verified: 2026-12-28
 ---
 
 # Current State
@@ -11,7 +11,7 @@ last_verified: 2026-12-27
 
 - **Kind:** process
 - **Status:** active
-- **Last verified:** 2026-12-27
+- **Last verified:** 2026-12-28
 - **Read when:** starting work in this repo, to learn what matters now and where the operator docs live.
 - **Search terms:** current state, suite integration, bounded context, just ci, tick timer.
 
@@ -29,7 +29,7 @@ Idle division leads (`<short>:ovr`) wake via the canonical division inbox and po
 (`brief add` with `--run`, including passed gates and `--work history`), `decision`/`blocker` briefs, attention-needing
 briefs, stuck dispatch integrations (`conflict`, `failed`, `held` in `tick-dispatches`), and single-run `tick --wake`
 passes. Plain non-worker `info` notes without attention markers and merges wake no one. `tick-dispatches`
-auto-acknowledges unread notices for quiet merged results (passed gates and `--work history`). Legacy `agent:<desk>`
+auto-acknowledges unread notices for quiet merged results (passed gates and `--work history`). Investigate and review dispatch notices close on their own once their `info` brief is `--work history` with no hold, without a manual resolve. Legacy `agent:<desk>`
 queues are canonicalized to the division inbox.
 
 The dashboard's **Decisions** view lists all qualified pending owner questions. The owner can
@@ -44,7 +44,7 @@ a closed/incomplete remote launch record (non-local `machine`, not `launching`, 
 retirement hold, and remote status `closed` or `agent_kind` empty/`failed`; `active` remote dispatches are refused),
 files an `info` brief, and moves the JSON record to `dispatch-archive/`.
 
-`agent-ops clean` closes finished (`done`, `exited`, `stopped`) panes in a live run's unit worktree once the unit is merged or completed as read-only (clean worktree, no unmerged commits), and closes superseded respawn panes for the same unit; active, blocked, unmerged, dirty, remote, and integrator worktrees stay held until the run ends or `--force` is passed.
+`agent-ops clean` closes finished (`done`, `exited`, `stopped`) panes in a live run's unit worktree once the unit is merged or completed as read-only (clean worktree, no unmerged commits), and closes superseded respawn panes for the same unit; active, blocked, unmerged, dirty, remote, and integrator worktrees stay held until the run ends or `--force` is passed. Five minutes after a finished pane's agent exits, `clean` archives a held dirty or unmerged worktree under `refs/archive/dispatch/`, removes it, notifies the division lead, and kills orphaned process groups ([deterministic cleanup](../features/deterministic-cleanup.md)).
 
 Division leads with independent expert review execute expert-recommended new modules, structural module splits of any size (including `<= 2,500` lines), and normal fast-forward git pushes directly without batching. Owner approval is reserved for creative direction, non-preapproved live host installs, external/production releases, spend, non-carved destructive actions, external communications, unvetted/paid dependencies, and unreviewed digest-only weakenings.
 
@@ -120,7 +120,7 @@ The operator docs explain three standing facts.
 
 Ops uses Herdr, quota-select, Builds, Sprawl, Docs, and suite-doctor without taking over those tools.
 
-List commands and `agent-ops garden` keep oversee and division-leader context bounded.
+List commands and `agent-ops garden` keep oversee and division-leader context bounded. Garden queues each unpaused division's fresh findings in its inbox, and a new ready-work check retires the older ones ([bounded leader context](../features/bounded-leader-context.md)).
 
 Ops does not replace repo-local `just ci`, bypass Sprawl or Docs gates, or enable `agent-ops-tick.timer` without the owner.
 

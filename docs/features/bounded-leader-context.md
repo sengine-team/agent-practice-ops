@@ -2,7 +2,7 @@
 kind: feature
 status: active
 date: 2026-12-12
-last_verified: 2026-12-12
+last_verified: 2026-12-28
 actors: [human, llm]
 surfaces: [cli]
 ---
@@ -15,7 +15,7 @@ Show General Staff and division leaders the current actionable records, then arc
 
 - **Kind:** feature
 - **Status:** active
-- **Last verified:** 2026-12-12
+- **Last verified:** 2026-12-28
 - **Read when:** reading `brief list`, `decisions list`, `handoff list`, `events`, or `garden/latest.md`, or checking what garden upkeep archived.
 - **Search terms:** brief list, for-oversee, garden prune, retention-days, dry-run, events, handoff carry.
 
@@ -41,6 +41,10 @@ From a leader desk, run `agent-ops brief list`, `agent-ops decisions list`, `age
 ## Gotchas
 
 `--all` lifts filters and the default cap. A division environment variable scopes unscoped brief, decision, and handoff lists unless `--all` is set. `--for-oversee` is a `brief list` flag. `agent-ops events` is not division-scoped. Standing handoffs stay open through garden upkeep. `--retention-days` must be zero or greater.
+
+A new `Ready-work check` brief resolves the older open ready-work briefs in its division and merges them into the new one. The garden digest shows only the newest ready-work brief per division and folds identical `Dispatch integration deferred` briefs into one row. The store still keeps one deferral per dispatch, because the merge looks it up by run ID.
+
+Every garden run that is not a dry run queues each unpaused division's fresh findings in that division's inbox. The message carries the finding lines, not just a pointer to the digest, and the new inbox item starts a sleeping desk. Oversee is alerted only with `--notify`. An explicit `--output` or `--escalate` without `--notify` routes nothing.
 
 ## Verification
 
