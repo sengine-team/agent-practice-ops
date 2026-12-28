@@ -38,7 +38,7 @@ FRONTIER_MODELS = {"codex": "gpt-6.3-astra", "claude": "claude-fable-5-2"}
 _FAST_MODELS = {"codex": "gpt-6.1-terra", "claude": "claude-sonnet-5-5"}
 _WORKER_MODELS = {
     "codex": DEFAULT_CODEX_MODEL,
-    "claude": "claude-opus-5-5",
+    "claude": "claude-opus-5-6",
     "grok": WORKER_GROK_MODEL,
 }
 _WORKER_MODEL_ALIASES: dict[tuple[str, str | None], str] = {
