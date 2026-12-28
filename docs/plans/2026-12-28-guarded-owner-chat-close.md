@@ -229,6 +229,21 @@ Point the client at the scratch socket and check:
 
 Record each command, its socket path, and the result in the gate brief.
 
+## Complexity budget
+
+| Item | Budget | Planned | Over by | Reason |
+| --- | --- | --- | --- | --- |
+| New modules or packages | 2 | 2 | 0 | `agent_ops.herdr_guarded_close`, added by review `b-20261228-2015-646e`, and `agent_ops.owner_chat`, from design `b-20261224-2011-3f6b`. Both keep `desks` and `chat` thin. |
+| New external services or daemons | 0 | 0 | 0 | Runs inside the existing desk timer pass. |
+| New protocols or wire formats | 0 | 0 | 0 | Uses Herdr's existing socket API: `ping`, `pane.get` and `pane.close_if_idle`. |
+| New abstraction layers or wrappers around a framework | 0 | 0 | 0 | One leaf that sends three socket requests. |
+| New lines | 800 in `owner_chat` charters | ≤ 800 | 0 | Design ceilings of 450 source and 350 test lines for `owner_chat`. The size of `herdr_guarded_close` is measured at implementation and must fit a charter set then. |
+
+## Library search
+
+not needed: the standard library `socket` and `json` and the existing `desk_screen` reader
+cover every request and check this plan uses.
+
 ## Not in scope
 
 - Any production code change in this dispatch.
