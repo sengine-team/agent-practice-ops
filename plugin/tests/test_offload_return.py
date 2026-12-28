@@ -237,6 +237,28 @@ def test_probe_preserves_no_master_diagnosis_without_a_separate_preflight() -> N
     ]
 
 
+def test_relay_keeps_work_and_handoff_id_of_remote_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """b-20261228-1206-d446 item 1: a relayed history result kept its quiet marks."""
+    state = _env(tmp_path, monkeypatch)
+    rec = _rec(tmp_path / "agent-practice-sprawl", tmp_path / "offload", "investigate")
+    rows = [
+        {**_remote_brief("b-20261228-1200-0001", "info"), "work": "history"},
+        {
+            **_remote_brief("b-20261228-1201-0002", "info", "answered"),
+            "handoff_id": "h-20261228-1200-abcd",
+        },
+    ]
+    _, err = offload_return_collect.relay_briefs(rec, _ssh_briefs(rows), state)
+    filed = briefs.list_briefs(include_resolved=True, state_dir=state)
+    kept = sorted((b.work, b.handoff_id, b.is_quiet_result) for b in filed)
+    assert (err, kept) == (
+        "",
+        [("", "h-20261228-1200-abcd", True), ("history", "", True)],
+    )
+
+
 def test_relay_files_remote_briefs_once_and_clean_sees_completion(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
