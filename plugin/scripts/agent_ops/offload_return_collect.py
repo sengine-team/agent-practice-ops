@@ -75,6 +75,8 @@ def _relayed(rec: RemoteDispatch, item: briefs.Brief) -> briefs.BriefInput:
         severity=item.severity,
         repo=item.repo or Path(rec.repo).name,
         run_id=rec.dispatch_id,
+        work=item.work,
+        handoff_id=item.handoff_id,
     )
 
 
