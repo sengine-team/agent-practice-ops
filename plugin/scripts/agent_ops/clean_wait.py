@@ -13,7 +13,6 @@ from agent_ops import (
     wake,
 )
 from agent_ops.clean_idle_store import field as _field
-from agent_ops.executor_panes import worker_error_is_current
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -154,7 +153,7 @@ def stale_disposition(sweep: Sweep, row: JsonObject, agent: JsonObject) -> str:
         or (did and rec.dispatch_id != did)
     ):
         return ""
-    if not worker_error_is_current(sweep.herdr, agent):
+    if not clean_receipt.worker_error_is_current(sweep.herdr, agent):
         return ""
     if is_auto_reapable(env.hold, rec, did):
         return STALE_ERROR_CLOSE
