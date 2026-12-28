@@ -1,12 +1,19 @@
-"""Messages Garden need not count or send again: obsolete or already told."""
+"""Messages Garden need not count or send again, and the division notices it routes."""
 
 from __future__ import annotations
 
 from contextlib import suppress
+from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions, paths, wake
+from agent_ops import (
+    divisions,
+    garden_escalation_evidence,
+    garden_report,
+    paths,
+    wake,
+)
 from agent_ops.commands import make_runner
 from agent_ops.dispatch_worktree import load_worktrees
 
@@ -14,6 +21,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from agent_ops.commands import Runner
+    from agent_ops.garden_report import GardenOptions
+    from agent_ops.garden_scan import GardenScope
 
 
 def _nothing_to_commit(worktree: Path, git: Runner) -> bool:
@@ -74,3 +83,91 @@ class Notices:
         self._told |= {f"{who}\t{key}" for row, key in self._rows if row in lines}
         text = "".join(f"{line}\n" for line in sorted(self._told))
         divisions.atomic_write(self._path, text)
+
+
+def notify_division(
+    div: divisions.Division,
+    items: list[str],
+    day: str,
+    moment: float,
+    report: Path,
+) -> bool | None:
+    """Queue the notice: False when that failed, None when it was queued before."""
+    sig = "\n".join(sorted(set(items)))
+    key = f"garden-div:{div.name}:{day}:{sha256(sig.encode()).hexdigest()[:12]}"
+    body = route_body(items, report)
+    if wake.has_notice(div.name, body, key):
+        return None
+    opts = wake.WakeOptions(key=key, now=moment, pointer=True)
+    res = wake.wake_agent(divisions.agent_name(div), body, division=div.name, opts=opts)
+    # add_handoff starts the division's sleeping desk for the new inbox item.
+    return res.outcome == "queued"
+
+
+MAX_ROUTED_FINDINGS = 10
+
+
+def route_body(items: list[str], report: Path) -> str:
+    """Carry the findings themselves, so the lead can act without opening the digest."""
+    shown = [f"- {line}" for line in items[:MAX_ROUTED_FINDINGS]]
+    if len(items) > MAX_ROUTED_FINDINGS:
+        shown.append(f"- ... {len(items) - MAX_ROUTED_FINDINGS:,} more in the digest")
+    return "\n".join(
+        [
+            f"Garden: {len(items)} new finding(s) for this division:",
+            *shown,
+            f"Digest: {report}",
+        ]
+    )
+
+
+def notify_divisions(
+    cfg: GardenOptions,
+    report_path: Path,
+    scope: GardenScope,
+    by_div: dict[str, list[str]],
+    notices: Notices,
+) -> bool:
+    target_div, loaded = scope.target, scope.loaded
+    # Without --notify, an explicit output (such as --escalate) routes nothing.
+    explicit = cfg.output is not None and (target_div is None or not cfg.notify)
+    if not loaded or explicit:
+        return False
+    held = wake.paused_divisions()
+    targets = [target_div] if target_div is not None else list(loaded.values())
+    notified = False
+    for div in targets:
+        if div.name in held:
+            continue
+        raw = (
+            garden_report.scoped_findings(div, by_div, loaded)
+            if target_div is not None
+            else by_div.get(div.name, [])
+        )
+        div_report = (
+            report_path
+            if target_div is not None
+            else paths.state_dir() / "garden" / "divisions" / f"{div.name}.md"
+        )
+        if tell_division(div, raw, scope=scope, report=div_report, notices=notices):
+            notified = True
+    return notified
+
+
+def tell_division(
+    div: divisions.Division,
+    raw: list[str],
+    *,
+    scope: GardenScope,
+    report: Path,
+    notices: Notices,
+) -> bool:
+    """Queue what ``div`` has not had yet, and remember it once queued."""
+    notifiable = list(filter(garden_escalation_evidence.notifiable, raw))
+    items = notices.untold(div.name, notifiable)
+    if not items:
+        return False
+    sent = notify_division(div, items, scope.day, scope.now, report)
+    if sent is not False:
+        notices.record(div.name, items)
+    return sent is True

@@ -7603,6 +7603,7 @@ paths = [
 ]
 tests = [
     "plugin/tests/test_brief_reconcile.py",
+    "plugin/tests/test_brief_supersede.py",
     "plugin/tests/test_consolidate.py",
     "plugin/tests/test_decision_queue.py",
     "plugin/tests/test_divisions.py",

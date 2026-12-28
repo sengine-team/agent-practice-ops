@@ -1105,7 +1105,7 @@ def test_garden_wires_determinism_into_digest_cli_and_escalate(
     assert cli.main(["garden", "--since", "24h", "--escalate", "ap"], now=10_060.0) == 0
     out_text = capsys.readouterr().out
     assert "determinism: 2 scanned" in out_text
-    assert handoffs.list_handoffs("agent-practice") == []
+    assert [h for h in handoffs.list_handoffs("agent-practice") if not h.inbox] == []
 
     monkeypatch.setattr("time.time", lambda: 17_260.0)
     assert cli.main(["garden", "--since", "24h", "--escalate", "ap"], now=17_260.0) == 0

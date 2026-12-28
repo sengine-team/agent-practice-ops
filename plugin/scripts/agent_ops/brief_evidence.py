@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from agent_ops.brief_records import (
@@ -13,6 +14,8 @@ from agent_ops.jsontypes import JsonObject, is_list
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from agent_ops.brief_records import Brief
 
 
 from agent_ops.brief_store import briefs_dir
@@ -90,3 +93,18 @@ def work_evidence(state_dir: Path | None = None) -> WorkEvidence:
         and hid
     }
     return WorkEvidence(protected, frozenset(pending), tuple(incomplete))
+
+
+def retire_ready_work(existing: list[Brief], created: Brief) -> list[Brief]:
+    """Resolve the open ready-work briefs in the division that ``created`` supersedes."""
+    if not created.is_ready_work:
+        return existing
+    return [
+        replace(b, resolved=created.created, merged_into=created.id)
+        if b.resolved is None
+        and b.division == created.division
+        and b.is_ready_work
+        and b.created <= created.created
+        else b
+        for b in existing
+    ]

@@ -874,13 +874,13 @@ def test_sprawl_intake_keyed_by_rule_and_division(
     _ = garden.run_garden(opts, now=now, exec_fn=fake_exec)
     _ = garden.run_garden(opts, now=now + 60, exec_fn=fake_exec)
 
-    (item,) = handoffs.list_handoffs("alpha")
+    (item,) = [h for h in handoffs.list_handoffs("alpha") if not h.inbox]
     assert "accepted-debt in alpha" in item.title
     assert all(f"{repo.name}-edge" in item.message for repo in repos)
 
     one = garden.GardenOptions(prune=True, repos=(repos[0],))
     _ = garden.run_garden(one, now=now + 120, exec_fn=fake_exec)
-    (again,) = handoffs.list_handoffs("alpha")
+    (again,) = [h for h in handoffs.list_handoffs("alpha") if not h.inbox]
     assert (again.id, again.message) == (item.id, item.message)
 
 

@@ -276,10 +276,13 @@ def test_garden_sprawl_intake_delivers_and_refreshes_the_same_receipt(
     digest = garden.run_garden(opts, now=now, exec_fn=fake_exec)
     assert sorted(checked) == [alpha, beta]
     assert "beta-app: Sprawl check unavailable (exit 127)" in digest.findings
-    filed = {item.title.split()[-3]: item for item in handoffs.list_handoffs("alpha")}
+    queued = [h for h in handoffs.list_handoffs() if not h.inbox]
+    filed = {
+        item.title.split()[-3]: item for item in queued if item.division == "alpha"
+    }
     assert sorted(filed) == ["accepted-debt", "redesign-due"]
-    (beta_item,) = handoffs.list_handoffs("beta")
-    assert len(handoffs.list_handoffs()) == 3
+    (beta_item,) = [h for h in queued if h.division == "beta"]
+    assert len(queued) == 3
     accepted = filed["accepted-debt"].message
     assert filed["redesign-due"].priority == "high"
     assert "Accepted baseline entries: 314." in accepted
@@ -292,7 +295,7 @@ def test_garden_sprawl_intake_delivers_and_refreshes_the_same_receipt(
 
     scoped = garden.GardenOptions(repos=(alias,), division="b")
     _ = garden.run_garden(scoped, now=now, exec_fn=fake_exec)
-    assert len(handoffs.list_handoffs()) == 3
+    assert len([h for h in handoffs.list_handoffs() if not h.inbox]) == 3
 
     delivered, failed = handoffs_deliver.deliver_pending(division="beta", now=now)
     assert not failed
@@ -311,7 +314,7 @@ def test_garden_sprawl_intake_delivers_and_refreshes_the_same_receipt(
             now,
             now,
         )
-        assert [item.id for item in handoffs.list_handoffs()] == [beta_item.id]
+        assert [i.id for i in handoffs.list_handoffs() if not i.inbox] == [beta_item.id]
         ready = division_ready.ready_work_items(
             loaded["beta"], loaded, division_ready.ReadyScope(paths.state_dir(), later)
         )
