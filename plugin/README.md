@@ -66,7 +66,9 @@ the `agent-ops` command and three skills. Every rule starts in observe mode.
 | `systemd/agent-ops-tick.service`, `.timer` | Optional user timer that queues run ticks and finished dispatch merges before maintenance. |
 | `systemd/agent-ops-tick-run@.service`, `agent-ops-tick-dispatches.service` | Services for individual run ticks and finished build dispatch merges. |
 | `systemd/agent-garden.service`, `.timer` | Optional morning-prep `systemd --user` timer (`05:15` daily) that runs `agent-ops garden --since 24h --notify --wake`. |
-| `systemd/agent-ops-cleanup.service`, `.timer` | Optional cleanup-only `systemd --user` timer (`04:40` daily) that runs `agent-ops clean --apply --keep-done`. Separate from the tick timer. |
+| `systemd/agent-ops-cleanup.service`, `.timer` | On revisions before the workshop cleanup migration, this opt-in timer runs `agent-ops clean --apply --keep-done` daily at 04:40. During an upgrade, the installer saves and masks the timer for rollback. |
+| `systemd/agent-ops-light-clean.service`, `.timer` | On revisions with the workshop cleanup migration, this timer runs `agent-ops host-clean --light --apply` every five minutes. |
+| `systemd/agent-ops-deep-clean.service`, `.timer` | On revisions with the workshop cleanup migration, this timer runs `agent-ops clean --apply --host-sessions --keep-done`, then `agent-ops host-clean --apply --no-fetch` every thirty minutes. |
 | `systemd/agent-oversee-startup.service` | Optional login `systemd --user` service that waits for Herdr and starts `oversee` at position #1 after a reboot. |
 | `hooks/common/hook.py` | The thin entry file every host runs, with the event name as its argument. On Python 3.15 and later it loads each module on first use. |
 | `hooks/hooks.json` | Claude hooks. |

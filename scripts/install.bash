@@ -147,9 +147,148 @@ PYTHON
 	printf 'Desk sleep %s %s for %s.\n' "$enabled" "$active" "${snapshot##*/}"
 }
 
+daily_cleanup=agent-ops-cleanup.timer
+cleanup_timers=(agent-ops-light-clean.timer agent-ops-deep-clean.timer)
+cleanup_units=("${cleanup_timers[@]}" agent-ops-light-clean.service agent-ops-deep-clean.service)
+
+cleanup_property() {
+	systemctl --user show "$1" -p "$2" --value
+}
+
+cleanup_idle() {
+	local state
+	state=$(cleanup_property "$1" ActiveState) || return
+	[[ $state == inactive || $state == failed ]]
+}
+
+retire_daily_cleanup() {
+	local units=$1 timer="$1/$daily_cleanup" record="$1/.agent-ops-daily-cleanup-state"
+	local fragment active enabled link_target='' load_state
+	if [[ -L $timer ]]; then link_target=$(readlink -- "$timer"); fi
+	if [[ ! -f $record ]]; then
+		fragment=$(cleanup_property "$daily_cleanup" FragmentPath)
+		load_state=$(cleanup_property "$daily_cleanup" LoadState)
+		if [[ -z $fragment && ! -e $timer && ! -L $timer ]] ||
+			[[ $link_target == /dev/null && $load_state == masked ]]; then
+			if ! cleanup_idle "$daily_cleanup" || ! cleanup_idle agent-ops-cleanup.service; then
+				die 'Daily cleanup is running. Retry after it finishes.'
+			fi
+			return 0
+		fi
+		[[ $fragment == "$timer" ]] || die "Unexpected daily cleanup timer location: $fragment."
+		[[ -f $timer ]] || die "Missing daily cleanup timer at $timer."
+		active=$(cleanup_property "$daily_cleanup" ActiveState)
+		enabled=$(cleanup_property "$daily_cleanup" UnitFileState)
+		[[ $active == active || $active == inactive || $active == failed ]] ||
+			die "Daily cleanup timer is $active. Retry when stable."
+		cleanup_idle agent-ops-cleanup.service || die 'Daily cleanup is running. Retry after it finishes.'
+		# Keep relative symlinks valid and retain their provider during pruning.
+		[[ ! -d $timer.previous ]] || die "Invalid daily cleanup backup at $timer.previous."
+		cp -pP -- "$timer" "$timer.previous"
+		local receipt
+		receipt=$(mktemp "$units/.agent-ops-daily-cleanup-state.XXXXXXXX")
+		printf '%s %s\n' "$active" "$enabled" >"$receipt"
+		rename_over "$receipt" "$record"
+	fi
+	[[ -f $timer.previous && ! -L $record ]] || die 'Missing daily cleanup rollback state.'
+	load_state=$(cleanup_property "$daily_cleanup" LoadState)
+	if [[ $link_target != /dev/null ]]; then
+		read -r active enabled <"$record"
+		cleanup_idle agent-ops-cleanup.service || die 'Daily cleanup is running. Retry after it finishes.'
+		systemctl --user stop "$daily_cleanup"
+		if ! cleanup_idle agent-ops-cleanup.service; then
+			if [[ $active == active ]]; then systemctl --user start "$daily_cleanup"; fi
+			die 'Daily cleanup started during migration. Retry after it finishes.'
+		fi
+		link_over /dev/null "$timer"
+		systemctl --user daemon-reload
+	elif [[ $load_state != masked ]]; then
+		systemctl --user daemon-reload
+	fi
+	load_state=$(cleanup_property "$daily_cleanup" LoadState)
+	[[ $load_state == masked ]] ||
+		die 'Daily cleanup mask is not loaded. Reload the user manager and retry.'
+	if ! cleanup_idle "$daily_cleanup" || ! cleanup_idle agent-ops-cleanup.service; then
+		die 'Daily cleanup has not stopped. Retry after it finishes.'
+	fi
+}
+
+start_cleanup_timers() {
+	local units=$1 record="$1/.agent-ops-daily-cleanup-state" active='' enabled=''
+	local workshop=agent-ops-workshop.target fragment workshop_state
+	if [[ -f $record ]]; then
+		read -r active enabled <"$record"
+		if [[ $enabled == enabled ]]; then
+			systemctl --user enable "${cleanup_timers[@]}"
+		elif [[ $enabled == enabled-runtime ]]; then
+			systemctl --user enable --runtime "${cleanup_timers[@]}"
+		fi
+	fi
+	fragment=$(cleanup_property "$workshop" FragmentPath)
+	workshop_state=$(cleanup_property "$workshop" ActiveState)
+	if [[ $active == active || ($fragment == "$units/$workshop" && $workshop_state == active) ]]; then
+		systemctl --user start "${cleanup_timers[@]}"
+	fi
+}
+
+remove_cleanup_timers() {
+	local units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+	local timer="$units/$daily_cleanup" record="$units/.agent-ops-daily-cleanup-state"
+	local unit active enabled='' fragment timer_target='' saved_target
+	local -a managed=() stopped=() disable_options=()
+	if [[ -f $record ]]; then
+		[[ -f $timer.previous && ! -L $record ]] || die 'Missing daily cleanup rollback state.'
+		read -r active enabled <"$record"
+		if [[ $enabled == enabled-runtime ]]; then disable_options+=(--runtime); fi
+	fi
+	for unit in "${cleanup_units[@]}"; do
+		[[ -e $units/$unit || -L $units/$unit ]] || continue
+		managed_copied_unit "$units/$unit" "$unit" || die "Refusing to remove locally managed $unit."
+		fragment=$(cleanup_property "$unit" FragmentPath)
+		[[ $fragment == "$units/$unit" ]] ||
+			die "Unexpected $unit location."
+		managed+=("$unit")
+		if [[ $unit == *.timer ]]; then stopped+=("$unit"); fi
+	done
+	if ((${#stopped[@]})); then
+		for unit in "${managed[@]}"; do
+			[[ $unit == *.timer ]] || cleanup_idle "$unit" || die "$unit is running. Retry after it finishes."
+		done
+		systemctl --user stop "${stopped[@]}"
+		for unit in "${managed[@]}"; do
+			cleanup_idle "$unit" || die "$unit has not stopped. Retry after it finishes."
+		done
+		systemctl --user disable "${disable_options[@]}" "${stopped[@]}"
+	fi
+	for unit in "${managed[@]}"; do rm -- "$units/$unit"; done
+	if ((${#managed[@]})); then systemctl --user daemon-reload; fi
+	if [[ -f $record ]]; then
+		for unit in "${cleanup_units[@]}"; do
+			cleanup_idle "$unit" || die "$unit has not stopped. Retry after it finishes."
+		done
+		if [[ -L $timer ]]; then timer_target=$(readlink -- "$timer"); fi
+		if [[ $timer_target == /dev/null ]]; then
+			if [[ -L $timer.previous ]]; then
+				saved_target=$(readlink -- "$timer.previous")
+				link_over "$saved_target" "$timer"
+			else
+				local restore
+				restore=$(mktemp "$units/.agent-ops-daily-cleanup-restore.XXXXXXXX")
+				cp -p -- "$timer.previous" "$restore"
+				rename_over "$restore" "$timer"
+			fi
+		elif ! cmp -s -- "$timer.previous" "$timer"; then
+			die 'Daily cleanup rollback state does not match the installed timer.'
+		fi
+		systemctl --user daemon-reload
+		if [[ $active == active ]]; then systemctl --user start "$daily_cleanup"; fi
+		rm -- "$record" "$timer.previous"
+	fi
+}
+
 refresh_systemd() {
 	local units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
-	local refresh_lock installed snapshot directory link previous unit old target index
+	local refresh_lock installed snapshot directory link previous unit old target index two_tier=0
 	local -a candidates=("$units"/*) links=() targets=() copy_sources=() copy_dests=()
 
 	[[ -d $providers ]] || die 'Install Agent Ops for a host before refreshing systemd links.'
@@ -181,9 +320,14 @@ refresh_systemd() {
 		fi
 	fi
 
+	local -a workshop_cleanup=()
+	if [[ -f $snapshot/plugin/systemd/agent-ops-light-clean.timer ]]; then
+		two_tier=1
+		workshop_cleanup=("${cleanup_units[@]}")
+	fi
 	if [[ -f $snapshot/plugin/systemd/agent-ops-workshop.target ]]; then
 		for unit in agent-ops-workshop.target agent-ops-workshop-health.service agent-ops-workshop-health.timer \
-			agent-ops-reap-panes.timer.d/workshop-target.conf; do
+			agent-ops-reap-panes.timer.d/workshop-target.conf "${workshop_cleanup[@]}"; do
 			target="$snapshot/plugin/systemd/$unit"
 			[[ -f $target && ! -L $target ]] || die "Missing unit $target."
 			link="$units/$unit"
@@ -209,6 +353,8 @@ refresh_systemd() {
 			previous=$(plain_path "${link%/*}/$previous")
 		fi
 		unit=${previous##*/}
+		if { ((two_tier)) || [[ -f $units/.agent-ops-daily-cleanup-state ]]; } &&
+			[[ $unit == agent-ops-cleanup.timer || $unit == agent-ops-cleanup.service ]]; then continue; fi
 		old=${previous%/plugin/systemd/*}
 		[[ $previous == "$old/plugin/systemd/$unit" ]] || continue
 		managed_snapshot "$old" || continue
@@ -242,6 +388,7 @@ refresh_systemd() {
 	for unit in agent-ops-dashboard.service agent-ops-tick.timer agent-ops-desk-sleep.timer agent-ops-cleanup.timer; do
 		link="$units/$unit"
 		target="$snapshot/plugin/systemd/$unit"
+		if [[ $unit == "$daily_cleanup" && ($two_tier == 1 || -f $units/.agent-ops-daily-cleanup-state) ]]; then continue; fi
 		if [[ -f $target && ! -L $target ]] && ! cmp -s -- "$target" "$link" &&
 			managed_copied_unit "$link" "$unit"; then
 			copy_sources+=("$target")
@@ -249,6 +396,11 @@ refresh_systemd() {
 		fi
 	done
 
+	if ((two_tier)); then
+		retire_daily_cleanup "$units"
+	elif [[ -f $units/.agent-ops-daily-cleanup-state || -e $units/agent-ops-light-clean.timer ]]; then
+		remove_cleanup_timers
+	fi
 	for index in "${!links[@]}"; do
 		link_over "${targets[index]}" "${links[index]}"
 	done
@@ -257,6 +409,7 @@ refresh_systemd() {
 		copy_unit_file "${copy_sources[index]}" "${copy_dests[index]}"
 	done
 	systemctl --user daemon-reload
+	if ((two_tier)); then start_cleanup_timers "$units"; fi
 	printf 'Refreshed %s Agent Ops systemd links for commit %s.\n' "${#links[@]}" "${snapshot##*/}"
 }
 
@@ -700,9 +853,9 @@ if ((refresh_only)); then
 		if ((systemd)); then echo 'Would refresh installed Agent Ops systemd links.'; fi
 		if ((dashboard_service)); then echo 'Would copy the Agent Ops dashboard service without enabling it.'; fi
 		if ((cleanup_timer && remove)); then
-			echo 'Would unlink Agent Ops cleanup units.'
+			echo 'Would remove the cleanup tiers and restore the previous daily timer if migrated.'
 		elif ((cleanup_timer)); then
-			echo 'Would link Agent Ops cleanup units without enabling the timer.'
+			echo 'Would install Agent Ops cleanup tiers and retire any previous daily timer.'
 		fi
 		if ((garden_escalate_timer && remove)); then
 			echo 'Would unlink Agent Ops garden escalation units.'
@@ -728,9 +881,12 @@ if ((refresh_only)); then
 		if ((systemd)); then refresh_systemd; fi
 		if ((dashboard_service)); then copy_dashboard_service; fi
 		if ((cleanup_timer && remove)); then
-			unlink_timer_units cleanup agent-ops-cleanup.service agent-ops-cleanup.timer
+			mkdir -p -- "$providers"
+			exec {cleanup_install_lock}<"$providers"
+			flock "$cleanup_install_lock"
+			remove_cleanup_timers
 		elif ((cleanup_timer)); then
-			link_timer_units cleanup agent-ops-cleanup.service agent-ops-cleanup.timer
+			if ((! systemd)); then refresh_systemd; fi
 		fi
 		if ((garden_escalate_timer && remove)); then
 			unlink_timer_units 'garden escalation' agent-garden-escalate.service agent-garden-escalate.timer
@@ -992,9 +1148,9 @@ if ((dry)); then
 	if ((systemd)); then echo 'Would refresh installed systemd links.'; fi
 	if ((dashboard_service)); then echo 'Would copy the Agent Ops dashboard service without enabling it.'; fi
 	if ((cleanup_timer && remove)); then
-		echo 'Would unlink Agent Ops cleanup units.'
+		echo 'Would remove the cleanup tiers and restore the previous daily timer if migrated.'
 	elif ((cleanup_timer)); then
-		echo 'Would link Agent Ops cleanup units without enabling the timer.'
+		echo 'Would install Agent Ops cleanup tiers and retire any previous daily timer.'
 	fi
 	if ((garden_escalate_timer && remove)); then
 		echo 'Would unlink Agent Ops garden escalation units.'
@@ -1329,7 +1485,7 @@ done
 link_pending=0
 moved=()
 if ((cleanup_timer && remove)); then
-	unlink_timer_units cleanup agent-ops-cleanup.service agent-ops-cleanup.timer
+	remove_cleanup_timers
 fi
 if ((garden_escalate_timer && remove)); then
 	unlink_timer_units 'garden escalation' agent-garden-escalate.service agent-garden-escalate.timer
@@ -1352,7 +1508,7 @@ if ((systemd || (! remove && (dashboard_service || cleanup_timer || garden_escal
 	if ((systemd)); then refresh_systemd; fi
 	if ((dashboard_service)); then copy_dashboard_service; fi
 	if ((cleanup_timer)); then
-		link_timer_units cleanup agent-ops-cleanup.service agent-ops-cleanup.timer
+		if ((! systemd)); then refresh_systemd; fi
 	fi
 	if ((garden_escalate_timer)); then
 		link_timer_units 'garden escalation' agent-garden-escalate.service agent-garden-escalate.timer

@@ -28,7 +28,7 @@ apply with `--apply`.
 | `feat.preview-bounded-cleanup` | Preview aged state, dead-PID tmp entries, and dispatch worktree reaping from `garden` or `clean`. | human, llm | cli |
 | `feat.apply-bounded-cleanup` | Apply that cleanup with `--apply`, refusing dirty, unmerged, or active worktrees. | human, llm | cli |
 | `feat.host-session-retention` | Optionally preview or delete old host logs and caches under `~/.claude`, `~/.codex`, `~/.grok`, and `~/.gemini`. | human, llm | cli |
-| `feat.cleanup-timer` | Link the cleanup-only user timer without enabling it. | human | cli |
+| `feat.cleanup-timer` | Install or roll back the two cleanup timers. | human | cli |
 
 ## How to get to it
 
@@ -52,10 +52,21 @@ same bounded cleanup. Optional local settings live in `${XDG_CONFIG_HOME:-$HOME/
    `.jsonl`, `.log`, and `.cache` files.
 4. Run `just clean` to preview. Run `just clean --apply` to apply. Both pass `--keep-done`, so done worker panes stay
    open. Session prune still follows the existing `clean` rules.
-5. After installing Agent Ops, run `./install.sh --cleanup-timer` to link `agent-ops-cleanup.service` and
-   `agent-ops-cleanup.timer`. Enable the timer yourself if you want the daily 04:40 pass. The cleanup timer stays
-   separate from `agent-ops-tick.timer`. `./install.sh --uninstall --cleanup-timer` unlinks those managed units and a
-   managed `timers.target.wants` link.
+5. Run `./install.sh --systemd` to install the workshop cleanup timers, or use `--cleanup-timer` to refresh them
+   after installing Agent Ops. The light timer runs `host-clean --light --apply` every five minutes. The deep timer
+   runs host-session, worktree, and scratch cleanup every thirty minutes. Both skip a run while the other holds the
+   cleanup lock or a machine update holds the update lock. The separate pane-reap and weekly host-cleanup timers keep
+   their schedules.
+
+The installer stops the daily 04:40 timer and masks it before starting either replacement. If the daily cleanup is
+running, wait for it to finish and retry the install. The installer keeps the daily service, its drop-ins, and its
+enablement links. It also keeps the original timer and its prior active state for rollback. An active workshop starts
+both new timers. An independently enabled daily timer passes its enablement on to both replacements.
+
+To roll back, use the new installer with `--host none --systemd --revision <previous-commit>`. The installer stops
+the two timers, removes their unit files, and restores the daily timer and its prior activity. If a cleanup service is
+running, wait for it to finish and retry. Use `./install.sh --uninstall --cleanup-timer` to remove the two tiers and
+restore the saved daily timer without changing the installed CLI revision.
 
 When forced branch removal needs an archive, cleanup verifies the archive ref against
 the exact branch tip before deleting the branch. A ref under
@@ -100,5 +111,5 @@ If the hold store is unreadable, the worktree sweep stops before reaping or upda
 
 - Isolated cleanup replays live in `plugin/tests/test_cleanup.py`, `plugin/tests/test_cleanup_worktrees.py`, and
   `plugin/tests/test_clean_stale_reap.py`.
-- Installer linking without enabling the timer is covered by `tests/install-smoke.bash`.
+- Installer smoke tests cover the daily timer migration, refusal while cleanup is running, and rollback.
 - Receipt-based pane close remains in [Clean worker panes using completion receipts](receipt-based-clean.md).

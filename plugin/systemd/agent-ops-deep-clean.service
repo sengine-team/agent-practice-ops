@@ -1,0 +1,10 @@
+[Unit]
+Description=Agent Ops host-session, worktree, and scratch cleanup
+
+[Service]
+Type=oneshot
+TimeoutStartSec=900
+UnsetEnvironment=AGENT_RUNS_UNIT AGENT_OPS_DISPATCH_ID AGENT_OPS_CHAT_SUBJECT AGENT_OPS_MODE AGENT_RUNS_MODE
+ExecStartPre=/usr/bin/mkdir -p %h/.local/state/update-rollout
+ExecStart=/usr/bin/flock -n -E 0 %h/.local/state/update-rollout/update.lock /usr/bin/flock -n -E 0 %t/agent-ops-cleanup.lock /bin/sh -ec '"%h/.local/bin/agent-ops" clean --apply --host-sessions --keep-done; exec "%h/.local/bin/agent-ops" host-clean --apply --no-fetch'
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:%h/.local/share/mise/shims
