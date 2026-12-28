@@ -1,0 +1,170 @@
+"""Reap finished worker panes whose agent exited over five minutes ago.
+
+A pane held only for dirty or unmerged work, or for processes its agent left
+behind, closes once the agent has been gone for ``STALE_AGENT_SECONDS``. Work
+not already on the integration branch is saved under ``refs/archive/`` first,
+and the division lead gets a notice naming the ref.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from agent_ops import (
+    clean_archive,
+    clean_dirty,
+    clean_idle,
+    clean_idle_store,
+    clean_orphans,
+    clean_receipt,
+    dispatch_worktree_store,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from agent_ops.clean_sweep import Sweep
+    from agent_ops.dispatch_worktree import DispatchWorktree
+    from agent_ops.jsontypes import JsonObject
+
+type Notify = Callable[[str, str, str], object]
+
+LIVE_CHILD = "live background task or child process"
+_WORK_REASONS = (
+    "uncommitted worktree changes",
+    "cannot verify merge ancestry",
+    "unmerged commits",
+)
+
+
+def _default_notify(division: str, key: str, body: str) -> object:
+    from agent_ops import desk_notices
+
+    return desk_notices.wake_notice(division, key, body, flush=True)
+
+
+@dataclass(frozen=True)
+class ReapHooks:
+    """Process, signal and notice hooks, replaceable in tests."""
+
+    session_procs: clean_orphans.SessionProcs = clean_orphans.proc_session_procs
+    kill: clean_orphans.Killer = os.killpg
+    notify: Notify = _default_notify
+
+
+@dataclass
+class _Plan:
+    pid: str
+    reason: str
+    groups: tuple[int, ...]
+    rec: DispatchWorktree | None = None
+    notes: list[str] = field(default_factory=list)
+
+
+def is_stale_reason(reason: str) -> bool:
+    return reason == LIVE_CHILD or any(r in reason for r in _WORK_REASONS)
+
+
+def _plan(sweep: Sweep, pid: str, reason: str, row: JsonObject) -> _Plan | None:
+    plan = _Plan(pid, reason, ())
+    if reason == LIVE_CHILD:
+        return plan
+    ctx, agent = sweep.env.idle_ctx, sweep.env.agents_by_pane.get(pid)
+    did = clean_idle.dispatch_id_for_pane(ctx, row, agent)
+    rec = clean_idle.dispatch_record_for_pane(ctx, row, agent, launch_id=did)
+    if rec is None or not rec.repo or not Path(rec.worktree).is_dir():
+        return None
+    plan.rec = rec
+    return plan
+
+
+def _save_work(sweep: Sweep, plan: _Plan) -> tuple[bool, str]:
+    """Return ``(ok, archive ref)``; an empty ref means nothing needed saving."""
+    rec, git = plan.rec, sweep.env.hold.git
+    if rec is None:
+        return True, ""
+    dirty = clean_receipt.worktree_is_dirty(git, rec.worktree)
+    if not dirty and clean_archive.patch_equivalent(git, rec):
+        plan.notes.append("branch patch-equivalent to the integration branch")
+        return True, ""
+    if sweep.opts.dry_run:
+        plan.notes.append("would archive under refs/archive/")
+        return True, ""
+    ref = clean_archive.archive(rec, dirty=dirty, now=sweep.env.moment)
+    if not ref:
+        sweep.acc.errors.append(f"{plan.pid}: could not archive {rec.dispatch_id}")
+        return False, ""
+    what = "uncommitted changes" if dirty else "unmerged branch tip"
+    plan.notes.append(f"{what} saved at {ref}")
+    return True, ref
+
+
+def _finish(sweep: Sweep, plan: _Plan, ref: str, hooks: ReapHooks) -> None:
+    rec = plan.rec
+    if rec is None or sweep.opts.dry_run:
+        return
+    sd = sweep.env.hold.state_dir
+    gone = clean_archive.run_git(
+        ["worktree", "remove", "--force", rec.worktree], rec.repo
+    )
+    if gone is None:
+        sweep.acc.errors.append(f"{plan.pid}: could not remove {rec.worktree}")
+    dispatch_worktree_store.finish_records(rec.dispatch_id, "reaped", sd)
+    if ref and rec.division:
+        body = (
+            f"agent-ops clean closed stale worker pane {plan.pid} for {rec.dispatch_id} "
+            f"({plan.reason}; agent gone over 5 minutes) and removed {rec.worktree}. "
+            f"Work saved at {ref} in {rec.repo}; restore with "
+            f"`git -C {rec.repo} worktree add <dir> {ref}`."
+        )
+        _ = hooks.notify(rec.division, f"clean-reap:{rec.dispatch_id}", body)
+
+
+def _act(sweep: Sweep, plan: _Plan, hooks: ReapHooks) -> None:
+    ok, ref = _save_work(sweep, plan)
+    if not ok:
+        return
+    if plan.groups:
+        if sweep.opts.dry_run:
+            plan.notes.append(f"would terminate process groups {plan.groups}")
+        else:
+            sweep.acc.errors.extend(
+                clean_orphans.terminate_groups(plan.groups, hooks.kill)
+            )
+            plan.notes.append(f"terminated orphaned process groups {plan.groups}")
+    why = "; ".join([f"stale pane, agent exited: {plan.reason}", *plan.notes])
+    hold = sweep.acc.hold
+    if clean_dirty.attempt_close(sweep, plan.pid, why):
+        hold.held[:] = [p for p in hold.held if p != plan.pid]
+        _ = hold.reasons.pop(plan.pid, None)
+        _finish(sweep, plan, ref, hooks)
+
+
+def reap_stale(
+    sweep: Sweep, pane_rows: list[JsonObject], hooks: ReapHooks | None = None
+) -> None:
+    """Close local panes held for stale reasons once their agent is gone 5 minutes."""
+    if sweep.env.machine or sweep.opts.shutdown_all or sweep.opts.force:
+        return
+    hooks = hooks or ReapHooks()
+    sd, now = sweep.env.hold.state_dir, sweep.env.moment
+    rows = {clean_idle_store.field(r, "pane_id"): r for r in pane_rows}
+    seen, nxt = clean_orphans.load_tracker(sd), dict[str, float]()
+    for pid, reason in list(sweep.acc.hold.reasons.items()):
+        row = rows.get(pid)
+        if row is None or pid in sweep.acc.closed or not is_stale_reason(reason):
+            continue
+        procs = clean_orphans.inspect(sweep.herdr, pid, hooks.session_procs)
+        if not procs.agent_gone:
+            continue
+        nxt[pid] = since = seen.get(pid, now)
+        if now - since < clean_orphans.STALE_AGENT_SECONDS:
+            continue
+        if (plan := _plan(sweep, pid, reason, row)) is not None:
+            plan.groups = procs.orphan_groups
+            _act(sweep, plan, hooks)
+    if not sweep.opts.dry_run:
+        clean_orphans.save_tracker(sd, nxt, now)

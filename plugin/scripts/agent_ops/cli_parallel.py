@@ -22,6 +22,7 @@ from agent_ops import (
     divisions,
     fleet,
     ledger,
+    notice_settle,
     offload_return_collect,
     owner_direct,
     route_spawn,
@@ -851,6 +852,9 @@ def _ack_merged_notices() -> None:
     merged = {dispatch for _, dispatch in briefs.merged_dispatches()}
 
     def settled(dispatch_id: str, brief_id: str) -> bool:
+        if dispatch_id not in merged and brief_id:
+            found = briefs.find_info_brief(brief_id, None)
+            return notice_settle.quiet_read_only(dispatch_id, found)
         if dispatch_id not in merged or not brief_id:
             return dispatch_id in merged
         found = briefs.find_info_brief(brief_id, None)
