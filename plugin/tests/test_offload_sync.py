@@ -177,6 +177,7 @@ def test_read_only_dispatch_fetches_the_warm_clone(
     place = offload.Placement(host, str(warm), "", True)
     ssh = _ssh_local(cmds)
     monkeypatch.setattr("agent_ops.offload_sync.ssh_run", lambda _h, _s, c: ssh([c]))
+    monkeypatch.setattr("agent_ops.offload_cleanup.ssh_run", lambda _h, _s, c: ssh([c]))
     cwd = dispatch_offload.placed_cwd(place, None, warm, ("d-ro", "investigate"))
     assert cwd == warm
     assert any("fetch --prune" in c for c in cmds)
@@ -252,3 +253,47 @@ def test_cli_offload_sync_refuses_bad_and_runs_named_or_all(
     assert "desk-a" in capsys.readouterr().out
     seen.clear()
     assert (cli.main(["offload", "sync"]), seen) == (0, ["desk-a", "desk-b"])
+
+
+def test_dispatch_fetch_retries_ref_lock_contention(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_ops import offload_cleanup
+
+    monkeypatch.setattr(offload_cleanup, "FETCH_PAUSE", 0.0)
+    _, warm = _warm_clone(tmp_path)
+    real, fetches = _ssh_local(), [0]
+    lock = (
+        "error: cannot lock ref 'refs/remotes/origin/master': "
+        "is at aaa but expected bbb"
+    )
+
+    def ssh(argv: Sequence[str]) -> CommandResult:
+        if " fetch " in f"{argv[-1]} ":
+            fetches[0] += 1
+            if fetches[0] < 3:
+                return CommandResult(1, "", lock)
+        return real(argv)
+
+    _ = offload.prepare_workspace(
+        _host(warm), "d-lock", git(warm, "rev-parse", "HEAD"), ssh=ssh
+    )
+    assert fetches[0] == 3
+
+
+def test_dispatch_fetch_does_not_retry_other_failures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_ops import offload_cleanup
+
+    monkeypatch.setattr(offload_cleanup, "FETCH_PAUSE", 0.0)
+    calls: list[str] = []
+
+    def ssh(argv: Sequence[str]) -> CommandResult:
+        calls.append(argv[-1])
+        return CommandResult(128, "", "fatal: could not read from remote")
+
+    host = offload.OffloadHost(name="h", ssh_host="h", repo_root="/r")
+    done = offload_cleanup.ssh_fetch(host, ssh, "git -C /r fetch --prune")
+    assert done.returncode == 128
+    assert len(calls) == 1

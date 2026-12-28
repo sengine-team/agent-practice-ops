@@ -5,7 +5,7 @@ from __future__ import annotations
 import shlex
 from typing import TYPE_CHECKING
 
-from agent_ops.offload_cleanup import ssh_run
+from agent_ops.offload_cleanup import ssh_fetch, ssh_run
 
 if TYPE_CHECKING:
     from agent_ops.commands import CommandResult, Runner
@@ -110,7 +110,8 @@ def _git(
 
 
 def _ssh_ok(host: OffloadHost, ssh: Runner | None, cmd: str, err: str) -> CommandResult:
-    done = ssh_run(host, ssh, cmd)
+    run = ssh_fetch if " fetch " in f"{cmd} " else ssh_run
+    done = run(host, ssh, cmd)
     if done.returncode != 0:
         raise ValueError(done.stderr.strip() or err)
     return done

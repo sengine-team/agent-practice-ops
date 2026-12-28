@@ -323,3 +323,25 @@ def test_claude_listing_gives_up_after_its_attempts(
         )
     assert calls.read_text(encoding="utf-8").count("x") == 3
     assert sum(plugin_scope_catalog.CLAUDE_LIST_TIMEOUTS) <= 60
+
+
+def test_claude_listing_ignores_an_open_parent_stdin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pipe runner leaves stdin open; the listing must not wait on it."""
+    _ = _claude_stub(
+        tmp_path, monkeypatch, 'cat >/dev/null\necho \'[{"id":"a@b","enabled":false}]\''
+    )
+    monkeypatch.setattr(plugin_scope_catalog, "CLAUDE_LIST_TIMEOUTS", (5.0,))
+    read_end, write_end = os.pipe()
+    saved = os.dup(0)
+    os.dup2(read_end, 0)
+    try:
+        got = plugin_scope_catalog.live_claude_catalog(
+            {"HOME": str(tmp_path), "PATH": os.environ["PATH"]}
+        )
+    finally:
+        os.dup2(saved, 0)
+        for fd in (saved, read_end, write_end):
+            os.close(fd)
+    assert got == {"a@b": False}

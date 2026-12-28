@@ -8,7 +8,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from agent_ops import offload_cleanup
-from agent_ops.offload_cleanup import ssh_run
+from agent_ops.offload_cleanup import ssh_fetch, ssh_run
 from agent_ops.offload_host import ship_commit
 from agent_ops.offload_sync import prepare_warm
 
@@ -100,7 +100,7 @@ def _ensure_commit(
     check = f"git -C {repo} cat-file -e {rev}^{{commit}}"
     if ssh_run(host, ssh, check).returncode == 0:
         return
-    _ = ssh_run(host, ssh, f"git -C {repo} fetch --no-tags origin {rev}")
+    _ = ssh_fetch(host, ssh, f"git -C {repo} fetch --no-tags origin {rev}")
     if ssh_run(host, ssh, check).returncode == 0:
         return
     err = ship_commit(host, commit, local_repo) if local_repo is not None else ""
