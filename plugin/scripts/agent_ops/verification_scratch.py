@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import errno
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -20,6 +22,21 @@ _OUTPUT_LIMIT = 2000
 _TIMED_OUT = "timed out after"
 _NO_TIME = "total time limit reached"
 _DROPPED_ENV = ("AGENT_OPS_", "AGENT_RUNS_", "HERDR_")
+_STORAGE_ERRNOS = frozenset({errno.ENOSPC, errno.EDQUOT})
+_STORAGE_DIAGNOSTIC = re.compile(
+    r"^(?:E[ \t]+)?(?:OSError: )?"
+    rf"(?:\[Errno {errno.ENOSPC}\] No space left on device|"
+    rf"\[Errno {errno.EDQUOT}\] Disk quota exceeded)(?::|$)",
+    re.MULTILINE,
+)
+
+
+class ScratchStorageError(ValueError):
+    """Scratch setup exhausted space or quota before the suite could run."""
+
+
+def storage_diagnostic(output: str) -> bool:
+    return _STORAGE_DIAGNOSTIC.search(output) is not None
 
 
 @dataclass(frozen=True)
@@ -44,6 +61,7 @@ class Scratch:
     root: Path
     checkout: Path
     home: Path
+    disk_fallback: bool = False
 
     @property
     def temp(self) -> Path:
@@ -62,6 +80,8 @@ class Scratch:
         cache = os.environ.get("UV_CACHE_DIR") or str(home / ".cache" / "uv")
         mise_config = os.environ.get("MISE_CONFIG_DIR") or str(config_home / "mise")
         mise_data = os.environ.get("MISE_DATA_DIR") or str(data_home / "mise")
+        if self.disk_fallback:
+            base["BUILD_SCRATCH_ROOT"] = str(self.temp)
         return {
             **base,
             "HOME": str(self.home),
@@ -82,18 +102,103 @@ def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-@contextmanager
-def scratch_checkout(repo: Path, sha: str) -> Generator[Scratch]:
-    """Make a detached worktree and empty HOME under TMPDIR, removed afterwards."""
-    root = Path(tempfile.mkdtemp(prefix="agent-ops-verify-"))
-    scratch = Scratch(root, root / "checkout", root / "home")
+def _disk_backed(path: Path) -> bool:
     try:
-        for sub in (".local/state", ".config", ".cache"):
-            (scratch.home / sub).mkdir(parents=True)
-        scratch.temp.mkdir()
-        added = _git(repo, "worktree", "add", "--detach", str(scratch.checkout), sha)
-        if added.returncode != 0:
-            raise ValueError(f"cannot check out {sha}: {added.stderr.strip()}")
+        mount = subprocess.run(
+            [
+                "findmnt",
+                "--noheadings",
+                "--evaluate",
+                "--output",
+                "SOURCE,FSTYPE",
+                "--target",
+                str(path),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    block_mount = r"/dev/(?!z?ram)\S+\s+(?:btrfs|ext[234]|f2fs|xfs)"
+    return (
+        mount.returncode == 0
+        and re.fullmatch(block_mount, mount.stdout.strip()) is not None
+    )
+
+
+def log_has_storage_failure(log: Path) -> bool:
+    try:
+        with log.open(encoding="utf-8", errors="replace") as stream:
+            return any(storage_diagnostic(line.rstrip("\r\n")) for line in stream)
+    except FileNotFoundError:
+        return False
+
+
+def disk_scratch_root() -> Path | None:
+    """Choose an existing local disk filesystem and test a real write there."""
+    for raw in (
+        os.environ.get("BUILD_SCRATCH_ROOT", ""),
+        "/var/tmp",
+    ):
+        path = Path(raw)
+        if not path.is_absolute():
+            continue
+        try:
+            path = path.resolve(strict=True)
+            if not path.is_dir() or not _disk_backed(path):
+                continue
+            space = path.stat()  # Confirm the resolved directory still exists.
+            capacity = os.statvfs(path)
+            if not capacity.f_bavail or (capacity.f_files and not capacity.f_favail):
+                continue
+            with tempfile.NamedTemporaryFile(dir=path) as probe:
+                _ = probe.write(b"agent-ops scratch probe\n")
+                probe.flush()
+                os.fsync(probe.fileno())
+            if path.stat().st_dev == space.st_dev:
+                return path
+        except OSError:
+            continue
+    return None
+
+
+def _prepare(scratch: Scratch, repo: Path, sha: str) -> None:
+    for sub in (".local/state", ".config", ".cache"):
+        (scratch.home / sub).mkdir(parents=True)
+    scratch.temp.mkdir()
+    added = _git(repo, "worktree", "add", "--detach", str(scratch.checkout), sha)
+    if added.returncode != 0:
+        detail = f"cannot check out {sha}: {added.stderr.strip()}"
+        if re.search(
+            r"^(?:fatal|error): .*\b(?:No space left on device|Disk quota exceeded)$",
+            added.stderr,
+            re.MULTILINE,
+        ):
+            raise ScratchStorageError(detail)
+        raise ValueError(detail)
+
+
+@contextmanager
+def scratch_checkout(
+    repo: Path, sha: str, *, parent: Path | None = None
+) -> Generator[Scratch]:
+    """Make a detached worktree and empty HOME under TMPDIR, removed afterwards."""
+    try:
+        root = Path(tempfile.mkdtemp(prefix="agent-ops-verify-", dir=parent))
+    except OSError as exc:
+        if exc.errno in _STORAGE_ERRNOS:
+            raise ScratchStorageError(str(exc)) from exc
+        raise
+    scratch = Scratch(root, root / "checkout", root / "home", parent is not None)
+    try:
+        try:
+            _prepare(scratch, repo, sha)
+        except OSError as exc:
+            if exc.errno in _STORAGE_ERRNOS:
+                raise ScratchStorageError(str(exc)) from exc
+            raise
         yield scratch
     finally:
         _ = _git(repo, "worktree", "remove", "--force", str(scratch.checkout))

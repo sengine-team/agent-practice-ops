@@ -66,6 +66,11 @@ class Batch:
     def record(self, kind: str, **fields: object) -> None:
         ledger.append(self.folder, kind, time.time(), **fields)
 
+    def record_storage(self, kind: str, commit: str, **fields: object) -> None:
+        ledger.append_durable(
+            self.folder, kind, time.time(), commit=commit, profile=PROFILE, **fields
+        )
+
     def entries(self) -> list[ledger.Entry]:
         return ledger.read(self.folder)
 
@@ -174,14 +179,26 @@ class Batch:
                 or passed != (code == 0)
             ):
                 return None
-            return FullResult(passed, Path(_field(row, "log")))
+            storage = row.fields.get("storage_exhausted")
+            return FullResult(
+                passed,
+                Path(_field(row, "log")),
+                storage if isinstance(storage, bool) else None,
+            )
         return None
+
+    def verify_pending(self, commit: str, result: FullResult | None) -> FullResult:
+        """Verify under the integration lease, including a bounded storage retry."""
+        from agent_ops.verification_merge_checks import verify_pending
+
+        return verify_pending(self, commit, result)
 
 
 @dataclass(frozen=True)
 class FullResult:
     passed: bool
     log: Path
+    storage_exhausted: bool | None = None
 
 
 def _field(row: ledger.Entry, key: str) -> str:

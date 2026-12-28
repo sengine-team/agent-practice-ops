@@ -2,20 +2,55 @@
 
 from __future__ import annotations
 
+import errno
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 from _unit_integration_helpers import git
-from agent_ops import cli, verification_merge_checks
+from agent_ops import cli, verification_merge_checks, verification_scratch
 from agent_ops.verification_release import require_full
 from agent_ops.verification_scratch import Scratch
 from agent_ops.verification_scratch import command as real_command
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from pathlib import Path
 
 _POLICY = "version = 1\nenabled = true\n"
+
+
+@pytest.mark.parametrize("error", [errno.ENOSPC, errno.EDQUOT])
+def test_scratch_setup_reports_storage_errno(
+    monkeypatch: pytest.MonkeyPatch, error: int
+) -> None:
+    def exhausted(**_options: object) -> str:
+        raise OSError(error, "fixture scratch failure")
+
+    monkeypatch.setattr(verification_scratch.tempfile, "mkdtemp", exhausted)
+    with (
+        pytest.raises(
+            verification_scratch.ScratchStorageError, match="fixture scratch failure"
+        ),
+        verification_scratch.scratch_checkout(Path.cwd(), "HEAD"),
+    ):
+        pytest.fail("scratch setup should fail before handing out a checkout")
+
+
+@pytest.mark.parametrize(
+    ("output", "confirmed"),
+    [
+        (
+            f"E   OSError: [Errno {errno.EDQUOT}] Disk quota exceeded: '/tmp/artifact'",
+            True,
+        ),
+        (f"OSError: [Errno {errno.ENOSPC}] No space left on device", True),
+        ("AssertionError: expected Disk quota exceeded", False),
+        ("    raise OSError('[Errno 28] No space left on device')", False),
+        ("OSError: [Errno 13] Permission denied", False),
+    ],
+)
+def test_storage_diagnostic_requires_errno(output: str, confirmed: bool) -> None:
+    assert verification_scratch.storage_diagnostic(output) is confirmed
 
 
 def _repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: int) -> Path:
