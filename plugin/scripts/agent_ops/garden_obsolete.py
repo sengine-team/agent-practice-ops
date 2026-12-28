@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import fcntl
+import json
+import re
 from contextlib import suppress
 from hashlib import sha256
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from agent_ops import (
     divisions,
@@ -85,16 +88,99 @@ class Notices:
         divisions.atomic_write(self._path, text)
 
 
+_DIGITS = re.compile(r"\d[\d,]*")
+_SPRAWL = re.compile(r"^(?P<repo>.+): sprawl (?P<fails>\d+) fail, \d+ warn$")
+
+
+def identity(line: str) -> tuple[str, int | None]:
+    """A finding's identity with its numbers blanked, and its Sprawl fail count."""
+    match = _SPRAWL.match(line)
+    if match is not None:
+        return f"{match['repo']}: sprawl fail", int(match["fails"])
+    return _DIGITS.sub("#", line), None
+
+
+def _counts(rows: object) -> dict[str, int | None]:
+    if not isinstance(rows, dict):
+        return {}
+    items = cast("dict[object, object]", rows).items()
+    return {str(k): v if isinstance(v, int) else None for k, v in items}
+
+
+class Observed:
+    """Each division's finding identities and the Sprawl fail counts last seen.
+
+    Garden tells a division only of a new identity or a rising fail count.
+    Warning counts, occurrence counters and falling fail counts change the
+    record silently.
+    """
+
+    def __init__(self, state_dir: Path | None = None) -> None:
+        base = paths.state_dir() if state_dir is None else state_dir
+        self._path: Path = base / "garden" / "division-findings.json"
+
+    def _load(self) -> dict[str, dict[str, int | None]]:
+        with suppress(FileNotFoundError, ValueError):
+            data: object = json.loads(self._path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return {
+                    str(div): _counts(rows)
+                    for div, rows in cast("dict[object, object]", data).items()
+                }
+        return {}
+
+    def changes(self, division: str, lines: Sequence[str]) -> list[str]:
+        """The lines worth telling ``division``, with a fail delta where it rose."""
+        seen = self._load().get(division, {})
+        out: list[str] = []
+        for line in lines:
+            ident, fails = identity(line)
+            if ident not in seen:
+                out.append(line)
+                continue
+            before = seen[ident]
+            if fails is not None and before is not None and fails > before:
+                repo = ident.removesuffix(": sprawl fail")
+                out.append(
+                    f"{repo}: sprawl fails {before}->{fails} (+{fails - before})"
+                )
+        return out
+
+    def record(self, division: str, lines: Sequence[str], *, told: bool) -> None:
+        """Store what ``division`` now shows.
+
+        When the notice was not queued, keep the old record for new identities
+        and rising counts, so the next run tries again.
+        """
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        lock = self._path.with_suffix(".lock")
+        with lock.open("a") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            data = self._load()
+            old = data.get(division, {})
+            now: dict[str, int | None] = {}
+            for line in lines:
+                ident, fails = identity(line)
+                if told:
+                    now[ident] = fails
+                elif ident in old:
+                    before = old[ident]
+                    rose = fails is not None and before is not None and fails > before
+                    now[ident] = before if rose else fails
+            data[division] = now
+            text = json.dumps(data, indent=1, sort_keys=True) + "\n"
+            divisions.atomic_write(self._path, text)
+
+
 def notify_division(
     div: divisions.Division,
     items: list[str],
-    day: str,
     moment: float,
     report: Path,
 ) -> bool | None:
     """Queue the notice: False when that failed, None when it was queued before."""
     sig = "\n".join(sorted(set(items)))
-    key = f"garden-div:{div.name}:{day}:{sha256(sig.encode()).hexdigest()[:12]}"
+    key = f"garden-div:{div.name}:{sha256(sig.encode()).hexdigest()[:12]}"
     body = route_body(items, report)
     if wake.has_notice(div.name, body, key):
         return None
@@ -164,10 +250,14 @@ def tell_division(
 ) -> bool:
     """Queue what ``div`` has not had yet, and remember it once queued."""
     notifiable = list(filter(garden_escalation_evidence.notifiable, raw))
-    items = notices.untold(div.name, notifiable)
+    observed = Observed()
+    untold = notices.untold(div.name, notifiable)
+    items = observed.changes(div.name, untold)
     if not items:
+        observed.record(div.name, notifiable, told=True)
         return False
-    sent = notify_division(div, items, scope.day, scope.now, report)
+    sent = notify_division(div, items, scope.now, report)
     if sent is not False:
-        notices.record(div.name, items)
+        notices.record(div.name, untold)
+    observed.record(div.name, notifiable, told=sent is not False)
     return sent is True
