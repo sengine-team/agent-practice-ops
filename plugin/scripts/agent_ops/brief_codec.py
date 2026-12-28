@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 Severity = Literal["info", "decision", "blocker"]
 
 INTEGRATION_BLOCKER_PREFIX = "Dispatch integration deferred for "
+READY_WORK_PREFIX = "Ready-work check "
 
 SEVERITIES: tuple[Severity, ...] = ("info", "decision", "blocker")
 
@@ -81,6 +82,11 @@ class Brief:
             and self.summary != stop_summary(self.run_id)
             and not self.summary.startswith(legacy_pfx)
         )
+
+    @property
+    def is_ready_work(self) -> bool:
+        """A ready-work deferral; the newest one in a division supersedes the rest."""
+        return self.title.startswith(READY_WORK_PREFIX)
 
     @property
     def is_integration_blocker(self) -> bool:

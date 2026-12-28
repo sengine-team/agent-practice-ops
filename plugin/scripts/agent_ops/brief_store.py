@@ -116,6 +116,9 @@ def add_brief(
             created, reused = _existing(created, existing, reuse_open, merge_open)
             if reused:
                 return created
+            from agent_ops.brief_evidence import retire_ready_work
+
+            existing = retire_ready_work(existing, created)
         if created.is_worker_result:
             existing = resolve_heartbeats(existing, created)
         reserve_self_filed(
