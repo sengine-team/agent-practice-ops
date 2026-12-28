@@ -160,3 +160,32 @@ def test_overview_shows_both_panels_and_opens_a_row():
     tui.open_selected()
     assert reader.paths[-1] == "/dispatches/d-1"
     assert tui.state.focus == "detail"
+
+
+def test_decision_paging_uses_the_owner_queue_offset():
+    class Reader:
+        def __init__(self) -> None:
+            self.filters: list[dict[str, str]] = []
+
+        def get(self, path: str, filters: dict[str, str] | None = None) -> JsonMap:
+            if path == "/decisions":
+                self.filters.append(filters or {})
+                offset = int((filters or {}).get("offset", "0"))
+                return JsonMap(
+                    sources=JsonMap(),
+                    data=JsonMap(
+                        total=51,
+                        items=[JsonMap(id=f"q-{offset}", question="Choose")],
+                    ),
+                )
+            return JsonMap(sources=JsonMap(), data=JsonMap(items=[]))
+
+    reader = Reader()
+    tui = DashboardTui(reader)
+    tui.refresh()
+    assert reader.filters == [{"state": "pending", "limit": "50", "offset": "0"}]
+    assert tui.handle_key(14, 120)
+    assert reader.filters[-1] == {"state": "pending", "limit": "50", "offset": "50"}
+    assert tui.state.page == 1
+    assert tui.handle_key(16, 120)
+    assert tui.state.page == 0

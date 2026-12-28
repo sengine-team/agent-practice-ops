@@ -25,7 +25,12 @@ from agent_ops.dashboard_index import (
     UsageCollector,
     load_rates,
 )
-from agent_ops.dashboard_snapshot import DashboardSnapshot, collect, dashboard_root
+from agent_ops.dashboard_snapshot import (
+    DashboardSnapshot,
+    collect,
+    dashboard_root,
+    refresh_decisions,
+)
 
 if TYPE_CHECKING:
     import argparse
@@ -119,7 +124,11 @@ def _collect_loop(
 
 
 def _actions(
-    root: Path, origin: str, *, allowed_origins: frozenset[str] = frozenset()
+    root: Path,
+    origin: str,
+    snapshot: DashboardSnapshot,
+    *,
+    allowed_origins: frozenset[str] = frozenset(),
 ) -> ActionGateway:
     from agent_ops.dashboard_actions import (
         ActionStatus,
@@ -132,7 +141,10 @@ def _actions(
     stores = LiveStores(root)
 
     def commit(payload: object, now: float) -> Receipt:
-        return apply(stores, payload, actor="owner", now=now)
+        receipt = apply(stores, payload, actor="owner", now=now)
+        if receipt.kind.startswith("decision."):
+            refresh_decisions(snapshot, time.time())
+        return receipt
 
     def status(request_id: object) -> ActionStatus:
         return lookup(stores, request_id, actor="owner")
@@ -216,7 +228,9 @@ def _serve_command(args: argparse.Namespace) -> int:
                     f"https://{host}" for host in allowed_proxy_hosts
                 )
                 actions = (
-                    _actions(root, origin or local, allowed_origins=allowed_origins)
+                    _actions(
+                        root, origin or local, snapshot, allowed_origins=allowed_origins
+                    )
                     if args.actions
                     else None
                 )

@@ -15,6 +15,7 @@ from agent_ops.decision_dashboard_signals import (
     has_receipt_prefix,
     is_owner_initiated,
     is_reappeared_stale,
+    owner_priority,
     text_field,
 )
 
@@ -56,6 +57,7 @@ class DashboardItem:
     age: str
     created_at: float
     owner_initiated: bool
+    priority: str
     active: bool
     stale: bool
     reason: str
@@ -215,6 +217,7 @@ def item_from_row(
     tier, stale, reason, next_action = _classify_row(
         row, open_briefs, division, (age_seconds, stale_after)
     )
+    priority = owner_priority(row, brief, handoff_index)
     return DashboardItem(
         id=did,
         tier=tier,
@@ -227,6 +230,7 @@ def item_from_row(
         age=format_age(age_seconds),
         created_at=created,
         owner_initiated=is_owner_initiated(row, brief, handoff_index),
+        priority=priority,
         active=row.get("active") is True and tier == "owner-required",
         stale=stale,
         reason=reason,
@@ -255,6 +259,9 @@ def item_from_unobserved_brief(
         age=format_age(age_seconds),
         created_at=brief.created,
         owner_initiated=is_owner_initiated({}, brief, handoff_index),
+        priority="Owner requested"
+        if is_owner_initiated({}, brief, handoff_index)
+        else "Owner choice",
         active=False,
         stale=age_seconds >= stale_after,
         reason="unobserved decision brief",

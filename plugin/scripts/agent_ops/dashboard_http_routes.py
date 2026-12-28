@@ -29,6 +29,8 @@ class Route:
             return frozenset()
         if self.view == "usage":
             return _USAGE_FILTERS
+        if self.view == "decisions":
+            return frozenset({"q", "limit", "offset", "division", "state"})
         return frozenset(
             {"q", "limit", "division"}
             if self.view in _DIVISION_FILTER
@@ -54,6 +56,10 @@ def _valid_value(key: str, value: str) -> bool:
             and len(value) <= 3
             and 1 <= int(value) <= 100
         )
+    if key == "offset":
+        return value.isascii() and value.isdecimal() and len(value) <= 9
+    if key == "state":
+        return value in {"pending", "deferred", "triage"}
     if key == "window":
         return value in {"6h", "24h", "7d"}
     if key == "group":

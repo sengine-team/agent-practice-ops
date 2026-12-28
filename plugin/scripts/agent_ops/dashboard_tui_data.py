@@ -7,12 +7,18 @@ from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 from agent_ops import dashboard_tui_state as model
-from agent_ops.dashboard_tui_actions import draft_for, submit
+from agent_ops.dashboard_tui_actions import (
+    draft_for,
+    receipt_note,
+    review_changed,
+    submit,
+)
 from agent_ops.dashboard_tui_poll import read_rows, restore_selection
 from agent_ops.dashboard_tui_transport import (
     ActionRejected,
     CredentialsRejected,
     DashboardError,
+    RevisionConflict,
 )
 
 if TYPE_CHECKING:
@@ -41,8 +47,8 @@ class DashboardSession:
 
     def refresh(self) -> None:
         try:
-            self.rows, self.state.sources = read_rows(
-                self.reader, self.state.view, self.state.query
+            self.rows, self.state.sources, self.state.page_total = read_rows(
+                self.reader, self.state.view, self.state.query, self.state.page
             )
         except DashboardError as exc:
             self._record_failure(exc)
@@ -63,10 +69,8 @@ class DashboardSession:
         if not self.rows:
             return
         route, row = self.rows[self.state.selected_index]
-        target = row.get("active_decision_id" if route == "overview" else "id")
-        if route == "overview":
-            route = "decisions"
-        elif isinstance(linked := row.get("route"), str):
+        target = row.get("id")
+        if isinstance(linked := row.get("route"), str):
             route = linked
         try:
             if isinstance(target, str):
@@ -115,6 +119,9 @@ class DashboardSession:
             return
         try:
             receipt = submit(self.reader, draft)
+        except RevisionConflict as exc:
+            self._conflict(draft, exc)
+            return
         except ActionRejected as exc:
             draft.rejected = True
             self.state.error = str(exc)
@@ -124,12 +131,40 @@ class DashboardSession:
             return
         self._complete_action(receipt)
 
+    def _conflict(self, draft: model.ActionDraft, error: RevisionConflict) -> None:
+        draft.rejected = True
+        self.state.error = str(error)
+        try:
+            detail, replacement = review_changed(
+                self.reader, self.state.detail_route or "decisions", draft
+            )
+        except DashboardError:
+            return
+        self.state.detail = detail
+        if replacement is not None:
+            self.state.action = replacement
+
     def _complete_action(self, receipt: model.JsonMap) -> None:
         state = self.state
         state.action, state.detail, state.detail_route = None, None, None
         state.focus = "list"
         self.refresh()
+        state.receipt_note = receipt_note(self.reader, receipt)
         result = receipt.get("state")
         state.detail_note = (
             f"Action {result}." if isinstance(result, str) else "Action recorded."
         )
+
+    def change_page(self, step: int) -> None:
+        state = self.state
+        if state.view != "decisions":
+            return
+        page = max(0, state.page + step)
+        if page == state.page or (
+            state.page_total is not None
+            and page * model.DECISION_PAGE_SIZE >= state.page_total
+        ):
+            return
+        state.page, state.selected_id, state.selected_index = page, None, 0
+        state.detail, state.detail_route, state.focus = None, None, "list"
+        self.refresh()

@@ -15,7 +15,7 @@ export function glancePanels(data) {
       note: stale.length ? `Stale: ${stale.join(", ")} not ready` : rows.length ? "" : empty,
       rows: rows.map((row) => ({
         group: key === "now_building" ? row.division || "No division" : null,
-        text: [row.label ?? row.question, row.repo, row.state, row.age].filter(Boolean).join(" · "),
+        text: [row.label ?? row.question, key === "waiting_on_you" && row.division, row.repo, row.priority, row.state, row.age].filter(Boolean).join(" · "),
         route: row.route,
         id: row.id,
       })),
@@ -46,4 +46,65 @@ export function renderPanels(data, results, makeButton, showDetail) {
       results.append(entry);
     }
   }
+}
+
+export function decisionPage(byId, change) {
+  const previous = byId("previous-page");
+  const next = byId("next-page");
+  const size = 25;
+  let offset = 0;
+  const move = (value) => {
+    offset = value;
+    change();
+  };
+  previous.addEventListener("click", () => move(Math.max(0, offset - size)));
+  next.addEventListener("click", () => move(offset + size));
+  return {
+    get offset() { return offset; },
+    filters(section) {
+      return { limit: size, offset, state: section === "deferred" ? "deferred" : "pending" };
+    },
+    reset() {
+      offset = 0;
+      byId("decision-pages").hidden = true;
+    },
+    paint(total) {
+      if (total !== null && offset >= total && offset > 0) {
+        move(Math.max(0, Math.ceil(total / size) * size - size));
+        return;
+      }
+      byId("decision-pages").hidden = offset === 0 && !(total > size);
+      previous.disabled = offset === 0;
+      next.disabled = offset + size >= (total ?? 0);
+    },
+  };
+}
+
+const subviews = {
+  overview: [], work: ["divisions", "workers", "runs", "queue"],
+  decisions: ["decisions", "deferred", "holds"], usage: [],
+};
+
+export function wireViews(byId, button, change) {
+  for (const entry of byId("views").querySelectorAll("button")) {
+    entry.addEventListener("click", () => {
+      const next = entry.dataset.view;
+      change(next, next === "work" ? "divisions" : next);
+    });
+  }
+  return (view, section) => {
+    for (const entry of byId("views").querySelectorAll("button")) {
+      if (entry.dataset.view === view) entry.setAttribute("aria-current", "page");
+      else entry.removeAttribute("aria-current");
+    }
+    const sections = byId("sections");
+    const allowed = subviews[view];
+    sections.replaceChildren();
+    sections.hidden = !allowed.length;
+    for (const item of allowed) {
+      const entry = button(item === "decisions" ? "Owner queue" : item, () => change(view, item));
+      entry.setAttribute("aria-pressed", String(item === section));
+      sections.append(entry);
+    }
+  };
 }

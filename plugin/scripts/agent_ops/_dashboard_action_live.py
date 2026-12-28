@@ -6,9 +6,9 @@ from contextlib import contextmanager
 from dataclasses import asdict
 from typing import TYPE_CHECKING, final
 
-from agent_ops import decision_local
 from agent_ops._dashboard_action_holds import HoldStores
 from agent_ops._dashboard_action_requests import (
+    Action,
     ActionError,
     Choice,
     DecisionTarget,
@@ -17,6 +17,7 @@ from agent_ops._dashboard_action_requests import (
     StoredReceipt,
     is_object,
 )
+from agent_ops.decision_dashboard_store import DecisionSourceChanged, DecisionStore
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -41,8 +42,15 @@ def _stored(
     )
     if (
         not isinstance(fingerprint, str)
-        or kind not in ("decision.answer", "hold.add", "hold.release")
-        or state not in ("recorded", "held", "released")
+        or kind
+        not in (
+            "decision.answer",
+            "decision.close",
+            "decision.defer",
+            "hold.add",
+            "hold.release",
+        )
+        or state not in ("recorded", "closed", "deferred", "held", "released")
         or not isinstance(target, str)
         or not isinstance(committed, str)
         or not isinstance(result, str)
@@ -62,7 +70,7 @@ class LiveStores(HoldStores):
 
     def __init__(self, root: Path) -> None:
         super().__init__(root)
-        self._decisions = decision_local.DecisionStore()
+        self._decisions = DecisionStore()
 
     def decision_lock(self) -> AbstractContextManager[None]:
         return self._decisions.decision_lock()
@@ -92,11 +100,21 @@ class LiveStores(HoldStores):
                         ),
                     )
                 )
-        except decision_local.DecisionSourceChanged as exc:
+        except DecisionSourceChanged as exc:
             raise ActionError("stale_revision") from exc
 
     def save_answer(self, answer: str, receipt: StoredReceipt) -> None:
         self._decisions.save_answer(answer, asdict(receipt))
+
+    def save_disposition(self, action: Action, receipt: StoredReceipt) -> None:
+        try:
+            self._decisions.save_disposition(
+                asdict(receipt),
+                reason=action.value,
+                revision=action.expected_revision,
+            )
+        except PermissionError as exc:
+            raise ActionError("forbidden") from exc
 
     def detail(self, view: str, target_id: str) -> dict[str, object] | None:
         """Read live review details. Canonical locks are taken again at commit."""
@@ -111,8 +129,12 @@ class LiveStores(HoldStores):
                     return {
                         "item": target.detail,
                         "revision": target.revision,
-                        "allowed_actions": ["decision.answer"],
+                        "allowed_actions": [
+                            "decision.answer",
+                            "decision.close",
+                            "decision.defer",
+                        ],
                     }
-            except decision_local.DecisionSourceChanged:
+            except DecisionSourceChanged:
                 return None
         return self.hold_detail(view, target_id)

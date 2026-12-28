@@ -8,11 +8,11 @@ from typing import TYPE_CHECKING
 from agent_ops.dashboard_tui_action_keys import enter_text
 from agent_ops.dashboard_tui_form import draw_form
 from agent_ops.dashboard_tui_keys import handle_key
-from agent_ops.dashboard_tui_state import VIEWS, mapping
+from agent_ops.dashboard_tui_state import VIEWS, mapping, row_label, view_status
 
 if TYPE_CHECKING:
     from agent_ops.dashboard_tui_data import DashboardSession
-    from agent_ops.dashboard_tui_state import DashboardState, JsonMap
+    from agent_ops.dashboard_tui_state import DashboardState
 
 
 def draw(session: DashboardSession, screen: curses.window) -> None:
@@ -33,7 +33,7 @@ def _draw_view(
         view.upper() if view == state.view else view.title() for view in VIEWS
     )
     screen.addstr(0, 0, tabs[: width - 1])
-    screen.addstr(1, 0, _status(state)[: width - 1])
+    screen.addstr(1, 0, view_status(state)[: width - 1])
     if state.action is not None:
         draw_form(state, screen, height, width)
     else:
@@ -42,7 +42,7 @@ def _draw_view(
         f"{name}={mapping(value).get('state')}" for name, value in state.sources.items()
     )
     screen.addstr(height - 2, 0, health[: width - 1])
-    keys = "Ctrl+O open/review  Ctrl+B back  Ctrl+F filter  Ctrl+R refresh  Ctrl+X exit"
+    keys = "Ctrl+O open/review  Ctrl+N/P page  Ctrl+B back  Ctrl+F filter  Ctrl+R refresh  Ctrl+X exit"
     screen.addstr(height - 1, 0, keys[: width - 1])
 
 
@@ -56,14 +56,6 @@ def _draw_inventory(
         _draw_rows(session, screen, height, list_width)
     if state.detail is not None and (split or state.focus == "detail"):
         _draw_detail(state, screen, list_width if split else 0, height, width)
-
-
-def _status(state: DashboardState) -> str:
-    if state.filter_text is not None:
-        return f"Filter (text, id:ID, usage key=value): {state.filter_text}"
-    if state.action is not None and not state.error:
-        return f"Review {state.action.kind}. Ctrl+S confirms. Ctrl+B cancels."
-    return state.error or state.detail_note
 
 
 def _draw_detail(
@@ -85,26 +77,8 @@ def _draw_rows(
     visible = session.rows[first : first + height - 4]
     for index, (source, row) in enumerate(visible):
         marker = ">" if index + first == state.selected_index else " "
-        line = f"{marker} {source}: {_label(row)}"
+        line = f"{marker} {source}: {row_label(row)}"
         screen.addstr(index + 2, 0, line[: width - 1])
-
-
-def _label(row: JsonMap) -> str:
-    value = (
-        row.get("label")
-        or row.get("title")
-        or row.get("question")
-        or row.get("target_id")
-        or row.get("id")
-    )
-    if "route" in row:
-        extra = (row.get(k) for k in ("division", "repo", "state", "age"))
-        value = " · ".join(str(v) for v in (value, *extra) if v)
-    if "active_decision_id" in row:
-        return (
-            f"Active decision: {row['active_decision_id']}  Fleet: {row.get('counts')}"
-        )
-    return str(value or row)
 
 
 def run(session: DashboardSession, screen: curses.window) -> None:

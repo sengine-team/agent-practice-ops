@@ -108,3 +108,18 @@ def watch_frame(
         return render_json(snapshot, compact=True)
     prefix = "\x1b[2J\x1b[H" if tty else ("\n" * bool(tick))
     return f"{prefix}{render_text(snapshot)}"
+
+
+def sort_key(item: DashboardItem) -> tuple[int, bool, float, str]:
+    """Order owner decisions by their owner-facing priority and creation time."""
+    priority = {
+        "Owner requested": 0,
+        "Owner approval": 1,
+        "Owner choice": 2,
+    }.get(item.priority, 3)
+    return (
+        priority if item.tier == "owner-required" else 0,
+        not item.owner_initiated if item.tier != "owner-required" else False,
+        item.created_at if item.created_at > 0 else float("inf"),
+        item.id,
+    )

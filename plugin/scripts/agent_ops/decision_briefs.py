@@ -2,40 +2,23 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
-from itertools import chain
+from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs, decision_scan, divisions, sprawl_approvals
+from agent_ops import briefs, decision_scan, divisions
 from agent_ops.decision_dialog import field
+from agent_ops.decision_records import (
+    DecisionSourceUnavailable,
+    decision_duplicates,
+    strict_rows,
+)
+from agent_ops.decision_withdrawal import owner_answered as owner_answered
 from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Sequence
+    from collections.abc import Collection, Generator, Mapping, Sequence
 
     from agent_ops.commands import Runner
-
-
-def owner_answered(key: str, evidence: str, class_id: str) -> bool:
-    """Verify a cited ruling or an answered decision for this class."""
-    state = divisions.state_path()
-    rows = divisions.read_json_list(state / "decisions.json")
-    history = divisions.read_json_lines(state / "archive" / "decisions.jsonl")
-    for row in chain(rows, history):
-        if not field(row, "answer").strip():
-            continue
-        raw = row.get("approval")
-        stamp = raw if isinstance(raw, JsonObject) else JsonObject()
-        answer_class = field(stamp, "class")
-        direct = row.get("id") in (key, evidence) and answer_class in ("", class_id)
-        cited = stamp.get("tier") == "owner" and (
-            row.get("ruling_evidence"),
-            answer_class,
-        ) == (evidence, class_id)
-        if direct or cited:
-            return True
-    return False
 
 
 def open_briefs() -> dict[str, JsonObject]:
@@ -93,7 +76,7 @@ def source_refusal(key: str) -> str:
     return f"{key} is not an open decision-severity brief."
 
 
-def _awaits_review(row: JsonObject) -> bool:
+def awaits_review(row: JsonObject) -> bool:
     return row.get("source") == "brief" and all(
         row.get(key) is None
         for key in ("cleared", "answer", "local_disposition", "provenance")
@@ -106,7 +89,7 @@ def observe(rows: list[JsonObject], now: float) -> None:
         if row.get("source") != "brief":
             continue
         if (source := current.pop(field(row, "id"), None)) is not None:
-            if _awaits_review(row):
+            if awaits_review(row):
                 row.update(source)
         elif row.get("cleared") is None:
             row.update(cleared=now, active=False)
@@ -123,18 +106,59 @@ def review_revisions(
     previously_notified: bool = False,
     held: Collection[str] = (),
 ) -> dict[str, str]:
-    """Fingerprint each open, unqualified brief the oversee desk should review."""
-    candidates = [
-        row
-        for row in rows
-        if _awaits_review(row)
-        and field(row, "id") not in held
-        and (not previously_notified or row.get("notified") == review_key(row))
-    ]
-    granted = sprawl_approvals.granted_decisions({field(r, "id") for r in candidates})
-    keys = ("division", "repo", "title", "summary", "seen")
-    return {
-        bid: hashlib.sha256(json.dumps([row.get(k) for k in keys]).encode()).hexdigest()
-        for row in candidates
-        if (bid := field(row, "id")) not in granted
-    }
+    from agent_ops.decision_review_receipt import review_revisions as fingerprints
+
+    return fingerprints(rows, previously_notified=previously_notified, held=held)
+
+
+def brief_source(brief: briefs.Brief) -> JsonObject:
+    """Project the fields bound by a reviewed decision brief."""
+    return JsonObject(
+        division=brief.division,
+        repo=brief.repo,
+        title=brief.title,
+        summary=brief.summary,
+        seen=brief.created,
+    )
+
+
+def matches_reviewed_brief(row: JsonObject, current: JsonObject | None) -> bool:
+    if current is None:
+        return False
+    keys = ("division", "repo", "title", "summary")
+    source = tuple(field(row, key) for key in keys)
+    reviewed = tuple(field(current, key) for key in keys)
+    return source == reviewed and row.get("seen") in (None, current.get("seen"))
+
+
+def live_duplicate_ids(
+    rows: Sequence[JsonObject], sources: Mapping[str, JsonObject]
+) -> dict[str, str]:
+    return decision_duplicates(
+        [
+            row
+            for row in rows
+            if row.get("answer") is not None
+            or matches_reviewed_brief(row, sources.get(field(row, "id")))
+        ]
+    )
+
+
+@contextmanager
+def locked_live_brief(row: JsonObject) -> Generator[dict[str, JsonObject]]:
+    """Read normalized open sources in the verified division under its brief lock."""
+    division = field(row, "division").replace("/", "_").strip() or "general"
+    path = briefs.briefs_dir() / f"{division}.json"
+    with divisions.file_lock(path):
+        current: dict[str, JsonObject] = {}
+        for raw in strict_rows(path):
+            brief = briefs.brief_from_json(raw)
+            if brief is None:
+                raise DecisionSourceUnavailable("The brief ledger is corrupt")
+            if brief.severity == "decision" and brief.resolved is None:
+                if brief.id in current:
+                    raise DecisionSourceUnavailable(
+                        "The brief ledger has duplicate IDs"
+                    )
+                current[brief.id] = brief_source(brief)
+        yield current

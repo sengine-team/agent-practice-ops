@@ -1,4 +1,4 @@
-import { rowsFrom } from "./dashboard_api.js";
+import { detailPath, get, rowsFrom } from "./dashboard_api.js";
 import { renderPanels } from "./dashboard_glance.js";
 
 function display(value) {
@@ -47,20 +47,14 @@ export function findRow(results, id) {
   return [...results.querySelectorAll("button")].find((entry) => entry.dataset.rowId === id);
 }
 
-export function renderList({ data, section, count, results, showDetail }) {
+export function renderList({ data, section, count, results, showDetail, offset = 0 }) {
   const focusedId = document.activeElement?.dataset.rowId;
   results.replaceChildren();
   const rows = rowsFrom({ data });
   count.textContent = section === "overview" ? "" : data.total === null
-    ? "Results unavailable" : `Showing ${rows.length} of ${data.total}`;
+    ? "Results unavailable" : `Showing ${rows.length ? offset + 1 : 0}–${offset + rows.length} of ${data.total}`;
   if (section === "overview") {
     renderPanels(data, results, button, showDetail);
-    if (data.active_decision_id) {
-      const active = button(`Active decision ${data.active_decision_id}`,
-        () => showDetail("decisions", data.active_decision_id));
-      active.dataset.rowId = data.active_decision_id;
-      results.append(active);
-    }
     results.append(fields({ counts: data.counts, usage_24h: data.usage_24h }));
   }
   if (section === "usage") {
@@ -68,6 +62,16 @@ export function renderList({ data, section, count, results, showDetail }) {
     results.append(fields(summary));
   }
   if (data.tier_counts) results.append(fields(data.tier_counts));
+  renderRows(rows, section, results, showDetail);
+  if (section !== "overview" && data.total === 0) {
+    const empty = document.createElement("p");
+    empty.textContent = "No results.";
+    results.append(empty);
+  }
+  findRow(results, focusedId)?.focus({ preventScroll: true });
+}
+
+function renderRows(rows, section, results, showDetail) {
   let tier = null;
   for (const row of rows) {
     if (row.tier && row.tier !== tier) {
@@ -79,17 +83,22 @@ export function renderList({ data, section, count, results, showDetail }) {
     if (section === "usage") {
       results.append(fields(row));
     } else {
-      const entry = button(row.label || row.target_id || row.id, () => showDetail(section, row.id, row));
+      const name = row.label || row.question || row.target_id || row.id;
+      const text = ["decisions", "deferred"].includes(section)
+        ? [name, row.division, row.priority, row.age].filter(Boolean).join(" · ") : name;
+      const entry = button(text, () => showDetail(section, row.id, row));
       entry.dataset.rowId = row.id;
       results.append(entry);
     }
   }
-  if (section !== "overview" && data.total === 0) {
-    const empty = document.createElement("p");
-    empty.textContent = "No results.";
-    results.append(empty);
-  }
-  findRow(results, focusedId)?.focus({ preventScroll: true });
+}
+
+export async function loadDetail({ target, token, current, section, envelope, content, notice, actions }) {
+  if (!target) return;
+  const detail = await get(detailPath(target.kind, target.id), token);
+  if (!current()) return;
+  renderDetail({ detail, target, section, envelope, content, notice });
+  actions.render(detail?.data);
 }
 
 export function renderDetail({ detail, target, section, envelope, content, notice }) {

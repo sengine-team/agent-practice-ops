@@ -123,7 +123,7 @@ marker so a form opened before a defer and reopen cannot be submitted after reop
   if the division has no current matching desk and with `stale_revision` if source ownership
   changed after review. Require a reason and confirmation. Persist `tabled`, `tabled_desk`, reason, and owner receipt.
   Clear the presenter marker and remove the row from the pending list. Show it in a
-  Deferred view. The existing `decisions reopen DESK` path restores otherwise eligible rows.
+  Deferred view. The existing `decisions reopen --desk DESK` path restores otherwise eligible rows.
   Deferral neither grants approval nor sets a deadline. Division notification describes
   the pause and supplies the decision ID for later review.
 
@@ -179,12 +179,13 @@ Paths below under `plugin/scripts/agent_ops/` use the ownership in
 
 | Charter | Files and responsibility |
 | --- | --- |
-| `agent_ops.decisions` | `decision_records.py` owns eligibility and lifecycle. `decision_dashboard_store.py` locks and verifies sources and persists mutations with `decision_dashboard_receipts.py`. `decision_answer_record.py` writes canonical answers. `decision_authority.py` owns cancellation authority and brief closure. |
+| `agent_ops.decisions` | `decision_records.py` owns eligibility and lifecycle. `decision_briefs.py` locks and verifies live briefs. `decision_answer_record.py` writes canonical answers. `decision_authority.py` owns cancellation authority and brief closure. |
+| `agent_ops.decision_dashboard_actions` | `decision_dashboard_store.py` verifies live sources under the decision lock and persists mutations with private `decision_dashboard_receipts.py`. |
 | `agent_ops.decision_queue` | `decision_queue.py` selects the presenter item and reconciles routing. `decision_routes.py` owns handoff creation. `decision_table.py` keeps CLI table and reopen behavior and delegates the row transition to the native decisions module. |
 | `agent_ops.decision_commands` | `decisions_cli.py` retains CLI orchestration and presenter/staff checks. |
 | `agent_ops.list_views` | `decision_dashboard.py`, `decision_dashboard_classify.py`, `decision_dashboard_signals.py`, and `decision_dashboard_render.py` own read-only grouping, ordering and display. `decision_list_view.py` formats inventory. |
 | `agent_ops.dashboard_snapshot` and `agent_ops.dashboard_projection` | `dashboard_snapshot_live.py` joins native owner eligibility to observed rows. `dashboard_snapshot.py` exposes list counts. `dashboard_snapshot_rows.py`, `dashboard_row_projection.py`, and `dashboard_snapshot_glance.py` project and page rows. |
-| `agent_ops.dashboard_actions` and `agent_ops.dashboard_http_app` | `dashboard_actions.py`, `_dashboard_action_requests.py`, and `_dashboard_action_live.py` validate actions and call the native store through the existing `decision_local.py` facade. `dashboard_http_actions.py`, `dashboard_http_routes.py`, and `dashboard_http_details.py` expose authorized transport and paging. |
+| `agent_ops.dashboard_actions` and `agent_ops.dashboard_http_app` | `dashboard_actions.py`, `_dashboard_action_requests.py`, and `_dashboard_action_live.py` validate actions and call the native store directly. `dashboard_http_actions.py`, `dashboard_http_routes.py`, and `dashboard_http_details.py` expose authorized transport and paging. |
 | `agent_ops.dashboard_tui` and `agent_ops.dashboard_web` | TUI data, render, action and form modules and `plugin/dashboard_web/` list, render and action code consume the HTTP contract. These clients write only through that contract. |
 
 Share native eligibility with snapshot collection through the existing snapshot-to-decisions
@@ -219,11 +220,11 @@ existing Sprawl approval path before implementation.
 
 | Item | Budget | Planned | Over by | Reason |
 | --- | --- | --- | --- | --- |
-| New modules or packages | 0 | 0 | 0 | Existing charters cover the work. |
+| New modules or packages | 0 | 0 | 0 | Move the existing dashboard transaction files into one new charter. |
 | New external services or daemons | 0 | 0 | 0 | Use the dashboard service and decision tick. |
 | New protocols or wire formats | 0 | 0 | 0 | Extend the existing action and receipt schema. |
 | New abstraction layers or wrappers around a framework | 0 | 0 | 0 | Use the live store adapter and projection. |
-| New lines, estimated | 0 | 0 | 0 | This dispatch adds documentation only. |
+| New lines | Measured at implementation | Measured at implementation | 0 | Transfer the measured lines for the transaction files and their tests. |
 
 The implementation dispatch measures its code and test changes against the existing charter
 budgets and the 350-decision limit.

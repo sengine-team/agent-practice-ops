@@ -40,12 +40,13 @@ def restore_selection(
 
 
 def read_rows(
-    reader: DashboardClient, view: str, query: str
-) -> tuple[list[tuple[str, model.JsonMap]], model.JsonMap]:
+    reader: DashboardClient, view: str, query: str, page: int = 0
+) -> tuple[list[tuple[str, model.JsonMap]], model.JsonMap, int | None]:
     rows: list[tuple[str, model.JsonMap]] = []
     sources = model.JsonMap()
+    total: int | None = None
     for route in _ROUTES[view]:
-        reply = reader.get(f"/{route}", _filters(route, query))
+        reply = reader.get(f"/{route}", _filters(route, query, page))
         sources = model.mapping(reply.get("sources"))
         data = model.mapping(reply.get("data"))
         if route == "overview":
@@ -54,7 +55,9 @@ def read_rows(
             rows.append(("usage 24h", model.mapping(data.get("usage_24h"))))
         elif model.is_list(items := data.get("items")):
             rows.extend((route, row) for row in items if isinstance(row, model.JsonMap))
-    return rows, sources
+            if route == "decisions" and isinstance(value := data.get("total"), int):
+                total = value
+    return rows, sources, total
 
 
 def _glance(data: model.JsonMap) -> list[tuple[str, model.JsonMap]]:
@@ -75,12 +78,23 @@ def _glance(data: model.JsonMap) -> list[tuple[str, model.JsonMap]]:
     return rows
 
 
-def _filters(route: str, query: str) -> dict[str, str]:
+def _filters(route: str, query: str, page: int) -> dict[str, str]:
     if route == "usage":
         key, _, value = query.partition("=")
         return {key: value} if key in _USAGE_FILTERS else {}
-    if route == "overview" or not query:
+    if route == "overview":
         return {}
+    filters: dict[str, str] = {}
     if query.startswith("division=") and route != "holds":
-        return {"division": query.removeprefix("division=").strip()}
-    return {"q": query.removeprefix("id:").strip()}
+        filters["division"] = query.removeprefix("division=").strip()
+    elif query == "state=deferred" and route == "decisions":
+        filters["state"] = "deferred"
+    elif query:
+        filters["q"] = query.removeprefix("id:").strip()
+    if route == "decisions":
+        filters.setdefault("state", "pending")
+        filters.update(
+            limit=str(model.DECISION_PAGE_SIZE),
+            offset=str(page * model.DECISION_PAGE_SIZE),
+        )
+    return filters

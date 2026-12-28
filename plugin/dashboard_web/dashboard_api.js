@@ -59,3 +59,21 @@ export async function action(token, id, payload) {
   error.retryable = result.error?.retryable ?? true;
   throw error;
 }
+
+export function receiptText(result) {
+  const receipt = result.receipt ?? result;
+  const labels = { recorded: "Recorded", routed: "Routed", acknowledged: "Acknowledged",
+    held: "Held", released: "Released", closed: "Closed", deferred: "Deferred" };
+  return [labels[receipt.state], labels[result.routing_status], receipt.target_id, receipt.request_id]
+    .filter(Boolean).join(" · ");
+}
+
+export async function recoverReceipt(token, id, node) {
+  if (!id) return;
+  try {
+    const result = await action(token, id);
+    node.textContent = result ? receiptText(result) : `No receipt found for request ${id}`;
+  } catch (error) {
+    node.textContent = `${error.message} · Request ${id}`;
+  }
+}

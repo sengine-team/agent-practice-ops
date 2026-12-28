@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import TYPE_CHECKING, Literal
 
 from agent_ops import briefs, commands, divisions, handoffs, wake
@@ -9,7 +11,7 @@ from agent_ops.decision_dialog import field
 from agent_ops.jsontypes import JsonObject, is_list
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Collection, Iterable
 
 _NOTICE_RECEIPTS = (
     "route_receipt",
@@ -92,6 +94,38 @@ def recorded_state(
         routed = field(row, "route_receipt") == item.id
         return "current" if item.decision_notice is None and routed else "stale"
     return "stale" if any(row.get(key) is not None for key in _SETTLED) else None
+
+
+def review_revisions(
+    rows: list[JsonObject],
+    *,
+    previously_notified: bool = False,
+    held: Collection[str] = (),
+) -> dict[str, str]:
+    """Fingerprint each open, unqualified brief the oversee desk should review."""
+    from agent_ops import decision_briefs, sprawl_approvals
+
+    candidates = [
+        row
+        for row in rows
+        if decision_briefs.awaits_review(row)
+        and field(row, "id") not in held
+        and (
+            not previously_notified
+            or row.get("notified") == decision_briefs.review_key(row)
+        )
+    ]
+    granted = sprawl_approvals.granted_decisions(
+        {field(row, "id") for row in candidates}
+    )
+    keys = ("division", "repo", "title", "summary", "seen")
+    return {
+        bid: hashlib.sha256(
+            json.dumps([row.get(key) for key in keys]).encode()
+        ).hexdigest()
+        for row in candidates
+        if (bid := field(row, "id")) not in granted
+    }
 
 
 def escalate_authority_deferrals(rows: list[JsonObject], now: float) -> None:

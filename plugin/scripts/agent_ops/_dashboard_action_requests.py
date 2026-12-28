@@ -12,7 +12,9 @@ from uuid import UUID
 if TYPE_CHECKING:
     from contextlib import AbstractContextManager
 
-type Kind = Literal["decision.answer", "hold.add", "hold.release"]
+type DecisionKind = Literal["decision.answer", "decision.close", "decision.defer"]
+type Kind = Literal[DecisionKind, "hold.add", "hold.release"]
+type ReceiptState = Literal["recorded", "closed", "deferred", "held", "released"]
 type Actor = Literal["owner", "unverified"]
 type RouteState = Literal["recorded", "routed", "acknowledged"]
 type ErrorCode = Literal[
@@ -82,7 +84,7 @@ class Receipt:
     target_id: str
     committed_at: str
     result_id: str
-    state: Literal["recorded", "held", "released"]
+    state: ReceiptState
 
 
 @dataclass(frozen=True)
@@ -146,6 +148,7 @@ class Stores(Protocol):
         self, target_id: str
     ) -> AbstractContextManager[DecisionTarget | None]: ...
     def save_answer(self, answer: str, receipt: StoredReceipt) -> None: ...
+    def save_disposition(self, action: Action, receipt: StoredReceipt) -> None: ...
     def landing_key(self, action: Action) -> str | None: ...
     def landing_lock(self, key: str) -> AbstractContextManager[None]: ...
     def hold_lock(self) -> AbstractContextManager[None]: ...
@@ -179,16 +182,16 @@ def _id(value: object) -> str:
     return value
 
 
-def _text(value: object) -> str:
+def _text(value: object, *, exact: bool = False) -> str:
     if not isinstance(value, str) or not (answer := value.strip()):
         raise ActionError("invalid_input")
     try:
-        size = len(answer.encode("utf-8"))
+        size = len(value.encode("utf-8"))
     except UnicodeEncodeError as exc:
         raise ActionError("invalid_input") from exc
     if size > 2048:
         raise ActionError("invalid_input")
-    return answer
+    return value if exact else answer
 
 
 def parse(payload: object) -> Action:
@@ -206,10 +209,17 @@ def parse(payload: object) -> Action:
         )
     if kind == "decision.answer":
         field = "reply"
-    elif kind == "hold.add":
+    elif kind in ("decision.close", "decision.defer", "hold.add"):
         field = "reason"
     elif kind == "hold.release":
         field = "note"
     else:
         raise ActionError("invalid_input")
-    return Action(request_id, kind, target, revision, field, _text(data.get(field)))
+    return Action(
+        request_id,
+        kind,
+        target,
+        revision,
+        field,
+        _text(data.get(field), exact=field == "reply"),
+    )

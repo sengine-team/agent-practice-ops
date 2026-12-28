@@ -11,19 +11,23 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from agent_ops import (
-    briefs,
     decision_briefs,
     decision_choices,
     decision_dashboard_receipts,
-    divisions,
+    divisions_io,
 )
 from agent_ops import decision_records as dr
 from agent_ops.commands import make_runner
-from agent_ops.decision_answer_record import record_answer
+from agent_ops.decision_answer_record import (
+    Ruling,
+    dashboard_disposition,
+    record_answer,
+)
 from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Mapping
+    from collections.abc import Generator, Mapping, Sequence
+    from contextlib import AbstractContextManager
 
 type DecisionState = Literal["active", "closed", "ineligible"]
 
@@ -46,7 +50,7 @@ class DecisionSourceChanged(RuntimeError):
     """The durable decision row no longer identifies its live source."""
 
 
-DecisionSourceUnavailable = decision_dashboard_receipts.DecisionSourceUnavailable
+DecisionSourceUnavailable = dr.DecisionSourceUnavailable
 
 
 def _text(value: object) -> str:
@@ -60,8 +64,9 @@ def _choices(row: JsonObject) -> tuple[DashboardChoice, ...]:
     )
 
 
-def _source(row: JsonObject, brief: briefs.Brief | None = None) -> JsonObject:
-    source = JsonObject(
+def _source(row: JsonObject) -> JsonObject:
+    dispositions = row.get("dashboard_dispositions")
+    return JsonObject(
         id=_text(row.get("id")),
         source=_text(row.get("source")),
         kind=_text(row.get("kind")),
@@ -70,24 +75,30 @@ def _source(row: JsonObject, brief: briefs.Brief | None = None) -> JsonObject:
         question=_text(row.get("question")),
         title=_text(row.get("title")),
         summary=_text(row.get("summary")),
-        active=row.get("active") is True,
+        revision_id=row.get("revision_id"),
+        pane=row.get("pane"),
+        seen=row.get("seen"),
+        tabled=row.get("tabled"),
+        table_revision=row.get("table_revision"),
+        cleared=row.get("cleared"),
+        answered=row.get("answered"),
+        dashboard_dispositions=tuple(dispositions)
+        if isinstance(dispositions, JsonObject)
+        else (),
         provenance=row.get("provenance"),
         local_disposition=row.get("local_disposition"),
         choices=[choice.__dict__ for choice in _choices(row)],
     )
-    if brief is not None:
-        source.update(
-            division=brief.division,
-            repo=brief.repo,
-            title=brief.title,
-            summary=brief.summary,
-        )
-    return source
 
 
-def _revision(source: JsonObject) -> str:
-    value = json.dumps(source, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-    return hashlib.sha256(value.encode("ascii")).hexdigest()
+def _state(row: JsonObject, duplicates: Mapping[str, str]) -> DecisionState:
+    if any(row.get(key) is not None for key in ("answer", "cleared", "tabled")):
+        return "closed"
+    return (
+        "active"
+        if dr.dashboard_eligible(row, duplicates) and not decision_choices.stale(row)
+        else "ineligible"
+    )
 
 
 class DecisionStore:
@@ -97,8 +108,8 @@ class DecisionStore:
         self._rows: list[JsonObject] | None = None
         self._row: JsonObject | None = None
 
-    def decision_lock(self):
-        return divisions.file_lock(dr.path_for_decisions())
+    def decision_lock(self) -> AbstractContextManager[None]:
+        return divisions_io.file_lock(dr.path_for_decisions())
 
     def find_receipt(
         self, request_id: str
@@ -109,43 +120,42 @@ class DecisionStore:
     def decision_source(
         self, target_id: str
     ) -> Generator[DashboardDecisionTarget | None]:
-        rows = decision_dashboard_receipts.current_rows()
-        row = next((item for item in rows if item.get("id") == target_id), None)
-        if row is None:
+        rows = dr.current_rows()
+        matches = [item for item in rows if item.get("id") == target_id]
+        if not matches:
             yield None
             return
+        if len(matches) != 1:
+            raise DecisionSourceChanged("The decision ID is ambiguous")
+        row = matches[0]
         self._rows, self._row = rows, row
         try:
-            if row.get("source") == "brief":
-                with self._brief_source(row) as target:
+            state = _state(row, {})
+            if state != "active":
+                yield self._target(row, state)
+            elif row.get("source") == "brief":
+                with self._brief_source(row, rows) as target:
                     yield target
             else:
                 self._check_dialog(row)
-                yield self._target(row)
+                yield self._target(row, state)
         finally:
             self._rows, self._row = None, None
 
     @contextmanager
-    def _brief_source(self, row: JsonObject) -> Generator[DashboardDecisionTarget]:
-        division = _text(row.get("division")).replace("/", "_").strip() or "general"
-        path = briefs.briefs_dir() / f"{division}.json"
-        with divisions.file_lock(path):
-            live = next(
-                (
-                    brief
-                    for item in divisions.read_json_list(path)
-                    if (brief := briefs.brief_from_json(item)) is not None
-                    if brief.id == row.get("id")
-                    and brief.severity == "decision"
-                    and brief.resolved is None
-                ),
-                None,
-            )
-            if live is None:
-                raise DecisionSourceChanged("The decision brief is no longer open")
-            if _source(row) != _source(row, live):
-                raise DecisionSourceChanged("The decision brief changed")
-            yield self._target(row, live)
+    def _brief_source(
+        self, row: JsonObject, rows: Sequence[JsonObject]
+    ) -> Generator[DashboardDecisionTarget]:
+        with decision_briefs.locked_live_brief(row) as sources:
+            source = sources.get(_text(row.get("id")))
+            if source is None or not decision_briefs.matches_reviewed_brief(
+                row, source
+            ):
+                raise DecisionSourceChanged("The decision brief is no longer current")
+            duplicates = decision_briefs.live_duplicate_ids(rows, sources)
+            state = _state(row, duplicates)
+            row["seen"] = source["seen"]
+            yield self._target(row, state)
 
     def _check_dialog(self, row: JsonObject) -> None:
         key = _text(row.get("id"))
@@ -164,27 +174,27 @@ class DecisionStore:
         if verified != key:
             raise DecisionSourceChanged("The dialog revision changed")
 
-    def _target(
-        self, row: JsonObject, brief: briefs.Brief | None = None
-    ) -> DashboardDecisionTarget:
-        source = _source(row, brief)
-        state: DecisionState = (
-            "closed"
-            if row.get("answer") is not None or row.get("cleared") is not None
-            else "active"
-            if row.get("active") is True
-            and not dr.question_refusal(row)
-            and not dr.answer_gate_refusal(row.get("provenance"))
-            and not decision_choices.stale(row)
-            else "ineligible"
-        )
+    def _target(self, row: JsonObject, state: DecisionState) -> DashboardDecisionTarget:
+        source = _source(row)
         question = _text(source["question"]) or _text(source["title"])
         summary = _text(source["summary"])
         if source["source"] == "brief" and summary and summary != question:
             question = f"{question}\n\n{summary}"
         gate = dr.gate_disposition(row.get("provenance"))
+        provenance = row.get("provenance")
+        context = (
+            {
+                key: provenance[key]
+                for key in ("source", "action", "consequence", "recommendation")
+            }
+            if dr.has_provenance(provenance)
+            else {}
+        )
+        canonical = json.dumps(
+            source, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+        )
         return DashboardDecisionTarget(
-            _revision(source),
+            hashlib.sha256(canonical.encode("ascii")).hexdigest(),
             state,
             _choices(row),
             JsonObject(
@@ -197,12 +207,46 @@ class DecisionStore:
                     {"id": choice.id, "label": choice.label} for choice in _choices(row)
                 ],
                 **({"gate": gate} if gate else {}),
+                **context,
             ),
         )
 
     def save_answer(self, answer: str, receipt: Mapping[str, object]) -> None:
         if self._rows is None or self._row is None:
             raise RuntimeError("save_answer requires an active decision source")
-        at = decision_dashboard_receipts.append(self._row, receipt)
-        record_answer(self._row, answer, at)
-        divisions.write_json_list(dr.path_for_decisions(), self._rows)
+        at, body = decision_dashboard_receipts.append(self._row, receipt)
+        for field in ("delivered", "acknowledged"):
+            _ = self._row.pop(field, None)
+        if prior_route := self._row.pop("route_receipt", None):
+            self._row["inspection_route_receipt"] = prior_route
+        ruling = Ruling(evidence=f"Dashboard action {body['request_id']}")
+        record_answer(self._row, answer, at, ruling)
+        self._row.update(
+            active=False,
+            dashboard_answer_actor="owner",
+            dashboard_answer_request=body.get("request_id"),
+        )
+        divisions_io.write_json_list(dr.path_for_decisions(), self._rows)
+
+    def save_disposition(
+        self,
+        receipt: Mapping[str, object],
+        *,
+        reason: str,
+        revision: str,
+    ) -> None:
+        if self._rows is None or self._row is None:
+            raise RuntimeError("save_disposition requires an active decision source")
+        at, body = decision_dashboard_receipts.append(self._row, receipt)
+        action = JsonObject(
+            request_id=body.get("request_id"),
+            action_kind=body.get("kind"),
+            receipt=body,
+            reason=reason,
+            actor="owner",
+            source_revision=revision,
+            revision_id=_text(self._row.get("revision_id"))
+            or _text(self._row.get("id")),
+        )
+        dashboard_disposition(self._row, action, now=at)
+        divisions_io.write_json_list(dr.path_for_decisions(), self._rows)

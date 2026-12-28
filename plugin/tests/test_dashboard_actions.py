@@ -111,6 +111,11 @@ class Stores:
         assert self.locks == ["decisions", "brief"]
         self.save("decisions", answer, receipt)
 
+    def save_disposition(
+        self, action: actions.Action, receipt: actions.StoredReceipt
+    ) -> None:
+        self.save_answer(action.value, receipt)
+
     def save_hold(self, action: actions.Action, receipt: actions.StoredReceipt) -> None:
         assert self.locks == ["decisions", "native", "holds"]
         self.save("holds", action.value, receipt)
@@ -155,7 +160,7 @@ def test_reply_restart_archive_and_live_routing(stores: Stores) -> None:
         "result_id": "b-question",
         "state": "recorded",
     }
-    assert stores.read("decisions")[receipt.request_id]["value"] == "Exact wording."
+    assert stores.read("decisions")[receipt.request_id]["value"] == "  Exact wording.  "
     (stores.root / "decisions.json").replace(stores.root / "archive.json")
     restarted = Stores(stores.root)
     restarted.decision = None
@@ -171,10 +176,12 @@ def test_staff_choice_preserves_recorded_wording(stores: Stores) -> None:
     stores.decision = actions.DecisionTarget(
         "decision-rev", "active", (actions.Choice("ship", "Approve the draft only. "),)
     )
-    for data in ({"choice_id": "other"}, {"reply": "Approve everything."}):
-        with pytest.raises(actions.ActionError) as error:
-            apply(stores, request(data=data))
-        assert error.value.code == "invalid_input"
+    with pytest.raises(actions.ActionError) as error:
+        apply(stores, request(data={"choice_id": "other"}))
+    assert error.value.code == "invalid_input"
+    reply = "  Approve everything.  "
+    written = apply(stores, request(data={"reply": reply}))
+    assert stores.read("decisions")[written.request_id]["value"] == reply
     receipt = apply(stores, request(data={"choice_id": "ship"}))
     assert stores.read("decisions")[receipt.request_id]["value"] == (
         "Approve the draft only. "

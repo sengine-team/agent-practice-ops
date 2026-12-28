@@ -15,9 +15,6 @@ from agent_ops import (
     divisions,
     owner_direct,
 )
-from agent_ops import (
-    decision_dashboard_receipts as ledgers,
-)
 from agent_ops.decision_briefs import open_briefs, owner_answered
 from agent_ops.decision_dialog import field
 from agent_ops.jsontypes import JsonObject
@@ -148,9 +145,9 @@ def _record_close(brief: briefs.Brief, approval: JsonObject, now: float) -> None
     path = decision_records.path_for_decisions()
     store = briefs.briefs_dir() / f"{brief.division.replace('/', '_')}.json"
     with divisions.file_lock(path), divisions.file_lock(store):
-        rows = ledgers.current_rows()
+        rows = decision_records.current_rows()
         row = _current(rows, brief.id)
-        records = ledgers.strict_rows(store)
+        records = decision_records.strict_rows(store)
         prior = _unique(records, brief.id)
         if briefs.brief_from_json(prior) != brief or prior.get("resolved") is not None:
             raise ValueError("The decision brief changed")

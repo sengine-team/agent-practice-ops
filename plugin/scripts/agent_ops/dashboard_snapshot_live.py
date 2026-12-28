@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-import json
 from dataclasses import asdict
 from pathlib import Path
-from typing import TYPE_CHECKING, TypeIs
+from typing import TYPE_CHECKING
 
 from agent_ops import (
     briefs,
+    decision_briefs,
+    decision_choices,
     decision_dashboard,
     decision_records,
     dispatch_queue_store,
@@ -17,13 +18,19 @@ from agent_ops import (
     divisions,
     merge_holds,
 )
+from agent_ops.dashboard_snapshot_rows import (
+    decision_notes,
+    deferred_decision,
+    observed_decision,
+    text,
+)
 from agent_ops.division_status_collect import dashboard_root as dashboard_root
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from agent_ops.dashboard_snapshot import DashboardSnapshot
-    from agent_ops.dashboard_snapshot_rows import Row
+    from agent_ops.dashboard_snapshot_rows import Choice, Row
 
 
 def _queue(now: float) -> Sequence[Row]:
@@ -40,26 +47,6 @@ def _queue(now: float) -> Sequence[Row]:
     ]
 
 
-def _is_list(raw: object) -> TypeIs[list[object]]:
-    return isinstance(raw, list)
-
-
-def _ledger_rows(path: Path) -> list[decision_records.JsonObject]:
-    try:
-        raw: object = json.loads(
-            path.read_text(encoding="utf-8"),
-            object_pairs_hook=decision_records.JsonObject,
-        )
-    except FileNotFoundError:
-        return []
-    if not _is_list(raw):
-        raise ValueError("Expected a JSON array of ledger rows")
-    rows = [row for row in raw if isinstance(row, decision_records.JsonObject)]
-    if len(rows) != len(raw):
-        raise ValueError("Invalid JSON ledger row")
-    return rows
-
-
 def _open_decision_briefs() -> dict[str, briefs.Brief]:
     current: dict[str, briefs.Brief] = {}
     try:
@@ -69,7 +56,7 @@ def _open_decision_briefs() -> dict[str, briefs.Brief]:
     for path in paths:
         if path.suffix != ".json":
             continue
-        for row in _ledger_rows(path):
+        for row in decision_records.strict_rows(path):
             brief = briefs.brief_from_json(row)
             if brief is None:
                 raise ValueError("Invalid brief record")
@@ -78,31 +65,71 @@ def _open_decision_briefs() -> dict[str, briefs.Brief]:
     return current
 
 
-def _decisions(now: float) -> Sequence[Row]:
-    native = _ledger_rows(decision_records.path_for_decisions())
+def _decisions(now: float) -> tuple[Sequence[Row], Mapping[str, Sequence[Choice]]]:
+    native = decision_records.current_rows()
     current_briefs = _open_decision_briefs()
-    rows = [
-        r
-        for r in native
-        if r.get("source") != "brief" or str(r.get("id")) in current_briefs
+    brief_rows = {
+        key: decision_briefs.brief_source(brief)
+        for key, brief in current_briefs.items()
+    }
+    current = [
+        row
+        for row in native
+        if row.get("source") != "brief"
+        or decision_briefs.matches_reviewed_brief(
+            row, brief_rows.get(text(row.get("id")))
+        )
     ]
-    snapshot = decision_dashboard.snapshot_now(
-        (lambda: rows, lambda: tuple(current_briefs.values())),
+    duplicates = decision_briefs.live_duplicate_ids(native, brief_rows)
+    pending = {
+        text(row.get("id"))
+        for row in current
+        if decision_records.dashboard_eligible(row, duplicates)
+        and not decision_choices.stale(row)
+    }
+    dashboard = decision_dashboard.snapshot_now(
+        (lambda: current, lambda: tuple(current_briefs.values())),
         now,
         decision_dashboard.DashboardOptions(show_all=True),
     )
-    questions = {
-        r.get("id"): r.get("question") for r in rows if isinstance(r.get("id"), str)
-    }
-    return [
-        {
-            **asdict(item),
-            "repo": Path(item.repo).name,
-            "question": questions.get(item.id) or item.title,
-        }
-        for tier in snapshot.tiers
+    notes = {text(row.get("id")): decision_notes(row) for row in native}
+    items = [
+        observed_decision(asdict(item), notes.get(item.id, {}), pending)
+        for tier in dashboard.tiers
         for item in tier.items
     ]
+    items.extend(
+        deferred_decision(row, notes[text(row.get("id"))], now)
+        for row in native
+        if row.get("tabled") is not None
+    )
+    return items, _choices(native)
+
+
+def _choices(
+    native: Sequence[decision_records.JsonObject],
+) -> Mapping[str, Sequence[Choice]]:
+    return {
+        text(row.get("id")): [{"id": key, "label": label} for key, label in options]
+        for row in native
+        if (options := decision_choices.current(row))
+    }
+
+
+def refresh_decisions(snapshot: DashboardSnapshot, now: float) -> None:
+    """Refresh only the native decision sample after a dashboard action commits."""
+    try:
+        rows, choices = _decisions(now)
+        snapshot.observe("decisions", {"decisions": rows}, now, choices=choices)
+    except (
+        ValueError,
+        OverflowError,
+        decision_records.DecisionSourceCorrupt,
+        merge_holds.HoldStoreError,
+    ):
+        snapshot.fail("decisions", "corrupt")
+    except OSError:
+        snapshot.fail("decisions", "unavailable")
 
 
 def _dispatches() -> Sequence[Row]:
@@ -161,7 +188,6 @@ def collect(snapshot: DashboardSnapshot, root: Path, now: float) -> None:
         ("runs", runs),
         ("dispatches", lambda: {"dispatches": _dispatches()}),
         ("queue", lambda: {"queue": _queue(now)}),
-        ("decisions", lambda: {"decisions": _decisions(now)}),
         ("holds", lambda: {"holds": _holds(root)}),
     ):
         try:
@@ -170,3 +196,4 @@ def collect(snapshot: DashboardSnapshot, root: Path, now: float) -> None:
             snapshot.fail(source, "corrupt")
         except OSError:
             snapshot.fail(source, "unavailable")
+    refresh_decisions(snapshot, now)

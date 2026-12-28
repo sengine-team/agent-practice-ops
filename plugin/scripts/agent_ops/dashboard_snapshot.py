@@ -7,8 +7,6 @@ from threading import Lock
 from typing import TYPE_CHECKING, Literal, final
 
 from agent_ops import dashboard_snapshot_glance as glance
-from agent_ops.dashboard_snapshot_live import collect as collect
-from agent_ops.dashboard_snapshot_live import dashboard_root as dashboard_root
 from agent_ops.dashboard_snapshot_rows import (
     FIELDS,
     SOURCE,
@@ -20,10 +18,12 @@ from agent_ops.dashboard_snapshot_rows import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
+    from pathlib import Path
 
     from agent_ops.dashboard_snapshot_rows import Choice, Row, Scalar
 
 type UsageQuery = Callable[[Mapping[str, str], float], dict[str, object]]
+
 
 _FAILURES = {
     "corrupt": "Source data is corrupt",
@@ -68,20 +68,6 @@ def _unready(
     samples: Mapping[str, _Sample], now: float, sources: Sequence[str]
 ) -> list[str]:
     return [name for name in sources if samples[name].status(now)["state"] != "ready"]
-
-
-def _empty_usage(filters: Mapping[str, str]) -> dict[str, object]:
-    data: dict[str, object] = {
-        "window": filters.get("window", "24h"),
-        "total": None,
-        "items": [],
-        "totals": None,
-        "coverage": {},
-        "rate_version": None,
-    }
-    if filters.get("group") == "context":
-        data["top_sessions"] = []
-    return data
 
 
 @dataclass(frozen=True)
@@ -139,7 +125,7 @@ class DashboardSnapshot:
         self, sample: _Sample, filters: Mapping[str, str], now: float
     ) -> dict[str, object]:
         if self._usage is None or sample.observed_at is None:
-            return _empty_usage(filters)
+            return glance.empty_usage(filters)
         return self._usage(filters, now)
 
     def _overview(
@@ -206,3 +192,24 @@ class DashboardSnapshot:
             "capabilities": {"writes": False},
             "data": data,
         }
+
+
+def collect(snapshot: DashboardSnapshot, root: Path, now: float) -> None:
+    """Load native sources without coupling this projection module to a live adapter at import."""
+    from agent_ops.dashboard_snapshot_live import collect as live_collect
+
+    live_collect(snapshot, root, now)
+
+
+def refresh_decisions(snapshot: DashboardSnapshot, now: float) -> None:
+    """Publish a fresh decision projection without collecting unrelated sources."""
+    from agent_ops.dashboard_snapshot_live import refresh_decisions as live_refresh
+
+    live_refresh(snapshot, now)
+
+
+def dashboard_root() -> Path:
+    """Return the native dashboard state root when collection is requested."""
+    from agent_ops.dashboard_snapshot_live import dashboard_root as live_root
+
+    return live_root()

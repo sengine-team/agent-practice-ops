@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from itertools import chain
 from typing import TYPE_CHECKING
 
 from agent_ops import (
@@ -13,9 +14,6 @@ from agent_ops import (
     divisions,
     owner_direct,
 )
-from agent_ops import (
-    decision_dashboard_receipts as ledgers,
-)
 from agent_ops.decision_dialog import field
 from agent_ops.jsontypes import JsonObject
 
@@ -23,8 +21,29 @@ if TYPE_CHECKING:
     import argparse
 
 
+def owner_answered(key: str, evidence: str, class_id: str) -> bool:
+    """Verify a cited ruling or an answered decision for this class."""
+    state = divisions.state_path()
+    rows = divisions.read_json_list(state / "decisions.json")
+    history = divisions.read_json_lines(state / "archive" / "decisions.jsonl")
+    for row in chain(rows, history):
+        if not field(row, "answer").strip():
+            continue
+        raw = row.get("approval")
+        stamp = raw if isinstance(raw, JsonObject) else JsonObject()
+        answer_class = field(stamp, "class")
+        direct = row.get("id") in (key, evidence) and answer_class in ("", class_id)
+        cited = stamp.get("tier") == "owner" and (
+            row.get("ruling_evidence"),
+            answer_class,
+        ) == (evidence, class_id)
+        if direct or cited:
+            return True
+    return False
+
+
 def current_decision(rows: list[JsonObject], key: str) -> JsonObject | None:
-    archive = ledgers.strict_rows(
+    archive = decision_records.strict_rows(
         divisions.state_path() / "archive" / "decisions.jsonl"
     )
     if any(r.get("id") == key for r in archive):
@@ -101,7 +120,7 @@ def withdraw(
     key, source_id = str(args.id), str(args.superseded_by)
     path = decision_records.path_for_decisions()
     with divisions.file_lock(path):
-        rows = ledgers.current_rows()
+        rows = decision_records.current_rows()
         row = current_decision(rows, key)
         if (
             not row
@@ -114,10 +133,10 @@ def withdraw(
             raise ValueError("Invalid decision division")
         store = briefs.briefs_dir() / f"{division}.json"
         with divisions.file_lock(store):
-            records = ledgers.strict_rows(store)
+            records = decision_records.strict_rows(store)
             prior, source = unique(records, key), unique(records, source_id)
             revision = withdrawal_revision(row, prior, source)
-            holds = ledgers.strict_rows(path.parent / "merge-holds.json")
+            holds = decision_records.strict_rows(path.parent / "merge-holds.json")
             if any(h.get("key") == key and h.get("released") is None for h in holds):
                 raise ValueError("The decision is held")
             if args.preview:

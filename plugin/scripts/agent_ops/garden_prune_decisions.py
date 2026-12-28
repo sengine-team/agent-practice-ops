@@ -8,13 +8,13 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from agent_ops import divisions
+from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from pathlib import Path
 
     from agent_ops.garden_prune import PrunePolicy
-    from agent_ops.jsontypes import JsonObject
 
 
 @dataclass(frozen=True)
@@ -43,31 +43,45 @@ def age_days(now: float, created: float) -> int:
     return max(1, int((now - created) // 86400.0))
 
 
-def _decision_stamp(row: JsonObject) -> float | None:
+def _decision_stamp(row: JsonObject) -> float:
     stamps = [
         float(val)
         for key in ("answered", "cleared", "reappeared", "seen", "created")
         if isinstance((val := row.get(key)), (int, float)) and not isinstance(val, bool)
     ]
-    return max(stamps) if stamps else None
+    return max(stamps, default=float("inf"))
+
+
+def _dashboard_routing_pending(row: JsonObject) -> bool:
+    if (
+        row.get("dashboard_answer_request") is not None
+        and row.get("acknowledged") is None
+    ):
+        return True
+    dispositions = row.get("dashboard_dispositions")
+    return isinstance(dispositions, JsonObject) and any(
+        action.get("acknowledged") is None
+        for action in dispositions.values()
+        if isinstance(action, JsonObject)
+    )
 
 
 def _classify_decision(row: JsonObject, now: float, policy: PrunePolicy) -> str:
-    if row.get("active") is True:
+    if row.get("active") is True or _dashboard_routing_pending(row):
         return "keep"
-    if row.get("cleared") is not None or row.get("local_disposition") is not None:
+    answered = row.get("answer") is not None
+    terminal_fields: tuple[str, ...] = ("cleared", "local_disposition")
+    if answered:
+        terminal_fields += ("acknowledged",)
+    if any(row.get(key) is not None for key in terminal_fields):
         return "archive"
-    stamp = _decision_stamp(row)
-    aged = stamp is not None and (now - stamp) >= policy.retention_seconds
-    if row.get("answer") is not None:
-        return "archive" if (row.get("acknowledged") is not None or aged) else "keep"
-    if row.get("kind") != "question":
-        return "archive" if aged else "keep"
-    return "stale" if aged else "keep"
+    if not now - _decision_stamp(row) >= policy.retention_seconds:
+        return "keep"
+    return "archive" if answered or row.get("kind") != "question" else "stale"
 
 
 def _stale_decision_entry(row: JsonObject, div: str, now: float) -> tuple[str, str]:
-    stamp = _decision_stamp(row) or now
+    stamp = _decision_stamp(row)
     did = str(row.get("id") or "?")
     subject = str(row.get("title") or row.get("pane") or "decision")
     return div, f"stale decision [{div}] {subject} ({did}, {age_days(now, stamp)}d old)"

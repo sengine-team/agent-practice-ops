@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeIs
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -24,6 +24,10 @@ class DetailContext:
     now: float
 
 
+def _mapping(value: object) -> TypeIs[dict[str, object]]:
+    return isinstance(value, dict)
+
+
 def live_detail(
     context: DetailContext, data: dict[str, object] | None, route: Route
 ) -> dict[str, object] | None:
@@ -40,8 +44,12 @@ def live_detail(
             data["data"] = detail
     if data is not None and detail is not None:
         current = data.get("data")
-        if not isinstance(current, dict):
+        if not _mapping(current):
             return None
+        observed_item = current.get("item")
+        live_item = detail.get("item")
+        if _mapping(observed_item) and _mapping(live_item):
+            detail = {**detail, "item": {**observed_item, **live_item}}
         data["data"] = {**current, **detail}
     if data is not None and isinstance(capabilities := data.get("capabilities"), dict):
         data["capabilities"] = {**capabilities, "writes": True}

@@ -218,6 +218,7 @@ consumers = [
     "agent_ops.consolidate_store",
     "agent_ops.cost_history",
     "agent_ops.decision_commands",
+    "agent_ops.decision_dashboard_actions",
     "agent_ops.decision_observation",
     "agent_ops.decision_queue",
     "agent_ops.decisions",
@@ -750,6 +751,7 @@ consumers = [
     "agent_ops.brief_audit",
     "agent_ops.consolidate",
     "agent_ops.consolidate_store",
+    "agent_ops.decision_dashboard_actions",
     "agent_ops.division_panes",
     "agent_ops.divisions",
     "agent_ops.plugin_scope",
@@ -3319,8 +3321,6 @@ paths = [
     "plugin/scripts/agent_ops/decision_authority.py",
     "plugin/scripts/agent_ops/decision_briefs.py",
     "plugin/scripts/agent_ops/decision_choices.py",
-    "plugin/scripts/agent_ops/decision_dashboard_receipts.py",
-    "plugin/scripts/agent_ops/decision_dashboard_store.py",
     "plugin/scripts/agent_ops/decision_duplicates.py",
     "plugin/scripts/agent_ops/decision_local.py",
     "plugin/scripts/agent_ops/decision_qualification.py",
@@ -3333,7 +3333,7 @@ paths = [
 # Scoped grant b-20261215-2311-ee56 covers the persisted decision review notices.
 # Lead grant b-20261216-1927-7e36 and expert brief b-20261216-1927-143f cover Oversee wake suppression.
 tests = ["plugin/tests/test_decision_queue.py"]
-budget_lines = 1493
+budget_lines = 1272
 reason = "Decision brief collection, division review, gate provenance, and one durable owner decision in flight."
 owns = "Collect and qualify decision briefs, record authority and identify duplicate decisions."
 capabilities = ["subprocess"]
@@ -3351,15 +3351,47 @@ may_import = [
 ]
 consumers = [
     "agent_ops.cli",
-    "agent_ops.dashboard_actions",
     "agent_ops.dashboard_snapshot",
     "agent_ops.decision_commands",
+    "agent_ops.decision_dashboard_actions",
     "agent_ops.decision_queue",
     "agent_ops.desk_presence",
     "agent_ops.desks",
     "agent_ops.guards_question",
     "agent_ops.parallel_cli",
 ]
+public = [
+    "plugin/scripts/agent_ops/decision_answer_record.py",
+    "plugin/scripts/agent_ops/decision_authority.py",
+    "plugin/scripts/agent_ops/decision_briefs.py",
+    "plugin/scripts/agent_ops/decision_choices.py",
+    "plugin/scripts/agent_ops/decision_duplicates.py",
+    "plugin/scripts/agent_ops/decision_local.py",
+    "plugin/scripts/agent_ops/decision_qualification.py",
+    "plugin/scripts/agent_ops/decision_records.py",
+    "plugin/scripts/agent_ops/decision_review_receipt.py",
+]
+
+[[module]]
+name = "agent_ops.decision_dashboard_actions"
+paths = [
+    "plugin/scripts/agent_ops/decision_dashboard_receipts.py",
+    "plugin/scripts/agent_ops/decision_dashboard_store.py",
+]
+tests = ["plugin/tests/test_dashboard_decision_actions.py"]
+# b-20261228-0023-45c2 transfers 221 source lines and 91 test lines.
+budget_lines = 312
+reason = "Keep interactive dashboard transactions apart from native decision qualification and routing."
+owns = "Validate live decision sources and persist dashboard actions and receipts."
+capabilities = []
+may_import = [
+    "agent_ops.commands",
+    "agent_ops.decisions",
+    "agent_ops.divisions_io",
+    "agent_ops.tools",
+]
+consumers = ["agent_ops.dashboard_actions"]
+public = ["plugin/scripts/agent_ops/decision_dashboard_store.py"]
 
 [[module]]
 name = "agent_ops.authority"
@@ -4662,11 +4694,10 @@ paths = []
 tests = [
     "plugin/tests/test_dashboard_actions.py",
     "plugin/tests/test_dashboard_actions_live.py",
-    "plugin/tests/test_dashboard_decision_actions.py",
     "plugin/tests/test_dashboard_http_actions.py",
     "plugin/tests/test_dashboard_tui_actions.py",
 ]
-budget_lines = 745
+budget_lines = 654
 reason = "Phase 3 dashboard action coverage."
 owns = "Regression coverage for decision and hold actions, competing writers, and durable request replay."
 capabilities = []
@@ -4803,7 +4834,6 @@ paths = [
 tests = [
     "plugin/tests/test_dashboard_actions.py",
     "plugin/tests/test_dashboard_actions_live.py",
-    "plugin/tests/test_dashboard_decision_actions.py",
     "plugin/tests/test_dashboard_http_actions.py",
 ]
 budget_lines = 593
@@ -4813,7 +4843,7 @@ capabilities = []
 external = []
 may_import = [
     "agent_ops.base",
-    "agent_ops.decisions",
+    "agent_ops.decision_dashboard_actions",
     "agent_ops.dispatch_worktree",
     "agent_ops.merge_holds",
     "agent_ops.unit_integration",
@@ -6800,6 +6830,7 @@ consumers = [
     "agent_ops.codex_restart",
     "agent_ops.codex_trust",
     "agent_ops.decision_commands",
+    "agent_ops.decision_dashboard_actions",
     "agent_ops.decision_observation",
     "agent_ops.decision_queue",
     "agent_ops.decisions",

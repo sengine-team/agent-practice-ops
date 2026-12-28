@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from contextlib import ExitStack
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
 
 from agent_ops._dashboard_action_live import LiveStores
 from agent_ops._dashboard_action_requests import (
@@ -18,6 +17,7 @@ from agent_ops._dashboard_action_requests import (
     HoldTarget,
     Kind,
     Receipt,
+    ReceiptState,
     RouteState,
     StoredAction,
     StoredReceipt,
@@ -25,9 +25,6 @@ from agent_ops._dashboard_action_requests import (
     parse,
     parse_request_id,
 )
-
-if TYPE_CHECKING:
-    from typing import Literal
 
 __all__ = [
     "Action",
@@ -63,7 +60,7 @@ def _check_revision(action: Action, revision: str) -> None:
 def _record(
     action: Action,
     result_id: str,
-    state: Literal["recorded", "held", "released"],
+    state: ReceiptState,
     now: float,
 ) -> StoredReceipt:
     committed_at = datetime.fromtimestamp(now, UTC).isoformat().replace("+00:00", "Z")
@@ -73,7 +70,7 @@ def _record(
     return StoredReceipt(action.fingerprint(), receipt)
 
 
-def _answer(stores: Stores, action: Action, now: float) -> Receipt:
+def _decision(stores: Stores, action: Action, now: float) -> Receipt:
     with stores.decision_source(action.target_id) as target:
         if target is None:
             raise ActionError("unknown_target")
@@ -82,14 +79,19 @@ def _answer(stores: Stores, action: Action, now: float) -> Receipt:
         if target.state != "active":
             raise ActionError("forbidden")
         _check_revision(action, target.revision)
+        if action.kind in ("decision.close", "decision.defer"):
+            state: ReceiptState = (
+                "closed" if action.kind == "decision.close" else "deferred"
+            )
+            disposition = _record(action, action.target_id, state, now)
+            stores.save_disposition(action, disposition)
+            return disposition.receipt
         answer = action.value
         if action.field == "choice_id":
             choice = next((c for c in target.choices if c.id == action.value), None)
             if choice is None:
                 raise ActionError("invalid_input")
             answer = choice.label
-        elif target.choices:
-            raise ActionError("invalid_input")
         receipt = _record(action, action.target_id, "recorded", now)
         stores.save_answer(answer, receipt)
         return receipt.receipt
@@ -135,9 +137,9 @@ def apply(stores: Stores, payload: object, *, actor: Actor, now: float) -> Recei
                 if found.stored.fingerprint != action.fingerprint():
                     raise ActionError("key_reused")
                 return found.stored.receipt
-            if action.kind == "decision.answer":
-                return _answer(stores, action, now)
-            return _hold(stores, action, now)
+            if action.kind in ("hold.add", "hold.release"):
+                return _hold(stores, action, now)
+            return _decision(stores, action, now)
     except OSError as exc:
         raise ActionError("source_unavailable") from exc
 
