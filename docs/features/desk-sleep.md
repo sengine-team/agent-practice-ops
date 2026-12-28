@@ -108,6 +108,9 @@ dispatch command still checks capacity when the leader launches work. A
 ready-work hold covers the item IDs from its notice. Removing a covered item
 does not wake the leader. A new uncovered item can trigger a notice.
 
+If a wake stopped during startup, the next wake can resume after confirming the replacement
+desk. It can retry a missing replacement when the sleep marker is still present.
+
 The started desk reads `${XDG_STATE_HOME:-$HOME/.local/state}/agent-ops/prompts/<agent>.md`, whose
 Startup Snapshot includes the prior handoff note and the pending handoffs.
 

@@ -82,11 +82,18 @@ waits with an error naming the setting. A plain `git push` outside Agent Ops is 
   pipeline refuses to merge and leaves the worktree intact.
 - Workers cannot invoke `agent-ops pipeline`; the orchestrator guard restricts it to operator and standing leader
   shells.
-- An orphaned pending verification batch on `master` can be cleared with
-  `agent-ops verify-batch clear [--repo PATH]`. It requires a clean working tree and refuses if any pending batch
-  commit is already an ancestor of `master` HEAD. When safe, it archives active batch events under the batch
-  folder's `archive/` directory and appends a terminal `stale-cleared` marker. Repeated held-batch blocker briefs
-  for the same held commit tip reuse an open brief and enforce a 30-minute cooldown.
+- Use `agent-ops verify-batch clear [--repo PATH]` from a clean checkout to clear an orphaned
+  or superseded pending batch on `master`. If any pending member is in the current tip's
+  history, the tip must have a recorded passing full check and be newer than that member.
+  The command refuses to clear a batch that contains the current tip.
+- If every pending member is strictly behind `master`, check out the current tip in a
+  clean worktree and run `agent-ops verify --full` to record a fresh full check before
+  clearing the batch.
+- Clearing archives active events under the batch folder's `archive/` directory, appends
+  a terminal `stale-cleared` marker, and resolves the batch blockers. It clears associated
+  push holds when their commits have left the tip's history or are verified on the recorded
+  remote. Repeated
+  held-batch blockers for the same tip reuse an open brief and enforce a 30-minute cooldown.
 
 ## Verification
 

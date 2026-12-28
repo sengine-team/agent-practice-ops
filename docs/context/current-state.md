@@ -32,10 +32,12 @@ passes. Plain non-worker `info` notes without attention markers and merges wake 
 auto-acknowledges unread notices for quiet merged results (passed gates and `--work history`). Legacy `agent:<desk>`
 queues are canonicalized to the division inbox.
 
-`agent-ops verify-batch clear [--repo PATH]` safely archives active batch events and appends a terminal `stale-cleared`
-marker for an orphaned pending verification batch on `master` when the working tree is clean and no pending batch
-commit is already an ancestor of `master` HEAD; held-batch blocker briefs reuse open briefs with a 30-minute cooldown
-per held commit tip.
+The dashboard's **Decisions** view lists all qualified pending owner questions. The owner can
+answer, close, or defer them in either the web dashboard or terminal UI.
+[Decision routing](../features/decision-routing.md) covers the controls and receipts.
+
+Verification batches can be cleared after a verified advance of `master`.
+[Batch recovery](../features/build-review-land-pipeline.md#gotchas) gives the conditions and commands.
 
 `agent-ops dispatch-archive DISPATCH_ID --evidence TEXT` archives either an unbound provisional local launch record or
 a closed/incomplete remote launch record (non-local `machine`, not `launching`, no worktree record, no active

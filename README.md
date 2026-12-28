@@ -30,6 +30,8 @@ Ops launches and watches agent work. Sibling tools keep their own jobs. [Suite i
 
 Standing leaders read filtered lists and `garden/latest.md`. [Bounded leader context](docs/architecture/bounded-leader-context.md) records the rules.
 
+Open **Decisions** in the web dashboard or terminal UI to browse all qualified pending owner decisions. See [Decision routing](docs/features/decision-routing.md#how-to-get-to-it) for review and response controls.
+
 `agent-ops brief list` omits routine noise, collapses duplicates, and caps the default view at 25 items. `agent-ops decisions list` and `handoff list` omit resolved or retired records and use the same 25-item cap. `agent-ops events` omits routine kinds and caps the compact view at 50 events. Garden digests keep actionable briefs and findings. Each non-dry-run garden pass archives resolved briefs and aged routine records. A recent unacknowledged decision answer stays until it is acknowledged or aged. The pass flags aged open `decision` and `blocker` briefs. Open standing handoffs and `--after` dependencies stay. [Bounded leader context](docs/architecture/bounded-leader-context.md) records the keep rules. Leader rotation carries a prior handoff note under 4 KB.
 
 ## What Ops does not do
