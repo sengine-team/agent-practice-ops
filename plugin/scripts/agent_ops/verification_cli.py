@@ -26,7 +26,6 @@ from agent_ops.verification_evidence import (
 )
 from agent_ops.verification_links import LinkDraft, add_links, retract_link
 from agent_ops.verification_live import verify_live as verify_live
-from agent_ops.verification_nightly import Finding as Finding
 from agent_ops.verification_nightly import due_today as due_today
 from agent_ops.verification_nightly import reverify as reverify
 from agent_ops.verification_nightly import stamp_done as stamp_done
