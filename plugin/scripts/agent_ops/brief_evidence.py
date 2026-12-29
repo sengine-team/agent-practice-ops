@@ -8,9 +8,10 @@ from typing import TYPE_CHECKING
 
 from agent_ops.brief_records import (
     WorkEvidence,
+    brief_from_json,
     protected_ids,
 )
-from agent_ops.jsontypes import JsonObject, is_list
+from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -18,7 +19,7 @@ if TYPE_CHECKING:
     from agent_ops.brief_records import Brief
 
 
-from agent_ops.brief_store import briefs_dir
+from agent_ops.brief_store import briefs_dir, division_file
 
 
 def pending_handoff(row: JsonObject) -> bool:
@@ -93,6 +94,26 @@ def work_evidence(state_dir: Path | None = None) -> WorkEvidence:
         and hid
     }
     return WorkEvidence(protected, frozenset(pending), tuple(incomplete))
+
+
+def archived_briefs(division: str, state_dir: Path) -> list[Brief] | None:
+    """The division's archived briefs, or None unless every record can be read."""
+    name = f"{division_file(division, state_dir).stem}.jsonl"
+    path = briefs_dir(state_dir).parent / "archive" / "briefs" / name
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return []
+    except (OSError, UnicodeError):
+        return None
+    found: list[Brief] = []
+    for line in filter(str.strip, text.split("\n")):
+        raw = loads_object(line)
+        brief = None if raw is None else brief_from_json(raw)
+        if brief is None:
+            return None
+        found.append(brief)
+    return found
 
 
 def retire_ready_work(existing: list[Brief], created: Brief) -> list[Brief]:

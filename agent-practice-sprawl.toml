@@ -7236,6 +7236,7 @@ public = [
 name = "agent_ops.ready_evidence"
 paths = [
     "plugin/scripts/agent_ops/ready_work_evidence.py",
+    "plugin/scripts/agent_ops/ready_work_receipts.py",
     "plugin/scripts/agent_ops/ready_work_sources.py",
 ]
 tests = [

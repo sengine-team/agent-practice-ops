@@ -360,7 +360,7 @@ def test_unreadable_archive_holds_nothing_and_closes_nothing(tmp_path, damage):
 def test_archive_is_not_read_without_a_replaceable_line(tmp_path, monkeypatch):
     root = tmp_path / "state"
     _file(root, _defer(_blocker(root, "one"), ITEM_I), NOW, title="Owner hold")
-    monkeypatch.setattr(ready, "_archived_briefs", Mock(side_effect=AssertionError))
+    monkeypatch.setattr(briefs, "archived_briefs", Mock(side_effect=AssertionError))
     assert ready.deferrals(DIV, root).waiting == {ITEM_I}
 
 

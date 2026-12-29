@@ -110,6 +110,10 @@ What stays the same:
 
 ### Archived receipts still replace older lines
 
+The strict reader is `briefs.archived_briefs`, implemented in `brief_evidence.py`. The
+replacement and tally logic is in `ready_work_receipts.py`, part of `agent_ops.ready_evidence`.
+`may_import`, budgets, limits and the baseline are unchanged.
+
 The first build attempt stopped here, and the coordinator then approved this design. The
 archiver can archive a superseding receipt while an older one is open:
 `garden_prune._classify_brief` archives every resolved brief that no decision or merge hold
@@ -131,6 +135,10 @@ J, Y deferred I, and Y was resolved and archived. X's line for I then governed a
 
 One damaged archive line therefore releases every ready-work hold in that division until the
 file is repaired. Each call that needs the archive parses the whole file.
+
+Nothing reports that release. The ready-work evidence code has no way to report unreadable
+evidence: an unreadable capacity queue or holds file also returns nothing, without a message.
+Adding one is left to a later decision.
 
 Measured on 2026-12-28 on a scratch copy of the `agent-practice` ledger and its 8.5 MB,
 6,248-record brief archive: one `deferrals` call took a median 8 ms before this change and
@@ -184,7 +192,7 @@ Python 3 in the Agent Ops plugin, checked with ruff, basedpyright strict and pyt
 
 | Item | Budget | Planned | Over by | Reason |
 | --- | --- | --- | --- | --- |
-| New modules or packages | 0 | 0 | 0 | Edits existing modules only. |
+| New modules or packages | 0 | 1 | 1 | `ready_work_receipts.py`, approved by the coordinator: the logic does not fit the complexity limit of `ready_work_evidence.py`. |
 | New external services or daemons | 0 | 0 | 0 | None. |
 | New protocols or wire formats | 0 | 0 | 0 | Reuses the existing `ready-work:<div>:<fp>` key. |
 | New abstraction layers or wrappers around a framework | 0 | 0 | 0 | One property on `Brief`. |
@@ -221,6 +229,9 @@ baseline or authority change, no release.
 - `plugin/scripts/agent_ops/brief_codec.py`
 - `plugin/scripts/agent_ops/brief_evidence.py`
 - `plugin/scripts/agent_ops/ready_work_evidence.py`
+- `plugin/scripts/agent_ops/ready_work_receipts.py` (new)
+- `plugin/scripts/agent_ops/briefs.py`
+- `agent-practice-sprawl.toml`, only to add `ready_work_receipts.py` to `agent_ops.ready_evidence`
 - `plugin/scripts/agent_ops/brief_garden_digest.py`
 - `plugin/scripts/agent_ops/consolidate_keys.py`
 - `plugin/scripts/agent_ops/desk_ready_snapshot.py`

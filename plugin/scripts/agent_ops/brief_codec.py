@@ -91,9 +91,11 @@ class Brief:
     @property
     def ready_work_key(self) -> str | None:
         """A receipt's first line, when it is exactly its division's snapshot key."""
+        if not self.is_ready_work:
+            return None
         first = self.summary.partition("\n")[0].strip()
         key = rf"ready-work:{re.escape(self.division)}:[0-9a-f]{{12}}"
-        return first if all((self.is_ready_work, re.fullmatch(key, first))) else None
+        return first if re.fullmatch(key, first) else None
 
     @property
     def is_integration_blocker(self) -> bool:
@@ -126,7 +128,7 @@ class Brief:
     @property
     def is_quiet_result(self) -> bool:
         """True for info briefs that auto-ack once their dispatch merges."""
-        if self.severity != "info" or self.needs_attention or self.work == "action":
+        if self.needs_attention or self.work == "action":
             return False
         return self.work == "history" or bool(
             PASS_RE.search(f"{self.title}\n{self.summary}")
