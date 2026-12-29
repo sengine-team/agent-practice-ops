@@ -2674,6 +2674,7 @@ paths = [
 # Lead grants b-20261216-1158-3ef0 and b-20261216-1217-bf77 (expert b-20261216-1157-3dea) raise budget_lines to 1851 and add agent_ops.garden_loop_health for Loop Engineering P7 (h-20261216-0252-beb0).
 tests = [
     "plugin/tests/test_garden.py",
+    "plugin/tests/test_garden_division_notice.py",
     "plugin/tests/test_garden_docs.py",
     "plugin/tests/test_garden_escalate.py",
     "plugin/tests/test_garden_escalate_skips.py",
@@ -2704,6 +2705,7 @@ may_import = [
     "agent_ops.divisions",
     "agent_ops.garden_archive",
     "agent_ops.garden_determinism",
+    "agent_ops.garden_division_findings",
     "agent_ops.garden_docs",
     "agent_ops.garden_host",
     "agent_ops.garden_loop_health",
@@ -4390,6 +4392,21 @@ consumers = [
     "agent_ops.garden_sprawl_intake",
 ]
 public = ["plugin/scripts/agent_ops/garden_sprawl.py"]
+
+[[module]]
+name = "agent_ops.garden_division_findings"
+paths = ["plugin/scripts/agent_ops/garden_division_findings.py"]
+tests = ["plugin/tests/test_garden_division_notice.py"]
+budget_lines = 776
+reason = "Finding identity and the durable division record do not fit garden_obsolete under the file-complexity limit; budget is the measured size, source plus tests, plus 15%."
+owns = "Per-division Garden finding identities, last Sprawl fail counts and notice generation, stored in garden/division-findings.json."
+capabilities = []
+may_import = [
+    "agent_ops.divisions",
+    "agent_ops.runtime_paths",
+]
+consumers = ["agent_ops.garden"]
+public = ["plugin/scripts/agent_ops/garden_division_findings.py"]
 
 [[module]]
 name = "agent_ops.garden_sprawl_intake"

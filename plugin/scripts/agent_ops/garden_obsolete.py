@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import (
     divisions,
+    garden_division_findings,
     garden_escalation_evidence,
     garden_report,
     paths,
@@ -18,7 +19,7 @@ from agent_ops.commands import make_runner
 from agent_ops.dispatch_worktree import load_worktrees
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Generator, Mapping, Sequence
 
     from agent_ops.commands import Runner
     from agent_ops.garden_report import GardenOptions
@@ -63,14 +64,26 @@ class Notices:
             (row, key) for key, row in unpushed.items()
         }
         clean = {key for row, key in self._rows if row is None}
-        text = ""
-        with suppress(FileNotFoundError):
-            text = self._path.read_text(encoding="utf-8")
+        self._told: set[str] = set()
+        with garden_division_findings.held(self._path):
+            self._told = {x for x in self._read() if x.partition("\t")[2] not in clean}
+            self.add("", [])
+
+    def _read(self) -> set[str]:
         # One "recipient<tab>repository" per line.
-        self._told: set[str] = {
-            line for line in text.splitlines() if line.partition("\t")[2] not in clean
-        }
-        self.record("", [])
+        with suppress(FileNotFoundError):
+            return set(self._path.read_text(encoding="utf-8").splitlines())
+        return set()
+
+    @contextmanager
+    def locked(self) -> Generator[None]:
+        """Hold the file, reloaded, across one compare, queue and ``add``.
+
+        Lock order: this lock first, then ``Observed.locked``.
+        """
+        with garden_division_findings.held(self._path):
+            self._told = self._read()
+            yield
 
     def untold(self, who: str, lines: Sequence[str]) -> list[str]:
         """The lines, without the unpushed rows ``who`` has already had."""
@@ -78,23 +91,38 @@ class Notices:
         had = dict(self._rows).keys() - new
         return [x for x in lines if x not in had]
 
-    def record(self, who: str, lines: Sequence[str]) -> None:
-        """Remember that ``who`` has had these lines."""
+    def fresh(self, who: str, lines: Sequence[str]) -> set[str]:
+        """The unpushed rows in ``lines`` that ``who`` has not had."""
+        had = {row for row, key in self._rows if f"{who}\t{key}" in self._told}
+        return set(lines) & {row for row, _ in self._rows} - had
+
+    def add(self, who: str, lines: Sequence[str]) -> None:
+        """``record``, for a caller that holds ``locked``."""
         self._told |= {f"{who}\t{key}" for row, key in self._rows if row in lines}
         text = "".join(f"{line}\n" for line in sorted(self._told))
         divisions.atomic_write(self._path, text)
+
+    def record(self, who: str, lines: Sequence[str]) -> None:
+        """Remember that ``who`` has had these lines."""
+        with self.locked():
+            self.add(who, lines)
 
 
 def notify_division(
     div: divisions.Division,
     items: list[str],
-    day: str,
     moment: float,
     report: Path,
+    generation: int = 0,
 ) -> bool | None:
-    """Queue the notice: False when that failed, None when it was queued before."""
+    """Queue the notice: False when that failed, None when it was queued before.
+
+    ``generation`` makes each sent notice's key new, so the same text after a
+    fall and a second rise is still sent, while a retry reuses its key.
+    """
     sig = "\n".join(sorted(set(items)))
-    key = f"garden-div:{div.name}:{day}:{sha256(sig.encode()).hexdigest()[:12]}"
+    digest = sha256(sig.encode()).hexdigest()[:12]
+    key = f"garden-div:{div.name}:{generation}:{digest}"
     body = route_body(items, report)
     if wake.has_notice(div.name, body, key):
         return None
@@ -164,10 +192,19 @@ def tell_division(
 ) -> bool:
     """Queue what ``div`` has not had yet, and remember it once queued."""
     notifiable = list(filter(garden_escalation_evidence.notifiable, raw))
-    items = notices.untold(div.name, notifiable)
-    if not items:
-        return False
-    sent = notify_division(div, items, scope.day, scope.now, report)
-    if sent is not False:
-        notices.record(div.name, items)
+    observed = garden_division_findings.Observed()
+    scanned = garden_report.scan_grouped(scope.repos, scope.loaded, lambda _: None)
+    checked = {repo.name for repo, *_ in scanned}
+    with notices.locked(), observed.locked():
+        untold = notices.untold(div.name, notifiable)
+        # An unpushed row the recipient has not had is news even if seen before.
+        fresh = notices.fresh(div.name, untold)
+        items = observed.news(div.name, untold, fresh, now=scope.now)
+        gen = observed.generation(div.name, scope.now)
+        sent = notify_division(div, items, scope.now, report, gen) if items else None
+        told = sent is not False
+        if told:
+            notices.add(div.name, untold)
+        scan = garden_division_findings.Scan(notifiable, scope.now, checked)
+        observed.record(div.name, scan, told=told, queued=bool(items) and told)
     return sent is True
