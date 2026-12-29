@@ -276,6 +276,15 @@ def test_retirement_fence_archive_and_close(
     monkeypatch.setattr(divisions, "require_orchestrator", lambda _: None)
     monkeypatch.setattr(dispatch_cleanup_checks, "check_live", lambda *_: [])
     tools = dispatch_cleanup_checks.Tools(git_runner, _herdr, list)
+    exclude = repo / ".git" / "info" / "exclude"
+    with exclude.open("a", encoding="utf-8") as handle:
+        _ = handle.write("secret.env\n")
+    secret = Path(old.worktree) / "secret.env"
+    _ = secret.write_text("value", encoding="utf-8")
+    with pytest.raises(ValueError, match="locked or dirty"):
+        _ = dispatch_retirement.inspect("d-old", tools, apply=True)
+    assert secret.is_file()
+    secret.unlink()
     assert dispatch_retirement.inspect("d-old", tools, apply=False) == "cleanup pending"
     assert Path(old.worktree).is_dir()
     assert dispatch_retirement.inspect("d-old", tools, apply=True) == "closed"

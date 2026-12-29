@@ -763,6 +763,47 @@ def test_pipeline_local_only_repo_lands_without_publishing(
         assert (res.ok, landed) == (True, commit_sha)
 
 
+def test_pipeline_land_keeps_a_worktree_holding_an_unsaved_ignored_file(
+    tmp_path: Path,
+) -> None:
+    repo, _remote = _init_repo_with_remote(tmp_path)
+    state_dir = tmp_path / "state"
+    build_id, review_id = "d-20261222-0005-aaaa", "d-20261222-0006-bbbb"
+    _ = _git(repo, "config", "agent-ops.localOnly", "true")
+    with (repo / ".git" / "info" / "exclude").open("a", encoding="utf-8") as handle:
+        _ = handle.write("secret.env\n")
+    _ = _make_build_worktree(repo, state_dir, build_id)
+    wt = repo / ".worktrees" / f"dispatch-{build_id}"
+    _ = (wt / "README.md").write_text("updated\n", encoding="utf-8")
+    _ = _git(wt, "commit", "-q", "-am", "Update README")
+    _ = (wt / "secret.env").write_text("value", encoding="utf-8")
+    _ = _brief(state_dir, build_id, "Build done", "CI ok")
+
+    def fake_dispatch(
+        opts: dispatch_worker.DispatchOptions,
+    ) -> dispatch_worker.DispatchResult:
+        _ = _brief(state_dir, review_id, "Clean", "PASS: ready")
+        return _rev_result(repo, opts, review_id)
+
+    clock = _FakeClock()
+    res = pipeline.run_pipeline(
+        pipeline.PipelineOptions(dispatch_id=build_id),
+        pipeline.PipelineDeps(
+            dispatch_fn=fake_dispatch,
+            state_dir=state_dir,
+            sleep=clock.sleep,
+            clock=clock.clock,
+        ),
+    )
+
+    assert res.ok, res.detail
+    assert (wt / "secret.env").read_text(encoding="utf-8") == "value"
+    assert _git(repo, "branch", "--list", f"*{build_id}*")
+    filed = briefs.list_briefs(state_dir=state_dir)
+    (kept,) = [b for b in filed if b.title.startswith("Worktree kept after merge")]
+    assert "secret.env" in kept.summary
+
+
 @pytest.mark.parametrize("push_hold", [False, True])
 def test_pipeline_local_only_option_lands_and_never_pushes(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], push_hold: bool

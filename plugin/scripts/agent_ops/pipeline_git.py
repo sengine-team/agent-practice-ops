@@ -89,8 +89,11 @@ def _finalize_worktree(
             rec.dispatch_id, pipeline_hold, state_dir, release=True
         )
     if not dispatch_worktree_finish.keeps_nested_tree(rec, state_dir):
-        removed = git(["-C", rec.repo, "worktree", "remove", rec.worktree])
-        if removed.returncode == 0:
+        ref = f"refs/heads/{rec.branch}"
+        if why := dispatch_worktree_finish.removal_refusal(rec, ref, git):
+            oid = _branch_head(git, rec.repo, rec.branch)
+            dispatch_worktree_finish.report_kept_worktree(rec, oid, why, state_dir)
+        else:
             _ = git(["-C", rec.repo, "branch", "-d", rec.branch])
     for brief in briefs.list_briefs(rec.division, state_dir=state_dir):
         if (
