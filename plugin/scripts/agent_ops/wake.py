@@ -186,12 +186,6 @@ def mark_oversee_owed(
     return handoffs.mark_oversee_owed(mark, "wake", state_dir=state_dir)
 
 
-def unread_notices(recipient: str) -> int:
-    """Count the inbox notices ``recipient`` has not acknowledged."""
-    items = handoffs.list_handoffs(recipient, inbox=True)
-    return sum(1 for item in items if item.delivered is None)
-
-
 def pass_order(recipient: str) -> tuple[bool, float, int]:
     """Urgent desks first; then untried, then longest since tried, so none starves."""
     state = pointer_mark(recipient).with_suffix(".typing")
