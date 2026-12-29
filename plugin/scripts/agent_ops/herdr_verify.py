@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, replace
-from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import codex_fallback, codex_hook_gate, grok_startup
+from agent_ops import codex_fallback, grok_startup
 from agent_ops import herdr_launch as _hl
 from agent_ops.herdr_prompt import prompt_dispatch as prompt_dispatch
 from agent_ops.herdr_trust import read_startup_pane
@@ -16,6 +15,7 @@ from agent_ops.worker_models import cli_model
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
     from agent_ops.codex_hook_gate import HookCheck
     from agent_ops.commands import Runner
@@ -204,11 +204,6 @@ def start_agent_verified(
     ):
         return _verified(launched, opts)
     return _replace_stuck_codex(runner, opts, launched, reopen, (task, role))
-
-
-def codex_ready(kind: str, cwd: str) -> bool:
-    """False only for Codex when its hooks for ``cwd`` would stop it at review."""
-    return kind != "codex" or codex_hook_gate.check_launch_hooks(Path(cwd)).ok
 
 
 def start_leader(
