@@ -24,9 +24,6 @@ from agent_ops.divisions import file_lock as file_lock
 from agent_ops.divisions import find_division as find_division
 from agent_ops.divisions import load_divisions as load_divisions
 from agent_ops.divisions_match import descendant_names
-from agent_ops.sidecars import (
-    readonly_dispatch_reason as readonly_dispatch_reason,
-)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping
