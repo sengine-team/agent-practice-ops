@@ -193,9 +193,9 @@ def retry(sweep: Sweeper) -> list[str]:
 def alert_damaged_briefs(state_dir: Path, notify: Notify) -> None:
     """Alert once for each damaged brief file, which stops worktree cleanup."""
     found = {
-        f"briefs-damaged:{path}:{(stamp := path.stat().st_mtime_ns)}": (
+        f"briefs-damaged:{path}": (
             f"agent-ops clean cannot read the brief file {path} "
-            f"(changed {stamp}). No worktree is removed on "
+            f"(changed {path.stat().st_mtime_ns}). No worktree is removed on "
             "this machine until it is repaired."
         )
         for path in cleanup_events.damaged_briefs(state_dir)

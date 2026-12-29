@@ -44,21 +44,57 @@ def patch_equivalent(git: Runner, rec: DispatchWorktree) -> bool:
     return res.returncode == 0 and all(ln.startswith("-") for ln in lines)
 
 
+def _is_file_here(root: Path, name: str) -> bool:
+    """True when ``name`` is still a file or link reached through real folders."""
+    path = root / name
+    if not os.path.lexists(path) or (path.is_dir() and not path.is_symlink()):
+        return False
+    return not any((root / parent).is_symlink() for parent in Path(name).parents[:-1])
+
+
+def _add_forced(worktree: str, env: dict[str, str]) -> bool:
+    """Add ignored files the index names, which ``add -A`` skips when uncommitted.
+
+    Names are bytes and go to git on stdin: they need not be UTF-8, and a long
+    list does not fit on a command line.
+    """
+    git = ["git", "-C", worktree]
+    listed = subprocess.run(
+        [*git, "ls-files", "-z", "-c", "-i", "--exclude-standard"],
+        capture_output=True,
+        check=False,
+        timeout=120,
+    )
+    if listed.returncode != 0:
+        return False
+    root = Path(worktree)
+    names = [
+        name
+        for name in listed.stdout.split(b"\0")
+        if name and _is_file_here(root, os.fsdecode(name))
+    ]
+    if not names:
+        return True
+    source = ["--pathspec-from-file=-", "--pathspec-file-nul"]
+    added = subprocess.run(
+        [*git, "--literal-pathspecs", "add", "-f", *source],
+        input=b"\0".join(names),
+        capture_output=True,
+        check=False,
+        env=env,
+        timeout=120,
+    )
+    return added.returncode == 0
+
+
 def _tree(worktree: str, head: str) -> str | None:
     """Write the tree of tracked and untracked files without touching the index."""
     with tempfile.TemporaryDirectory(prefix="agent-ops-archive-") as tmp:
         env = {**os.environ, "GIT_INDEX_FILE": str(Path(tmp) / "index")}
-        steps = [["read-tree", head], ["add", "-A", "--", "."]]
-        # ``add -A`` skips an ignored file that was force-added but never committed.
-        ignored = ["ls-files", "-z", "-c", "-i", "--exclude-standard"]
-        listed = run_git(ignored, worktree)
-        if listed is None:
-            return None
-        root = Path(worktree)
-        forced = [p for p in listed.split("\0") if p and os.path.lexists(root / p)]
-        if forced:
-            steps.append(["--literal-pathspecs", "add", "-f", "--", *forced])
+        steps = (["read-tree", head], ["add", "-A", "--", "."])
         if any(run_git(step, worktree, env) is None for step in steps):
+            return None
+        if not _add_forced(worktree, env):
             return None
         return run_git(["write-tree"], worktree, env)
 

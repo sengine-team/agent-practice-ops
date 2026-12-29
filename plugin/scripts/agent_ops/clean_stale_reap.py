@@ -8,6 +8,7 @@ and the division lead gets a notice naming the ref.
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass, field, replace
 from functools import partial
@@ -191,13 +192,15 @@ def _act(sweep: Sweep, plan: _Plan, hooks: ReapHooks) -> None:
         clean_stale_store.put(state, item.dispatch, keep)
 
 
+_LIVE_HOOKS = ReapHooks()
+
+
 def reap_stale(
-    sweep: Sweep, pane_rows: list[JsonObject], hooks: ReapHooks | None = None
+    sweep: Sweep, pane_rows: list[JsonObject], hooks: ReapHooks = _LIVE_HOOKS
 ) -> None:
     """Close local panes held for stale reasons once their agent is gone 5 minutes."""
     if sweep.env.machine or sweep.opts.shutdown_all or sweep.opts.force:
         return
-    hooks = hooks or ReapHooks()
     # Ticks, the cleanup service and the garden can sweep at the same time.
     folder = sweep.env.hold.state_dir / "clean-stale-sweep"
     with dispatch_lock.tick_lock(folder) as locked:
@@ -235,8 +238,12 @@ def _reap(sweep: Sweep, pane_rows: list[JsonObject], hooks: ReapHooks) -> None:
         nxt[pid] = since = seen.get(pid, now)
         if now - since < clean_orphans.STALE_AGENT_SECONDS:
             continue
-        if (plan := _plan(sweep, pid, reason, row)) is not None:
-            plan.groups = procs.orphan_groups
-            _act(sweep, plan, hooks)
+        try:
+            if (plan := _plan(sweep, pid, reason, row)) is not None:
+                plan.groups = procs.orphan_groups
+                _act(sweep, plan, hooks)
+        except Exception:  # one broken tree must not stop the rest of the sweep
+            logging.getLogger(__name__).exception("closing stale pane %s failed", pid)
+            sweep.acc.errors.append(f"{pid}: could not close or archive; see the log")
     if not sweep.opts.dry_run:
         clean_orphans.save_tracker(sd, nxt, now)

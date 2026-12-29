@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fcntl
+import os
 from dataclasses import replace
 from typing import TYPE_CHECKING, cast
 
@@ -200,12 +201,12 @@ def test_entry_is_stored_before_the_close_and_survives_interruption(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def interrupt(_tree: Path) -> None:
-        raise TimeoutError
+        raise KeyboardInterrupt
 
     seen: list[str] = []
     with monkeypatch.context() as broken:
         broken.setattr("agent_ops.clean_stale_guard.wait_for_exit", interrupt)
-        with pytest.raises(TimeoutError):
+        with pytest.raises(KeyboardInterrupt):
             _ = rig.close(
                 lambda: seen.append((rig.state / STORE).read_text(encoding="utf-8"))
             )
@@ -568,3 +569,90 @@ def test_force_added_ignored_file_is_archived(rig: Rig) -> None:
     assert rig.close() == []
     assert not rig.wt.exists()
     assert rig.archived("forced.log")
+
+
+def _forced(rig: Rig, *names: str) -> None:
+    """Force-add files that the repository ignores."""
+    _ = (rig.repo / ".git" / "info" / "exclude").write_text("*.log\n", encoding="utf-8")
+    for name in names:
+        (rig.wt / name).parent.mkdir(parents=True, exist_ok=True)
+        _ = (rig.wt / name).write_text("only copy\n", encoding="utf-8")
+    _ = git(rig.wt, "--literal-pathspecs", "add", "-f", "--", *names)
+
+
+def _tree_names(rig: Rig) -> str:
+    [ref] = rig.refs()
+    return git(rig.repo, "ls-tree", "-r", "--name-only", ref)
+
+
+def test_force_added_name_that_is_not_utf8_is_archived(rig: Rig) -> None:
+    _forced(rig, os.fsdecode(b"bad\xff.log"))
+    assert rig.close() == []
+    assert "bad\\377.log" in _tree_names(rig)
+
+
+def test_force_added_list_longer_than_an_argument_list_is_archived(rig: Rig) -> None:
+    _ = (rig.repo / ".git" / "info" / "exclude").write_text("*.log\n", encoding="utf-8")
+    for number in range(11_000):
+        (rig.wt / f"{number:0>200}.log").touch()
+    _ = git(rig.wt, "add", "-f", ".")
+    assert rig.close() == []
+    assert f"{10_999:0>200}.log" in _tree_names(rig)
+
+
+def test_force_added_name_is_not_read_as_a_pattern(rig: Rig) -> None:
+    _forced(rig, "*.log")
+    _ = (rig.wt / "other.log").write_text("ignored\n", encoding="utf-8")
+    assert rig.close() == []
+    assert "other.log" not in _tree_names(rig)
+
+
+def test_force_added_file_under_a_new_symlink_does_not_block_archiving(
+    rig: Rig,
+) -> None:
+    _forced(rig, "dir/forced.log")
+    elsewhere = rig.tmp / "elsewhere"
+    _ = (rig.wt / "dir").rename(elsewhere)
+    (rig.wt / "dir").symlink_to(elsewhere)
+    assert rig.close() == []
+    assert not rig.wt.exists()
+    assert rig.archived("new.txt")
+
+
+def test_folder_replacing_a_force_added_file_is_not_archived(rig: Rig) -> None:
+    _forced(rig, "forced.log")
+    (rig.wt / "forced.log").unlink()
+    (rig.wt / "forced.log").mkdir()
+    _ = (rig.wt / "forced.log" / "inner.log").write_text("ignored", encoding="utf-8")
+    assert rig.close() == []
+    assert "inner.log" not in _tree_names(rig)
+
+
+def test_a_tree_that_fails_to_archive_does_not_stop_the_sweep(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_args: object) -> None:
+        msg = "cannot archive"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr("agent_ops.clean_stale_save.save", broken)
+    herdr = Herdr()
+    rows = [*row(rig.tmp), {**row(rig.tmp)[0], "pane_id": "w:2"}]
+    for _ in range(2):
+        sweep = sweep_at(rig.state, herdr, "uncommitted worktree changes", rig.at)
+        sweep.acc.hold.hold_pane("w:2", clean_stale_reap.LIVE_CHILD)
+        clean_stale_reap.reap_stale(sweep, rows, rig.hooks.build())
+        rig.at += STEP
+    assert herdr.closed == ["w:2"]
+    assert any(error.startswith("w:1:") for error in sweep.acc.errors)
+    assert rig.wt.is_dir()
+    assert "w:1" in clean_orphans.load_tracker(rig.state)
+
+
+def test_damaged_brief_file_rewritten_while_damaged_alerts_once(rig: Rig) -> None:
+    path = rig.state / "briefs" / "other.json"
+    path.parent.mkdir(exist_ok=True)
+    for text in ("{bad", "{worse"):
+        _ = path.write_text(text, encoding="utf-8")
+        rig.again()
+    assert len(rig.hooks.notices) == 1

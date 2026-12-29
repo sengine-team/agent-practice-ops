@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING
 
@@ -102,7 +103,8 @@ def alert_once(
     now = {
         key
         for key, body in found.items()
-        if key in told or notify(FALLBACK, key, body) is not False
+        # The queue drops a repeated key; a later recurrence needs its own.
+        if key in told or notify(FALLBACK, f"{key}:{time.time_ns()}", body) is not False
     }
     if now != told:
         with divisions.file_lock(marker):
@@ -172,9 +174,8 @@ def alert_damaged(state_dir: Path, notify: Callable[[str, str, str], object]) ->
     """Alert once while the store is unreadable, and say whether it is."""
     path, broken = state_dir / NAME, dict[str, str]()
     if damaged(state_dir):
-        stamp = path.stat().st_mtime_ns
-        broken[f"kept-store-damaged:{path}:{stamp}"] = (
-            f"agent-ops clean cannot read {path} (changed {stamp}). "
+        broken[f"kept-store-damaged:{path}"] = (
+            f"agent-ops clean cannot read {path} (changed {path.stat().st_mtime_ns}). "
             "Until it is repaired, stale panes with a recorded dispatch worktree stay "
             "open and no kept tree is retried; other stale panes still close."
         )
