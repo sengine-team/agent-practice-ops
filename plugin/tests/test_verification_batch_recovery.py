@@ -71,7 +71,10 @@ def _interrupt_after(patches: pytest.MonkeyPatch, checkpoint: str) -> None:
     patches.setattr(verification_batch.Batch, "record", interrupt)
 
 
-def _interrupt_worktree_cleanup(patches: pytest.MonkeyPatch) -> None:
+def _interrupt_worktree_cleanup(
+    patches: pytest.MonkeyPatch, removals: list[CommandResult]
+) -> None:
+    """Interrupt after a successful removal and keep each attempt's result."""
     finalize = dispatch_worktree_batch_finish.finalize_clean_merge
 
     def interrupt(
@@ -84,13 +87,24 @@ def _interrupt_worktree_cleanup(patches: pytest.MonkeyPatch) -> None:
     ) -> dispatch_worktree.IntegrateResult:
         def git_and_interrupt(args: Sequence[str]) -> CommandResult:
             result = git_run(args)
-            if args[2:4] == ["worktree", "remove"] and result.returncode == 0:
-                raise SystemExit(1)
+            if args[2:4] == ["worktree", "remove"]:
+                removals.append(result)
+                if result.returncode == 0:
+                    raise SystemExit(1)
             return result
 
         return finalize(record, oid, git_and_interrupt, state_dir, landed=landed)
 
     patches.setattr(dispatch_worktree_batch_finish, "finalize_clean_merge", interrupt)
+
+
+def _assert_interrupted(state: Path, removals: list[CommandResult]) -> None:
+    """Say what the pass did instead when it never reached the checkpoint."""
+    try:
+        outcomes = _integrate(state)
+    except SystemExit:
+        return
+    pytest.fail(f"not interrupted: {outcomes}; worktree removals: {removals}")
 
 
 @pytest.mark.parametrize(
@@ -139,13 +153,13 @@ def test_batch_retries_exact_push_before_publication(
         merge_holds.release_hold(hold.id, {}, state_dir=dispatch_state),
         merge_holds.Hold,
     )
+    removals: list[CommandResult] = []
     with monkeypatch.context() as patches:
         if checkpoint == "worktree-removed":
-            _interrupt_worktree_cleanup(patches)
+            _interrupt_worktree_cleanup(patches, removals)
         else:
             _interrupt_after(patches, checkpoint)
-        with pytest.raises(SystemExit):
-            _ = _integrate(dispatch_state)
+        _assert_interrupted(dispatch_state, removals)
 
     assert git(origin, "rev-parse", "master") == expected
     if diverged:
