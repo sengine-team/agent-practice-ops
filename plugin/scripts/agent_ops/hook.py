@@ -952,8 +952,11 @@ def _without_record(session: SessionState, session_id: str, run_id: str) -> None
         if session.paused_reason == held and first_notice(path):  # a second call
             line = f"agent-ops session {session_id} is held. {held}"
             AFTER_LOCKS.append(partial(_alert, line))
-        session.paused_reason = held
+        # An earlier pause keeps its own reason, so it outlasts this hold.
+        session.paused_reason = session.paused_reason or held
         return
+    if (session.paused_reason or "").endswith(_HELD_UNREAD):
+        session.paused_reason = None  # the record is gone: nothing left to wait for
     log_event("detach", run=run_id, session=session_id, reason="no record")
     session.run_id = None
 

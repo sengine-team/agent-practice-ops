@@ -164,3 +164,79 @@ def test_an_unreadable_run_folder_holds_instead_of_crashing(
     assert all("cannot be read" in reply for reply in replies)
     assert len(told) == 1
     assert session_of("s")[0] == run.id
+
+
+def _fail_locked_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail the read the hook makes under the run's lock, and only that one."""
+    read_any = runs._read_any  # pyright: ignore[reportPrivateUsage]  # that read
+    monkeypatch.setattr(
+        runs,
+        "_read_any",
+        lambda path: None if path.name == "run.json" else read_any(path),
+    )
+
+
+def _hold_once(monkeypatch: pytest.MonkeyPatch, cwd: Path, run_id: str) -> None:
+    """Bind session ``s`` and hold it on one failed read."""
+    with runs.locked_session("s") as saved:
+        saved.run_id = run_id
+    with monkeypatch.context() as patches:
+        _fail_locked_read(patches)
+        assert "cannot be read" in _tool("s", cwd, T + 1)
+    assert "cannot be read" in str(session_of("s")[1])
+
+
+def _lose(run_id: str, how: str) -> None:
+    record = paths.run_dir(run_id) / "run.json"
+    if how == "deleted":
+        record.unlink()
+    else:
+        _ = record.write_text("{", encoding="utf-8")
+
+
+@pytest.mark.parametrize("how", ["deleted", "damaged"])
+def test_a_run_lost_after_a_failed_read_frees_its_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    run = new_run()
+    _hold_once(monkeypatch, tmp_path, run.id)
+    _lose(run.id, how)
+
+    assert _tool("s", tmp_path, T + 2) == ""
+    assert session_of("s") == (None, None)
+
+
+def _paused_for_no_progress(run_id: str) -> None:
+    with runs.locked_session("s") as saved:
+        saved.run_id = run_id
+        saved.paused_reason = "no-progress"
+
+
+def test_a_failed_read_keeps_an_earlier_pause_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = new_run()
+    run.status = "paused"
+    runs.create_run(run)
+    _paused_for_no_progress(run.id)
+    with monkeypatch.context() as patches:
+        _fail_locked_read(patches)
+        assert denied(_tool("s", tmp_path, T + 1))
+
+    assert "no-progress" in _tool("s", tmp_path, T + 2)
+    assert session_of("s") == (run.id, "no-progress")
+
+
+@pytest.mark.parametrize("how", ["deleted", "damaged"])
+def test_an_earlier_pause_outlasts_a_lost_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    run = new_run()
+    _paused_for_no_progress(run.id)
+    with monkeypatch.context() as patches:
+        _fail_locked_read(patches)
+        _ = _tool("s", tmp_path, T + 1)
+    _lose(run.id, how)
+
+    assert denied(_tool("s", tmp_path, T + 2))
+    assert session_of("s") == (None, "no-progress")
