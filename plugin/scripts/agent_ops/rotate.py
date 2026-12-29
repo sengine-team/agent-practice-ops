@@ -132,20 +132,15 @@ def _nudge(leader: rotate_policy.Leader, reason: str) -> str:
     return f"queued nudge {leader.label} ({reason})"
 
 
-def _rotate_exhausted(
-    runner: Runner, leader: rotate_policy.Leader, opts: Rotation
-) -> str:
-    """Rotate a quota-exhausted desk onto another kind, writing a checkpoint if needed."""
-    return oversee_host.rotate_exhausted(runner, leader, _rotate, opts.relaunch)
-
-
 def _apply_one(
     runner: Runner,
     leader: rotate_policy.Leader,
     load: leader_load.LeaderLoad,
     opts: Rotation,
 ) -> str:
-    if exhausted := _rotate_exhausted(runner, leader, opts):
+    if exhausted := oversee_host.rotate_exhausted(
+        runner, leader, _rotate, opts.relaunch
+    ):
         return exhausted
     if early := leader_resume.preempt(runner, leader, opts.resume):
         return early
@@ -171,16 +166,6 @@ def _apply_one(
     return f"skipped {leader.label} ({leader.status}{note})"
 
 
-def run_rotation(
-    runner: Runner,
-    configured: Mapping[str, divisions.Division],
-    division: str | None,
-    opts: Rotation,
-) -> list[str]:
-    """Rotate eligible leaders, nudge large/4h ones, and hold ones with open work."""
-    return _run(runner, configured, division, opts)
-
-
 def run_handoff_rotation(
     runner: Runner,
     configured: Mapping[str, divisions.Division],
@@ -201,7 +186,7 @@ def run_handoff_rotation(
     ):
         return []
     tag = div.tag if div is not None else None
-    return _run(runner, configured, tag, Rotation(relaunch, handoff=request))
+    return run_rotation(runner, configured, tag, Rotation(relaunch, handoff=request))
 
 
 def _rotate_handoff(
@@ -217,12 +202,13 @@ def _rotate_handoff(
     return oversee_host.finish_handoff(runner, leader, _rotate, relaunch)
 
 
-def _run(
+def run_rotation(
     runner: Runner,
     configured: Mapping[str, divisions.Division],
     division: str | None,
     opts: Rotation,
 ) -> list[str]:
+    """Rotate eligible leaders, nudge large/4h ones, and hold ones with open work."""
     lines: list[str] = []
     request = opts.handoff
     targets = (

@@ -2548,10 +2548,18 @@ may_import = [
 consumers = [
     "agent_ops.desk_presence",
     "agent_ops.desk_sleep",
-    "agent_ops.desks",
     "agent_ops.hook",
     "agent_ops.oversee",
     "agent_ops.workspace_layout",
+]
+public = [
+    "plugin/scripts/agent_ops/oversee_herdr.py",
+    "plugin/scripts/agent_ops/oversee_host.py",
+    "plugin/scripts/agent_ops/oversee_target.py",
+    "plugin/scripts/agent_ops/oversee_workspace.py",
+    "plugin/scripts/agent_ops/rotate.py",
+    "plugin/scripts/agent_ops/rotate_herdr.py",
+    "plugin/scripts/agent_ops/rotation_stop.py",
 ]
 
 [[module]]
@@ -4268,7 +4276,6 @@ may_import = [
     "agent_ops.herdr_quota_text",
     "agent_ops.host_pin",
     "agent_ops.leader_guard",
-    "agent_ops.leader_lifecycle",
     "agent_ops.merge_hold_gate",
     "agent_ops.merge_holds",
     "agent_ops.message",

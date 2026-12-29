@@ -559,12 +559,6 @@
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 11
       },
-      "agent_ops.hook->agent_ops.leader_lifecycle": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 1
-      },
       "agent_ops.hook->agent_ops.message": {
         "accepted": "2026-12-20",
         "expires": "2027-03-20",
@@ -786,12 +780,6 @@
         "expires": "2027-03-20",
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 2
-      },
-      "agent_ops.oversee->agent_ops.leader_lifecycle": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 8
       },
       "agent_ops.oversee->agent_ops.quota_select": {
         "accepted": "2026-12-20",
@@ -1400,21 +1388,6 @@
         "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
         "value": 1
       },
-      "agent_ops.desks -> agent_ops.leader_lifecycle : plugin/scripts/agent_ops/oversee_target.py": {
-        "expires": "2027-03-13",
-        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
-        "value": 1
-      },
-      "agent_ops.desks -> agent_ops.leader_lifecycle : plugin/scripts/agent_ops/rotate_herdr.py": {
-        "expires": "2027-03-13",
-        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
-        "value": 1
-      },
-      "agent_ops.desks -> agent_ops.leader_lifecycle : plugin/scripts/agent_ops/rotation_stop.py": {
-        "expires": "2027-03-13",
-        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
-        "value": 1
-      },
       "agent_ops.desks -> agent_ops.message : plugin/scripts/agent_ops/message_delivery.py": {
         "expires": "2027-03-13",
         "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
@@ -1838,9 +1811,6 @@
       "agent_ops.hook -> agent_ops.landing : plugin/scripts/agent_ops/integrate.py": {
         "value": 1
       },
-      "agent_ops.hook -> agent_ops.leader_lifecycle : plugin/scripts/agent_ops/rotation_stop.py": {
-        "value": 1
-      },
       "agent_ops.hook -> agent_ops.message : plugin/scripts/agent_ops/message_guard.py": {
         "value": 1
       },
@@ -2178,18 +2148,6 @@
         "value": 1
       },
       "agent_ops.oversee -> agent_ops.interactive : plugin/scripts/agent_ops/interactive.py": {
-        "value": 1
-      },
-      "agent_ops.oversee -> agent_ops.leader_lifecycle : plugin/scripts/agent_ops/oversee_herdr.py": {
-        "value": 1
-      },
-      "agent_ops.oversee -> agent_ops.leader_lifecycle : plugin/scripts/agent_ops/oversee_target.py": {
-        "value": 1
-      },
-      "agent_ops.oversee -> agent_ops.leader_lifecycle : plugin/scripts/agent_ops/rotate.py": {
-        "value": 1
-      },
-      "agent_ops.oversee -> agent_ops.leader_lifecycle : plugin/scripts/agent_ops/rotate_herdr.py": {
         "value": 1
       },
       "agent_ops.oversee -> agent_ops.quota_select : plugin/scripts/agent_ops/quota_select.py": {
