@@ -25,6 +25,7 @@ from agent_ops import (
     clean_stale_guard,
     clean_stale_kept,
     clean_stale_save,
+    clean_stale_store,
     cleanup,
     cleanup_events,
 )
@@ -84,10 +85,13 @@ def _plan(sweep: Sweep, pid: str, reason: str, row: JsonObject) -> _Plan | None:
     rec = clean_idle.dispatch_record_for_pane(ctx, row, agent, launch_id=did)
     if rec is None or not rec.repo or not Path(rec.worktree).is_dir():
         return None
-    if clean_stale_guard.batched(rec, sweep.env.hold.git):
+    # An unreadable store could not record the close, so nothing is closed.
+    state = sweep.env.hold.state_dir
+    if clean_stale_guard.batched(rec, sweep.env.hold.git) or clean_stale_store.damaged(
+        state
+    ):
         return None
     # Read the briefs again: one filed after the sweep began still protects work.
-    state = sweep.env.hold.state_dir
     if not cleanup_events.briefs_readable(state):
         return None
     waiting = clean_receipt.waiting_briefs(state)
@@ -124,9 +128,11 @@ def _save_work(sweep: Sweep, plan: _Plan) -> tuple[bool, str]:
     return True, found.ref
 
 
-def _finish(sweep: Sweep, plan: _Plan, ref: str, hooks: ReapHooks) -> None:
+def _finish(
+    sweep: Sweep, plan: _Plan, item: clean_stale_store.Kept, hooks: ReapHooks
+) -> None:
     rec = plan.rec
-    if rec is None or sweep.opts.dry_run:
+    if rec is None:
         return
     hold = sweep.env.hold
     evidence = clean_stale_guard.Evidence(
@@ -140,23 +146,24 @@ def _finish(sweep: Sweep, plan: _Plan, ref: str, hooks: ReapHooks) -> None:
     clean_stale_guard.wait_for_exit(Path(rec.worktree))
     if why := clean_stale_guard.remove(rec, evidence):
         sweep.acc.errors.append(f"{plan.pid}: {why}")
-        kept = clean_stale_kept.Kept(rec.dispatch_id, ref, plan.saved)
-        clean_stale_kept.keep(hold.state_dir, rec, kept, why=why, notify=hooks.notify)
+        clean_stale_kept.keep(hold.state_dir, rec, item, why=why, notify=hooks.notify)
         return
-    if ref and rec.division:
-        body = (
-            f"agent-ops clean closed stale worker pane {plan.pid} for {rec.dispatch_id} "
-            f"({plan.reason}; agent gone over 5 minutes) and removed {rec.worktree}. "
-            f"Work saved at {ref} in {rec.repo}; restore with "
-            f"`git -C {rec.repo} worktree add <dir> {ref}`."
-        )
-        _ = hooks.notify(rec.division, f"clean-reap:{rec.dispatch_id}", body)
+    how = (
+        f"closed stale worker pane {plan.pid} for {rec.dispatch_id} "
+        f"({plan.reason}; agent gone over 5 minutes) and removed {rec.worktree}"
+    )
+    clean_stale_kept.report_removed(
+        hold.state_dir, rec, item, how=how, notify=hooks.notify
+    )
 
 
 def _act(sweep: Sweep, plan: _Plan, hooks: ReapHooks) -> None:
     ok, ref = _save_work(sweep, plan)
     if not ok:
         return
+    item, state = None, sweep.env.hold.state_dir
+    if plan.rec is not None and not sweep.opts.dry_run:
+        item = clean_stale_store.begin(state, plan.rec, ref, plan.saved)
     if plan.groups:
         if sweep.opts.dry_run:
             plan.notes.append(f"would terminate process groups {plan.groups}")
@@ -170,7 +177,10 @@ def _act(sweep: Sweep, plan: _Plan, hooks: ReapHooks) -> None:
     if clean_dirty.attempt_close(sweep, plan.pid, why):
         hold.held[:] = [p for p in hold.held if p != plan.pid]
         _ = hold.reasons.pop(plan.pid, None)
-        _finish(sweep, plan, ref, hooks)
+        if item is not None:
+            _finish(sweep, plan, item, hooks)
+    elif item is not None:
+        clean_stale_store.put(state, item.dispatch, None)
 
 
 def _follow_up(sweep: Sweep, hooks: ReapHooks) -> None:

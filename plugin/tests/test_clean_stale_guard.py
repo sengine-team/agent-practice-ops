@@ -11,11 +11,13 @@ from agent_ops import (
     clean_archive,
     clean_orphans,
     clean_stale_reap,
+    clean_stale_store,
     dispatch_worktree,
     merge_holds,
     verification_batch,
 )
 from agent_ops.commands import make_runner
+from test_clean_stale_kept import Rig, busy
 from test_clean_stale_reap import (
     DID,
     Herdr,
@@ -29,6 +31,7 @@ from test_clean_stale_reap import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from contextlib import AbstractContextManager
     from pathlib import Path
 
     from agent_ops.clean_sweep import Sweep
@@ -200,3 +203,57 @@ def test_worktree_detached_before_saving_is_kept(tmp_path: Path) -> None:
     sweep, _ = _reap(tmp_path)
     assert any("not on its branch" in e for e in sweep.acc.errors)
     _kept(tmp_path)
+
+
+def test_file_written_while_waiting_for_the_hold_lock_is_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = Rig(tmp_path)
+    real = merge_holds.hold_lock
+
+    def late(path: Path) -> AbstractContextManager[None]:
+        _ = (rig.wt / "late.txt").write_text("late", encoding="utf-8")
+        return real(path)
+
+    monkeypatch.setattr(merge_holds, "hold_lock", late)
+    _ = rig.close()
+    assert (rig.wt / "late.txt").is_file()
+
+
+def test_corrupt_store_is_preserved_and_alerted_once(tmp_path: Path) -> None:
+    rig = Rig(tmp_path)
+    _ = (rig.state / "clean-stale-kept.json").write_text("{bad", encoding="utf-8")
+    herdr = Herdr()
+    for _ in range(3):
+        found = sweep_at(rig.state, herdr, "uncommitted worktree changes", rig.at)
+        clean_stale_reap.reap_stale(found, row(rig.tmp), rig.hooks.build())
+        rig.at += clean_orphans.STALE_AGENT_SECONDS
+    assert herdr.closed == []
+    clean_stale_store.put(rig.state, DID, None)
+    assert (rig.state / "clean-stale-kept.json").read_text(encoding="utf-8") == "{bad"
+    assert [division for division, _, _ in rig.hooks.notices] == ["oversee"]
+
+
+def test_damaged_brief_file_raises_one_alert_per_damage(tmp_path: Path) -> None:
+    rig = Rig(tmp_path)
+    path = rig.state / "briefs" / "other.json"
+    path.parent.mkdir(exist_ok=True)
+    for _ in range(2):
+        _ = path.write_text("{bad", encoding="utf-8")
+        rig.again()
+        rig.again()
+        _ = path.write_text("[]", encoding="utf-8")
+        rig.again()
+    assert [division for division, _, _ in rig.hooks.notices] == ["oversee"] * 2
+    assert all(str(path) in body for _, _, body in rig.hooks.notices)
+
+
+def test_waits_for_an_exiting_process_without_the_hold_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = Rig(tmp_path)
+    free = busy(monkeypatch, rig, [2])
+    assert rig.close() == []
+    assert free == [True, True]
+    assert not rig.wt.exists()
+    assert rig.status() == "reaped"

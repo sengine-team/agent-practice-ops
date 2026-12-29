@@ -41,9 +41,7 @@ RUN_BRANCH = f"run/{RUN}/integration"
 
 @pytest.fixture
 def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Rig:
-    monkeypatch.setattr(
-        "agent_ops.clean_stale_guard.EXIT_WAIT_SECONDS", 0.0, raising=False
-    )
+    monkeypatch.setattr("agent_ops.clean_stale_guard.EXIT_WAIT_SECONDS", 0.0)
     return Rig(tmp_path)
 
 

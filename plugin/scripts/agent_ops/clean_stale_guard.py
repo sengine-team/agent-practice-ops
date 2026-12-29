@@ -29,6 +29,8 @@ if TYPE_CHECKING:
 # How long to let the closed pane's shell and its children exit.
 EXIT_WAIT_SECONDS = 5.0
 _POLL_SECONDS = 0.1
+# The one blocker that goes away by itself, so a kept tree may be retried.
+BUSY = "a process is working in the worktree"
 
 
 def batched(rec: DispatchWorktree, git: Runner) -> bool:
@@ -89,7 +91,7 @@ def _in_use(rec: DispatchWorktree, ev: Evidence) -> str:
     proc = cleanup_git.proc_cwds()
     cwds = None if proc is None else (*proc, *live.cwds)
     if cleanup_git.path_busy(Path(rec.worktree), cwds):
-        return "a process is working in the worktree"
+        return BUSY
     return ""
 
 
@@ -150,6 +152,9 @@ def remove(rec: DispatchWorktree, ev: Evidence) -> str:
         locks.enter_context(merge_holds.hold_lock(store))
         if _claims(rec, ev) != seen:
             return f"kept {rec.worktree}: a record, hold or brief changed"
+        # Waiting for that lock can take long enough for a late write.
+        if why := _changed(rec, ev):
+            return f"kept {rec.worktree}: {why}"
         args = ["worktree", "remove", "--force", rec.worktree]
         if clean_archive.run_git(args, rec.repo) is None:
             return f"could not remove {rec.worktree}"

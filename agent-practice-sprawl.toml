@@ -207,6 +207,7 @@ consumers = [
     "agent_ops.clean_evidence",
     "agent_ops.clean_idle",
     "agent_ops.clean_pane_retirement",
+    "agent_ops.clean_stale_store",
     "agent_ops.cleanup",
     "agent_ops.cleanup_gone",
     "agent_ops.cleanup_prune",
@@ -814,6 +815,7 @@ consumers = [
     "agent_ops.clean_evidence",
     "agent_ops.clean_idle",
     "agent_ops.clean_stale_kept",
+    "agent_ops.clean_stale_store",
     "agent_ops.cli",
     "agent_ops.codex_hook_incidents",
     "agent_ops.codex_launch",
@@ -1522,6 +1524,7 @@ consumers = [
     "agent_ops.clean_pane_retirement",
     "agent_ops.clean_stale_guard",
     "agent_ops.clean_stale_kept",
+    "agent_ops.clean_stale_store",
     "agent_ops.cleanup",
     "agent_ops.cleanup_gone",
     "agent_ops.cleanup_guard",
@@ -7074,6 +7077,20 @@ owns = "Retrying worktrees kept after their pane closed, telling the lead once, 
 capabilities = [
 ]
 consumers = []
+
+[[module]]
+name = "agent_ops.clean_stale_store"
+paths = ["plugin/scripts/agent_ops/clean_stale_store.py"]
+tests = [
+    "plugin/tests/test_clean_stale_guard.py",
+    "plugin/tests/test_clean_stale_kept.py",
+]
+budget_lines = 148
+reason = "Storing entries and sending alerts once is separate from retrying; agent_ops.clean_stale_kept has no room. Budget is the measured size plus about 15%."
+owns = "Storing stale worktrees being closed and remembering which alerts were sent."
+capabilities = [
+]
+consumers = ["agent_ops.clean_stale_kept"]
 
 [[module]]
 name = "tests.cleanup-kept"

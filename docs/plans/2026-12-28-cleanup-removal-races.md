@@ -41,10 +41,11 @@ removal is not seen.
 | --- | --- |
 | Worktree reaper and branch pruning | Pending batch members count as in use. An unreadable ledger skips the repository. Reaped records are written under its lock after a fresh read. |
 | Records with no worktree | A pending batch member stays open, as does every record of a repository with an unreadable ledger. |
-| Stale reaper | Skips batch members. Removes only if the record, holds, briefs, fence, batch, live agents, process directories, branch, commit, files and status still match. A failed removal leaves the record open. |
+| Stale reaper | Skips batch members. Removes only if the record, holds, briefs, fence, batch, live agents, process directories, branch, commit, files and status still match. The check runs again after the merge-hold lock is taken. A failed removal leaves the record open. |
 | Host cleanup | Each removal and each prune reads the dispatch ledger, batch ledger, briefs and holds under the repository's lock. |
 | `briefs_readable` | An entry that does not decode makes the briefs unreadable. The clean sweep alerts `oversee` once for each damage to a file. |
-| Kept stale worktrees | The reaper waits up to 5 seconds, with no lock held, for processes to leave. A tree kept for any reason is stored in `clean-stale-kept.json`, retried by later sweeps and reported to its lead once. A changed tree is archived again and waits one more sweep. |
+| Kept stale worktrees | The reaper stores an entry in `clean-stale-kept.json` before it closes a pane, then waits up to 5 seconds, with no lock held, for processes to leave. A tree is retried only if a lingering process was the sole blocker, the record is still `active` with the same worktree and branch, and the saved state is unchanged. Every other kept tree is reported once and left to the lead. A changed tree is archived once and the notice names the new ref. |
+| Kept-tree notices | A division with no desk sends to `oversee`. A notice that does not send stays in the store, including the archive ref of a removed tree. An unreadable store is left untouched, `oversee` is alerted once and no stale pane is closed. |
 | Nested repositories | The stale reaper, worktree reaper and host cleanup keep a tree with a `.git` below its top folder, including submodules. |
 | Run batch members | A member protects its recorded and conventional run worktree and branch. |
 
@@ -53,6 +54,9 @@ ledger, so no git call is made for it.
 
 An open hold or brief keeps a stale worktree unless the auto-reap rule, read again under
 the lock, still proves a successor or a landed branch.
+
+The last recheck and `git worktree remove` are separate steps, so a write landing between
+them is still lost.
 
 Host cleanup needs the protection. It removes clean, merged workspaces, and a member of a
 pending verification batch is exactly that after its merge.
@@ -73,6 +77,7 @@ pending verification batch is exactly that after its merge.
 - `plugin/tests/test_clean_pane_refusals.py` (new)
 - `plugin/scripts/agent_ops/clean_stale_save.py` (new)
 - `plugin/scripts/agent_ops/clean_stale_kept.py` (new)
+- `plugin/scripts/agent_ops/clean_stale_store.py` (new)
 - `plugin/scripts/agent_ops/cleanup_nested.py` (new)
 - `plugin/scripts/agent_ops/cleanup_branches.py`
 - `plugin/scripts/agent_ops/cleanup_worktree_eval.py`
@@ -90,7 +95,8 @@ pending verification batch is exactly that after its merge.
 No existing cap, exception, baseline or threshold changes.
 
 - **New modules:** `agent_ops.cleanup_guard`, `agent_ops.clean_stale_guard`
-  (`clean_stale_guard.py` and `clean_stale_save.py`) and `agent_ops.clean_stale_kept`.
+  (`clean_stale_guard.py` and `clean_stale_save.py`), `agent_ops.clean_stale_kept` and
+  `agent_ops.clean_stale_store`.
 - **Added to `agent_ops.cleanup`:** `cleanup_nested.py`.
 - **New test charters:** `tests.cleanup-guard` and `tests.cleanup-kept`.
 - **Edges into `cleanup_guard`:** from `cleanup`, `cleanup_gone`, `host_clean` and
@@ -99,8 +105,10 @@ No existing cap, exception, baseline or threshold changes.
   `merge_holds`.
 - **Edges out of `clean_stale_guard`:** `clean_evidence`, `cleanup`, `cleanup_guard`,
   `cleanup_state`, `commands`, `dispatch_worktree` and `merge_holds`.
-- **Edges out of `clean_stale_kept`:** `clean_stale_guard`, `cleanup_state`, `commands`,
-  `dispatch_worktree` and `divisions`.
+- **Edges out of `clean_stale_kept`:** `clean_stale_guard`, `clean_stale_save`,
+  `clean_stale_store`, `cleanup_state` and `dispatch_worktree`.
+- **Edges out of `clean_stale_store`:** `clean_archive`, `dispatch_worktree`, `divisions` and
+  `tools`.
 - **Other new edge:** `cleanup_state` to `brief_records`.
 - **Consumer and test lists:** updated to match those edges and tests.
 
@@ -110,7 +118,7 @@ All module names above are in the `agent_ops` namespace.
 
 | Item | Budget | Planned | Over by | Reason |
 | --- | --- | --- | --- | --- |
-| New modules or packages | 3 | 3 | 0 | The shared locked read and the stale recheck import opposite sides of `agent_ops.cleanup`. Retrying kept trees is a separate job from checking them. |
+| New modules or packages | 4 | 4 | 0 | The shared locked read and the stale recheck import opposite sides of `agent_ops.cleanup`. Retrying kept trees is a separate job from checking them. The store is a fourth module because the retry module would exceed its 175 lines. |
 | New external services or daemons | 0 | 0 | 0 | Runs inside the existing sweeps. |
 | New protocols or wire formats | 0 | 0 | 0 | No stored data changes. |
 | New abstraction layers or wrappers around a framework | 0 | 0 | 0 | Plain functions over the existing locks and stores. |
