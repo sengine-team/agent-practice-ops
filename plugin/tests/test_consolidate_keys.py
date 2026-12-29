@@ -128,3 +128,21 @@ def test_sprawl_intake_handoffs_have_no_key(title: str) -> None:
     item = replace(_HANDOFF, id="garden-sprawl-0", title=title)
 
     assert handoff_key(item) is None
+
+
+def test_ready_work_cause_key_includes_fingerprint() -> None:
+    first = replace(
+        _BRIEF,
+        title="Ready-work check fd15facb6963 disposition",
+        summary="ready-work:agent-practice:fd15facb6963",
+    )
+    second = replace(
+        first,
+        title="Ready-work check ef86756e004e disposition",
+        summary="ready-work:agent-practice:ef86756e004e",
+    )
+    assert brief_key(first) != brief_key(second)
+    for keyless in (first, second):
+        key = brief_key(replace(keyless, summary="body"))
+        assert key is not None
+        assert key.digest == "64e55b53fab95628a00ca5e8"

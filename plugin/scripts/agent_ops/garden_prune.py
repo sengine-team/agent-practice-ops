@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import (
     brief_records,
+    briefs,
     consolidate,
     divisions,
     garden_prune_decisions,
@@ -252,6 +253,7 @@ def run_upkeep(
         briefs_kept += b_kept
         briefs_stale += b_stale
         stale_pairs.extend(b_items)
+    stale_pairs.extend(briefs.unreadable_archives(state_dir, allowed_divisions))
     dec = garden_prune_decisions.prune_decisions(
         state_dir, now, policy, allowed_divisions
     )

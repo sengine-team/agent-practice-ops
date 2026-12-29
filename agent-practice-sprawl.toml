@@ -2759,6 +2759,7 @@ owns = "Set retention policy, prune briefs, run record pruning and summarize sta
 capabilities = []
 may_import = [
     "agent_ops.brief_records",
+    "agent_ops.briefs",
     "agent_ops.consolidate",
     "agent_ops.divisions",
     "agent_ops.garden_prune_records",
@@ -7302,6 +7303,7 @@ public = [
 name = "agent_ops.ready_evidence"
 paths = [
     "plugin/scripts/agent_ops/ready_work_evidence.py",
+    "plugin/scripts/agent_ops/ready_work_receipts.py",
     "plugin/scripts/agent_ops/ready_work_sources.py",
 ]
 tests = [
@@ -7758,6 +7760,7 @@ consumers = [
     "agent_ops.garden",
     "agent_ops.garden_docs",
     "agent_ops.garden_host",
+    "agent_ops.garden_prune",
     "agent_ops.garden_report",
     "agent_ops.handoffs",
     "agent_ops.merge_hold_gate",
