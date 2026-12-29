@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from agent_ops import clean_sessions, paths
 
 if TYPE_CHECKING:
-    from agent_ops.brief_codec import Brief
+    from agent_ops.briefs import Brief
 
 READ_ONLY_MODES = frozenset({"investigate", "review"})
 

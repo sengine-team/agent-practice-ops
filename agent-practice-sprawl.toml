@@ -6134,6 +6134,7 @@ name = "agent_ops.parallel_cli"
 paths = [
     "plugin/scripts/agent_ops/cli_io.py",
     "plugin/scripts/agent_ops/cli_parallel.py",
+    "plugin/scripts/agent_ops/notice_settle.py",
     "plugin/scripts/agent_ops/scope_admission.py",
     "plugin/scripts/agent_ops/scope_publish.py",
     "plugin/scripts/agent_ops/scope_review.py",
@@ -6153,6 +6154,7 @@ may_import = [
     "agent_ops.base",
     "agent_ops.briefs",
     "agent_ops.claims",
+    "agent_ops.clean_evidence",
     "agent_ops.commands",
     "agent_ops.decisions",
     "agent_ops.desks",
@@ -8741,6 +8743,7 @@ consumers = [
     "agent_ops.clean_pane_retirement",
     "agent_ops.clean_stale_guard",
     "agent_ops.dispatch_retirement",
+    "agent_ops.parallel_cli",
 ]
 public = [
     "plugin/scripts/agent_ops/clean_checkout.py",
