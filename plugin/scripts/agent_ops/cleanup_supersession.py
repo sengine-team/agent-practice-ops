@@ -7,9 +7,6 @@ from typing import TYPE_CHECKING
 
 from agent_ops import cleanup_abandon, cleanup_proofs
 from agent_ops.cleanup_proofs import (
-    AbandonmentProof as AbandonmentProof,
-)
-from agent_ops.cleanup_proofs import (
     CleanupProofs as CleanupProofs,
 )
 from agent_ops.cleanup_proofs import (
