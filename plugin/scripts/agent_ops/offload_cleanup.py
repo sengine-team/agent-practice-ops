@@ -62,7 +62,7 @@ def _take_leftover(
 def no_nested_command(dest: str) -> str:
     """Exit 3 on a nested ``.git`` below ``dest``, 4 when the search itself fails.
 
-    An empty regular ``.git`` file does not count, as in ``cleanup_nested``.
+    An empty regular ``.git`` file does not count, as in ``holds_nested_repo``.
     """
     return (
         f"{{ found=$(find {dest} -mindepth 2 -name .git "

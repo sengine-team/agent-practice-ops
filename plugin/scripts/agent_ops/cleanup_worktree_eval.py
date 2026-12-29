@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 from agent_ops import (
     cleanup_branches,
     cleanup_git,
-    cleanup_nested,
     cleanup_prune,
     cleanup_recheck,
     dirty_report,
@@ -74,7 +73,7 @@ def _do_reap(
     info: cleanup_git.RepoInfo, target: _ReapTarget, ctx: EvalContext, acc: SweepAcc
 ) -> None:
     sub = target.sub
-    if cleanup_nested.holds_nested_repo(sub.worktree):
+    if cleanup_git.holds_nested_repo(sub.worktree):
         acc.refused.append(f"{sub.ident}: holds a nested repository")
         return
     if ctx.apply:

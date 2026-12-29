@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops.cleanup_tmp import path_busy as path_busy
 from agent_ops.cleanup_tmp import proc_cwds as proc_cwds
+from agent_ops.dispatch_worktree_finish import holds_nested_repo as holds_nested_repo
 from agent_ops.dispatch_worktree_target import integration_branch
 
 if TYPE_CHECKING:

@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 import pytest
 from agent_ops import (
     briefs,
-    cleanup_nested,
+    cleanup_git,
     dispatch_worktree_store,
     offload_workspace,
     pipeline_git,
@@ -225,7 +225,7 @@ def test_only_an_empty_git_file_is_ignored(
         _ = git_path.write_text(
             "gitdir: elsewhere\n" if marker == "content" else "", encoding="utf-8"
         )
-    assert cleanup_nested.holds_nested_repo(tree) is kept
+    assert cleanup_git.holds_nested_repo(tree) is kept
     removed = offload_workspace.cleanup_workspaces(
         _host(repo), ssh=_local_ssh, now=time.time() + 60
     )
@@ -239,7 +239,7 @@ def test_an_unreadable_folder_keeps_a_local_tree(tmp_path: Path) -> None:
     closed.mkdir(parents=True)
     closed.chmod(0)
     try:
-        assert cleanup_nested.holds_nested_repo(tmp_path / "tree")
+        assert cleanup_git.holds_nested_repo(tmp_path / "tree")
     finally:
         closed.chmod(0o700)
 
@@ -258,13 +258,13 @@ def test_a_folder_that_vanishes_during_the_walk_is_ignored(
         return scandir(path)
 
     monkeypatch.setattr(os, "scandir", vanishing)
-    assert not cleanup_nested.holds_nested_repo(tmp_path / "tree")
+    assert not cleanup_git.holds_nested_repo(tmp_path / "tree")
 
 
 def test_nested_check_imports_first_in_a_fresh_process() -> None:
-    scripts = Path(cleanup_nested.__file__).parents[1]
+    scripts = Path(cleanup_git.__file__).parents[1]
     done = subprocess.run(
-        [sys.executable, "-c", "import agent_ops.cleanup_nested"],
+        [sys.executable, "-c", "import agent_ops.cleanup_git"],
         cwd=scripts,
         capture_output=True,
         text=True,

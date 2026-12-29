@@ -1088,7 +1088,6 @@ paths = [
     "plugin/scripts/agent_ops/cleanup_branch_checks.py",
     "plugin/scripts/agent_ops/cleanup_branches.py",
     "plugin/scripts/agent_ops/cleanup_git.py",
-    "plugin/scripts/agent_ops/cleanup_nested.py",
     "plugin/scripts/agent_ops/cleanup_sessions.py",
     "plugin/scripts/agent_ops/cleanup_tmp.py",
     "plugin/scripts/agent_ops/cleanup_tmp_evidence.py",

@@ -14,7 +14,6 @@ from agent_ops import (
     cleanup_git,
     cleanup_guard,
     cleanup_live,
-    cleanup_nested,
     dispatch_worktree,
     merge_holds,
 )
@@ -106,7 +105,7 @@ def _in_use(rec: DispatchWorktree, ev: Evidence) -> str:
 
 
 def _changed(rec: DispatchWorktree, ev: Evidence) -> str:
-    if cleanup_nested.holds_nested_repo(Path(rec.worktree)):
+    if cleanup_git.holds_nested_repo(Path(rec.worktree)):
         return clean_archive.kept_for_folder(rec.worktree)
     now = clean_archive.work_state(rec)
     if now is None or ev.saved is None:
