@@ -8,6 +8,8 @@ from graphlib import CycleError, TopologicalSorter
 from typing import TYPE_CHECKING
 
 from agent_ops import briefs, merge_holds
+from agent_ops.brief_store import division_file
+from agent_ops.jsontypes import loads_object
 from agent_ops.ready_work_sources import ReadySources
 from agent_ops.ready_work_sources import collect_sources as _sources
 
@@ -69,6 +71,61 @@ def _decisions(records: list[briefs.Brief]) -> list[tuple[briefs.Brief, list[str
     ]
 
 
+def _newest_receipts(lines: list[tuple[briefs.Brief, list[str]]]) -> dict[str, float]:
+    """When the newest ready-work receipt naming each item was filed."""
+    newest: dict[str, float] = {}
+    for brief, fields in lines:
+        if brief.is_ready_work:
+            item = fields[3]
+            newest[item] = max(newest.get(item, brief.created), brief.created)
+    return newest
+
+
+def _replaced(brief: briefs.Brief, item: str, newest: dict[str, float]) -> bool:
+    return brief.is_ready_work and brief.created < newest.get(item, brief.created)
+
+
+def _archived_briefs(division: str, root: Path) -> list[briefs.Brief] | None:
+    """The division's archived briefs, or None unless every record can be read."""
+    name = f"{division_file(division, root).stem}.jsonl"
+    try:
+        text = (root / "archive" / "briefs" / name).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return []
+    except (OSError, UnicodeError):
+        return None
+    found: list[briefs.Brief] = []
+    for line in filter(str.strip, text.split("\n")):
+        raw = loads_object(line)
+        brief = None if raw is None else briefs.brief_from_json(raw)
+        if brief is None:
+            return None
+        found.append(brief)
+    return found
+
+
+def _replacements(
+    division: str, root: Path, lines: list[tuple[briefs.Brief, list[str]]]
+) -> tuple[dict[str, float], bool]:
+    """Newest receipt per item, and whether the archive could confirm it.
+
+    Archived receipts only replace older lines. They never defer anything.
+    """
+    newest = _newest_receipts(lines)
+    if not any(
+        b.resolved is None and b.is_ready_work and not _replaced(b, f[3], newest)
+        for b, f in lines
+    ):
+        return newest, True
+    archived = _archived_briefs(division, root)
+    if archived is None:
+        return newest, False
+    own = [b for b in archived if b.division == division]
+    for item, created in _newest_receipts(_decisions(own)).items():
+        newest[item] = max(newest.get(item, created), created)
+    return newest, True
+
+
 def _classify_deferral(
     brief: briefs.Brief,
     fields: list[str],
@@ -102,12 +159,21 @@ def deferrals(division: str, root: Path, *, moment: float = 0.0) -> Deferrals:
     reasons = {f[1] for b, f in lines if b.resolved is None}
     evidence = _sources(records, reasons, root, division)
     kinds = ("handoff ", "blocker ", "brief ", "plan ", "garden fixes for ")
-    expired: dict[str, list[tuple[str, float]]] = defaultdict(list)
+    lines = [(b, f) for b, f in lines if f[3].startswith(kinds)]
+    newest, confirmed = _replacements(division, root, lines)
+    ended: dict[str, list[tuple[str, float, bool]]] = defaultdict(list)
     for brief, fields in lines:
         item = fields[3]
-        if not item.startswith(kinds):
+        if _replaced(brief, item, newest):
+            if brief.resolved is None:
+                ended[brief.id].append((item, newest[item], True))
             continue
         kind, src, ts = _classify_deferral(brief, fields, evidence)
+        if not confirmed and brief.is_ready_work and kind != "retry":
+            # Like other unreadable evidence, it neither holds work nor closes.
+            kind, ts = "retry", brief.created
+            retry[item] = max(retry.get(item, 0), ts)
+            continue
         if kind == "wait":
             waiting.add(item)
             continue
@@ -125,8 +191,8 @@ def deferrals(division: str, root: Path, *, moment: float = 0.0) -> Deferrals:
                     ref not in evidence.retired.get(reason, {}),
                 )
             )
-            expired[brief.id].append((item, max(ts, moment) if vanished else ts))
-    _retire_dispositions(records, expired, root, moment, (retry, resolved))
+            ended[brief.id].append((item, max(ts, moment) if vanished else ts, False))
+    _retire_dispositions(records, ended, root, moment, (retry, resolved))
     cyclic = _propagate(edges, waiting, dependents)
     for item in waiting:
         retry.pop(item, None)
@@ -136,7 +202,7 @@ def deferrals(division: str, root: Path, *, moment: float = 0.0) -> Deferrals:
 
 def _retire_dispositions(
     records: list[briefs.Brief],
-    expired: dict[str, list[tuple[str, float]]],
+    ended: dict[str, list[tuple[str, float, bool]]],
     root: Path,
     moment: float,
     epochs: tuple[dict[str, float], dict[str, float]],
@@ -146,14 +212,17 @@ def _retire_dispositions(
     retry, resolved = epochs
     # A standalone disposition can close once every line is a finished deferral.
     for brief in records:
-        ended = expired.get(brief.id, [])
-        if not all((ended, len(ended) == len(brief.summary.strip().splitlines()))):
+        done = ended.get(brief.id, [])
+        # The receipt's own key line is not a deferral.
+        count = len(brief.summary.strip().splitlines()) - bool(brief.ready_work_key)
+        if not all((done, len(done) == count)):
             continue
-        stamp = max(ts for _, ts in ended)
+        stamp = max(ts for _, ts, _ in done)
         if briefs.resolve_brief(brief.id, now=stamp, state_dir=root):
-            for item, ts in ended:
-                retry[item] = max(retry.get(item, 0), ts)
-                resolved[item] = max(resolved.get(item, 0), stamp)
+            for item, ts, replaced in done:
+                if not replaced:
+                    retry[item] = max(retry.get(item, 0), ts)
+                    resolved[item] = max(resolved.get(item, 0), stamp)
 
 
 def ready_work_keys(division: str, state_dir: Path) -> set[str]:

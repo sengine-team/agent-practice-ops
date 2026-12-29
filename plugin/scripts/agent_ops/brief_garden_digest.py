@@ -33,7 +33,7 @@ def _collapse_findings(findings: list[str]) -> list[str]:
 
 
 def _collapse_superseded(items: list[Brief]) -> tuple[list[Brief], dict[str, int]]:
-    """Keep the newest ready-work brief per division and one copy of each deferral.
+    """Keep the newest ready-work brief per division and key, and one of each deferral.
 
     Each dispatch keeps its own deferral record, because its merge looks it up by
     run ID, so identical ones are folded here instead of in the store.
@@ -42,7 +42,11 @@ def _collapse_superseded(items: list[Brief]) -> tuple[list[Brief], dict[str, int
     owner: dict[tuple[str, ...], str] = {}
     for brief in sorted(items, key=lambda b: b.created, reverse=True):
         if brief.is_ready_work:
-            key: tuple[str, ...] = ("ready", brief.division)
+            key: tuple[str, ...] = (
+                "ready",
+                brief.division,
+                brief.ready_work_key or "",
+            )
         elif brief.is_integration_blocker:
             summary = " ".join(brief.summary.split())
             key = ("deferral", brief.division, brief.repo, brief.title, summary)

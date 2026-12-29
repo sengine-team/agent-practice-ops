@@ -6,7 +6,14 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
-from agent_ops import briefs, desk_ready, divisions, ready_work_sources
+from agent_ops import (
+    briefs,
+    desk_ready,
+    desk_ready_snapshot,
+    divisions,
+    garden_prune,
+    ready_work_sources,
+)
 from agent_ops import guards_evidence as ev
 from agent_ops import guards_ready_ack as ack
 from agent_ops import ready_work_evidence as ready
@@ -235,3 +242,134 @@ def test_stale_deferrals_use_retirement_timestamps_for_reconsider() -> None:
     assert evidence.reconsider["handoff h-prereq"] == 600.0
     assert evidence.reconsider["handoff h-cap"] == 900.0
     assert evidence.reconsider["handoff h-worker"] == 900.0
+
+
+ITEM_I, ITEM_J = "handoff h-i", "handoff h-j"
+RECEIPT_KEY = f"ready-work:{DIV}:abc123def456"
+
+
+def _file(root, summary, now, title="Ready-work check t", severity="decision"):
+    item = briefs.BriefInput(DIV, title, summary, severity, notify=False)
+    return briefs.add_brief(item, now=now, state_dir=root)
+
+
+def _blocker(root, name):
+    return _file(root, "open", NOW - 100, title=name, severity="blocker")
+
+
+def _defer(blocker, *items):
+    return "\n".join(f"defer dependency {blocker.id} {item}" for item in items)
+
+
+def _keyed(root, fingerprint, lines, now):
+    return _file(root, f"ready-work:{DIV}:{fingerprint}\n{lines}", now)
+
+
+def _row(root, brief):
+    rows = briefs.list_briefs(DIV, state_dir=root, include_resolved=True)
+    return next((b for b in rows if b.id == brief.id), None)
+
+
+def test_newer_receipt_replaces_older_deferral_for_the_same_item(tmp_path):
+    root = tmp_path / "state"
+    b1, b2 = _blocker(root, "one"), _blocker(root, "two")
+    _keyed(root, "a" * 12, _defer(b1, ITEM_I), NOW)
+    newer = _keyed(root, "b" * 12, _defer(b2, ITEM_I), NOW + 1)
+    assert briefs.resolve_brief(b2.id, now=NOW + 2, state_dir=root)
+
+    for moment in (NOW + 3, NOW + 4):
+        evidence = ready.deferrals(DIV, root, moment=moment)
+        assert ITEM_I not in evidence.waiting
+        assert _row(root, newer).resolved is not None
+
+
+def test_item_only_in_older_receipt_still_waits(tmp_path):
+    root = tmp_path / "state"
+    b1 = _blocker(root, "one")
+    _keyed(root, "a" * 12, _defer(b1, ITEM_I), NOW)
+    _keyed(root, "b" * 12, _defer(b1, ITEM_J), NOW + 1)
+    assert ready.deferrals(DIV, root).waiting == {ITEM_I, ITEM_J}
+
+
+def test_keyed_receipt_auto_closes_when_all_defers_end(tmp_path):
+    root = tmp_path / "state"
+    done = _keyed(root, "a" * 12, "defer capacity q-gone handoff h-c", NOW)
+    prose = _keyed(root, "b" * 12, "why\ndefer capacity q-gone handoff h-d", NOW)
+    blocker = _blocker(root, "one")
+    old = _keyed(root, "c" * 12, _defer(blocker, ITEM_I), NOW)
+    _keyed(root, "d" * 12, _defer(blocker, ITEM_I), NOW + 5)
+
+    evidence = ready.deferrals(DIV, root, moment=NOW + 9)
+
+    assert _row(root, done).resolved == NOW + 9
+    assert _row(root, prose).resolved is None
+    assert _row(root, old).resolved == NOW + 5
+    assert evidence.waiting == {ITEM_I}
+    assert ITEM_I not in evidence.reconsider
+    assert ITEM_I not in evidence.resolved
+
+
+def _replaced_then_archived(root):
+    """X defers i and j, Y defers i, then Y is resolved and archived."""
+    blocker = _blocker(root, "one")
+    older = _keyed(root, "a" * 12, _defer(blocker, ITEM_I, ITEM_J), NOW)
+    newer = _keyed(root, "b" * 12, _defer(blocker, ITEM_I), NOW + 1)
+    assert briefs.resolve_brief(newer.id, now=NOW + 2, state_dir=root)
+    assert garden_prune.run_upkeep(root, now=NOW + 3).briefs_archived == 1
+    assert _row(root, newer) is None
+    return older, root / "archive" / "briefs" / f"{DIV}.jsonl"
+
+
+def test_archived_receipt_keeps_older_line_replaced(tmp_path):
+    root = tmp_path / "state"
+    older, _ = _replaced_then_archived(root)
+    evidence = ready.deferrals(DIV, root, moment=NOW + 4)
+    assert evidence.waiting == {ITEM_J}
+    assert _row(root, older).resolved is None
+
+
+def test_archived_receipt_never_defers_by_itself(tmp_path):
+    root = tmp_path / "state"
+    _, archive = _replaced_then_archived(root)
+    row = json.loads(archive.read_text(encoding="utf-8"))
+    row["resolved"] = None
+    row["summary"] += "\ndefer dependency b-x handoff h-only-archived"
+    archive.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    evidence = ready.deferrals(DIV, root)
+    assert evidence.waiting == {ITEM_J}
+    assert "handoff h-only-archived" not in evidence.reconsider
+
+
+@pytest.mark.parametrize("damage", [b"{", b"[]\n", b"\xff\n", None])
+def test_unreadable_archive_holds_nothing_and_closes_nothing(tmp_path, damage):
+    root = tmp_path / "state"
+    older, archive = _replaced_then_archived(root)
+    if damage is None:
+        archive.unlink()
+        archive.mkdir()
+    else:
+        archive.write_bytes(archive.read_bytes() + damage)
+
+    evidence = ready.deferrals(DIV, root, moment=NOW + 4)
+
+    assert evidence.waiting == frozenset()
+    assert evidence.reconsider == dict.fromkeys((ITEM_I, ITEM_J), NOW)
+    assert _row(root, older).resolved is None
+
+
+def test_archive_is_not_read_without_a_replaceable_line(tmp_path, monkeypatch):
+    root = tmp_path / "state"
+    _file(root, _defer(_blocker(root, "one"), ITEM_I), NOW, title="Owner hold")
+    monkeypatch.setattr(ready, "_archived_briefs", Mock(side_effect=AssertionError))
+    assert ready.deferrals(DIV, root).waiting == {ITEM_I}
+
+
+def test_wake_body_keeps_one_exact_key():
+    fingerprint = RECEIPT_KEY.rsplit(":", 1)[1]
+    body = desk_ready._format_wake_body(DIV, fingerprint, (ITEM_I,))
+    assert desk_ready_snapshot.exact_snapshot(body, DIV) == (
+        RECEIPT_KEY,
+        frozenset({ITEM_I}),
+    )
+    assert f"`Ready-work check {fingerprint} ...`" in body
+    assert "put the key alone on its first line" in body

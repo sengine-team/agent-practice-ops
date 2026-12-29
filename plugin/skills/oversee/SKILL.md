@@ -70,8 +70,10 @@ Each configured repo group (e.g. `books:ovr`, `pd:ovr`, `se:ovr`, `ap:ovr`, `lgs
 - **Continuous pickup:** While your division is on, check handoffs, the ready backlog, and the garden digest. Dispatch authorized work, follow up as workers finish, close completed items, and respect holds. Continue until the queue is empty or the division is paused.
 - **Ready-work checks:** Account for each item in the notice. Cite active work with
   `handoff ack --dispatched ID` and exact file holds with `--hold ID`. For each other
-  waiting item, put one line in an open division decision brief, using
-  `defer REASON REFERENCE ITEM`. Copy ITEM exactly from the notice's Ready item IDs.
+  waiting item, record it in an open division decision brief titled
+  `Ready-work check <fingerprint> ...`. Put the notice's `ready-work:<division>:<fingerprint>`
+  key alone on the first line, without backticks, then one
+  `defer REASON REFERENCE ITEM` line per waiting item. Copy ITEM exactly from the notice's Ready item IDs.
   Use `dependency` with an unfinished handoff or blocker, `capacity` with an admitted
   queue ID, `authority` with an open decision, or `worker` with an active build.
   Explain what will unblock the item. Recheck when that record changes. Preserve

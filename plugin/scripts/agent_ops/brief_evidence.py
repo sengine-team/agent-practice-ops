@@ -96,7 +96,10 @@ def work_evidence(state_dir: Path | None = None) -> WorkEvidence:
 
 
 def retire_ready_work(existing: list[Brief], created: Brief) -> list[Brief]:
-    """Resolve the open ready-work briefs in the division that ``created`` supersedes."""
+    """Resolve older open ready-work receipts that ``created`` supersedes.
+
+    A keyed receipt yields only to the same key. A keyless one yields to any newer.
+    """
     if not created.is_ready_work:
         return existing
     return [
@@ -105,6 +108,7 @@ def retire_ready_work(existing: list[Brief], created: Brief) -> list[Brief]:
         and b.division == created.division
         and b.is_ready_work
         and b.created <= created.created
+        and b.ready_work_key in (None, created.ready_work_key)
         else b
         for b in existing
     ]

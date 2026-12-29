@@ -85,8 +85,17 @@ class Brief:
 
     @property
     def is_ready_work(self) -> bool:
-        """A ready-work deferral; the newest one in a division supersedes the rest."""
+        """The title marks a ready-work receipt."""
         return self.title.startswith(READY_WORK_PREFIX)
+
+    @property
+    def ready_work_key(self) -> str | None:
+        """A receipt's first line, when it is exactly its division's snapshot key."""
+        if not self.is_ready_work:
+            return None
+        first = self.summary.partition("\n")[0].strip()
+        key = rf"ready-work:{re.escape(self.division)}:[0-9a-f]{{12}}"
+        return first if re.fullmatch(key, first) else None
 
     @property
     def is_integration_blocker(self) -> bool:

@@ -25,6 +25,8 @@ class BriefFields(Protocol):
     def severity(self) -> str: ...
     @property
     def repo(self) -> str: ...
+    @property
+    def ready_work_key(self) -> str | None: ...
 
 
 _CLASS = re.compile(
@@ -83,7 +85,8 @@ def brief_key(brief: BriefFields, *, summary: str | None = None) -> CauseKey | N
         )
     title = _normalize(brief.title, brief.repo)
     if brief.title.startswith("Ready-work check "):
-        return _key(brief.division, "ready-work", title)
+        own = (brief.ready_work_key,) if brief.ready_work_key else ()
+        return _key(brief.division, "ready-work", title, *own)
     return _key(
         brief.division,
         "exact",

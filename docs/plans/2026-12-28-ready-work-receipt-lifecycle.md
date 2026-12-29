@@ -108,11 +108,33 @@ What stays the same:
 - Lines in non-ready-work decisions are never superseded.
 - The newest line for an ITEM classifies exactly as today, open or resolved.
 
-Known limit: brief archiving removes old resolved receipts from the ledger. If Y is archived
-while X is still open, X's line could govern again. The auto-close rule below closes X as soon
-as all its lines are superseded, which narrows this to a receipt that is only partly replaced.
-The unit must check the archiver (`rg "archive" plugin/scripts/agent_ops/brief_*.py`). If it can
-archive a superseding receipt while an older one is open, stop and report instead of guessing.
+### Archived receipts still replace older lines
+
+The first build attempt stopped here, and the coordinator then approved this design. The
+archiver can archive a superseding receipt while an older one is open:
+`garden_prune._classify_brief` archives every resolved brief that no decision or merge hold
+protects, and `agent-garden.service` runs `garden --prune`. On a scratch ledger, X deferred I and
+J, Y deferred I, and Y was resolved and archived. X's line for I then governed again.
+
+`deferrals` therefore also reads the division's brief archive:
+
+- Archived receipts only mark older lines as replaced. They never create a wait, a retry epoch
+  or a resolved epoch.
+- The archive is read only when an open ready-work receipt has a line that no live receipt has
+  already replaced.
+- The read is strict. `briefs.read_briefs` skips bad lines and read errors silently, so it is
+  not used.
+- When the archive exists but any record cannot be read, no open ready-work line can be
+  confirmed as current. Such a line holds nothing and closes nothing; it counts as a retry at
+  its receipt's `created` time. An unreadable capacity queue is treated the same way for
+  holding work. Lines in other decisions are unaffected.
+
+One damaged archive line therefore releases every ready-work hold in that division until the
+file is repaired. Each call that needs the archive parses the whole file.
+
+Measured on 2026-12-28 on a scratch copy of the `agent-practice` ledger and its 8.5 MB,
+6,248-record brief archive: one `deferrals` call took a median 8 ms before this change and
+54 ms after it.
 
 ### Auto-close counts only defer lines
 
@@ -262,4 +284,4 @@ Then `agent-ops verify --base 2ece579f068176720d4424a9445ab75208a50419 --candida
 (tier full, `just ci`). Before landing, run one independent `python-reviewer` pass.
 
 **Stop and report** if `test_desks.py`, a Sprawl baseline or any path outside the list above
-needs a change.
+and this plan file needs a change.
