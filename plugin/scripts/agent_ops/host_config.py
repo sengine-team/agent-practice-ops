@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
 DEFAULT_STATE_RETENTION_DAYS = 21.0
 DEFAULT_HOST_SESSION_RETENTION_DAYS = 30.0
+SHARED_TMP_ROOT = Path("/tmp/agent-ops")
 
 
 @dataclass(frozen=True)
@@ -65,7 +66,7 @@ def default_tmp_root(environ: Mapping[str, str] | None = None) -> Path:
         else Path.home() / ".local/state/agent-ops"
     )
     pane = state / "pane-tmp"
-    return Path("/tmp/agent-ops") if state.resolve() == live.resolve() else pane
+    return SHARED_TMP_ROOT if state.resolve() == live.resolve() else pane
 
 
 def _days(raw: object, fallback: float) -> float:

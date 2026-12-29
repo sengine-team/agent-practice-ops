@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import cleanup_state, host_os, pane_tmp_guard
+from agent_ops import cleanup_state, host_config, host_os, pane_tmp_guard
 from agent_ops import cleanup_tmp as _ct
 from agent_ops.cleanup_tmp import TmpCleanup
 from agent_ops.jsontypes import JsonObject, loads_object
@@ -90,7 +90,7 @@ def clean_host_tmp(host: HostConfig, *, dry_run: bool) -> TmpCleanup:
     pane_ok = _ct.pane_guard(state, config=host)
     roots = {host.tmp_root, host.fast_tmp / "agent-ops"}
     scan_roots = roots | {host.fast_tmp}
-    if host.tmp_root == Path("/tmp/agent-ops"):
+    if host.tmp_root == host_config.SHARED_TMP_ROOT:
         scan_roots.add(host.tmp_root.parent)
     paths = sorted({p for root in scan_roots for p in _ct.entries(root)})
     removed, retained, errors = list[Path](), list[Path](), list[str]()
