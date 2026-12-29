@@ -34,7 +34,6 @@ if TYPE_CHECKING:
 from agent_ops.scope_admission import OPS as OPS
 from agent_ops.scope_admission import save as _save
 from agent_ops.scope_admission import transition as _transition
-from agent_ops.scope_review import TEST as TEST
 from agent_ops.scope_review import review_scope as _review
 
 
