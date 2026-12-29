@@ -1288,7 +1288,8 @@ def test_a_damaged_then_removed_approval_still_needs_the_owner(
     assert init_again(repo) == 2
     told = capsys.readouterr().err
     assert "end this run and start a new one" in told
-    assert not any(word in told for word in ("aside", "delete", "remove"))
+    advice = told.replace(str(path), "")  # the temporary path names this test
+    assert not any(word in advice for word in ("aside", "delete", "remove"))
     path.unlink()
     assert init_again(repo) == 0
     assert not path.exists()
