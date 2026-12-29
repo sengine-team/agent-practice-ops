@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs
+from agent_ops import briefs, hook_change
 from agent_ops.merge_holds import (
     Authority,
     Hold,
@@ -120,7 +120,21 @@ def refusal_for(
     if held is None and not any(h.reason == LIVE_CONFIG for h in holds):
         live = _live_hold(keys, repo, diff, git)
         held = None if live is None else add_hold(live, state_dir=state_dir)
-    return held or receipt_refusal(keys[0], repo, diff, git)
+    return (
+        held
+        or receipt_refusal(keys[0], repo, diff, git)
+        or _hook_refusal(keys[0], repo, diff, git, state_dir)
+    )
+
+
+def _hook_refusal(
+    key: str, repo: str, diff: tuple[str, str], git: Runner, state_dir: Path | None
+) -> Hold | None:
+    """A refusal no lead can release, checked again each time and never stored."""
+    why = hook_change.merge_refusal(git, (key, repo), diff, state_dir)
+    if not why:
+        return None
+    return Hold("hook-change", key, "hook-change", "owner", 0.0, "hook-change", why)
 
 
 def refusal(

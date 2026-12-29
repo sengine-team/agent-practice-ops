@@ -32,6 +32,7 @@ from agent_ops.dispatch_worktree_target import (
     write_scope_error,
 )
 from agent_ops.git_merge_diagnostics import merge_commit, merge_failure
+from agent_ops.hook_change import merge_refusal as hook_change_refusal
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -166,6 +167,14 @@ def _merge_candidate(
     batch: verification_batch.Batch | None,
 ) -> IntegrateResult:
     rec, target, oid = candidate.record, candidate.target, candidate.commit
+    if why := hook_change_refusal(
+        runner,
+        (rec.dispatch_id, rec.repo),
+        (f"refs/heads/{target}", oid),
+        state_dir,
+        use=True,
+    ):
+        return rec.result("pending", why, brief_id="hook-change")
     merged, hooks = merge_commit(rec.repo, oid, git=git)
     if merged.returncode:
         failure = merge_failure(runner, rec.repo, merged, hooks)

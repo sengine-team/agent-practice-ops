@@ -12,6 +12,7 @@ from agent_ops import (
     dispatch_worktree_finish,
     dispatch_worktree_store,
     dispatch_worktree_target,
+    hook_change,
     local_publication,
     verification_batch,
     verification_batch_checks,
@@ -71,6 +72,14 @@ def _ff_merge(repo: str, target: str, commit: str, git: Runner) -> str:
         detail = merged.stderr.strip() or merged.stdout.strip() or "git merge failed"
         return f"Fast-forward merge of {commit[:12]} into `{target}` failed: {detail}"
     return ""
+
+
+def _merge_reviewed(rec: DispatchWorktree, opts: LandOptions, git: Runner) -> str:
+    """Use up any hook grant, then fast-forward to the reviewed commit."""
+    diff = (f"refs/heads/{opts.target_branch}", opts.commit)
+    where = (rec.dispatch_id, rec.repo)
+    why = hook_change.merge_refusal(git, where, diff, opts.state_dir, use=True)
+    return why or _ff_merge(rec.repo, opts.target_branch, opts.commit, git)
 
 
 def _finalize_worktree(
@@ -204,9 +213,7 @@ def _land(
             detail = push_held[0]
         elif _already_landed(rec.repo, opts.target_branch, opts.commit, git_run):
             return _finish_existing(rec, opts, git_run)
-        elif not (
-            detail := _ff_merge(rec.repo, opts.target_branch, opts.commit, git_run)
-        ):
+        elif not (detail := _merge_reviewed(rec, opts, git_run)):
             _finalize_worktree(
                 rec, git_run, opts.state_dir, opts.pipeline_hold, landed=landed
             )
