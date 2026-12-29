@@ -56,7 +56,8 @@ def as_map(raw: object) -> Mapping[str, object] | None:
     )
 
 
-def _text(row: Mapping[str, object], key: str) -> str:
+def text_field(row: Mapping[str, object], key: str) -> str:
+    """Return a string field from ``row``, or empty when absent or non-string."""
     val = row.get(key)
     return val if isinstance(val, str) else ""
 
@@ -77,8 +78,8 @@ def _decode_runs(raw: object) -> tuple[PreemptedRun, ...]:
         PreemptedRun(rid, act)
         for item in cast("list[object]", raw)
         if (m := as_map(item)) is not None
-        and (rid := _text(m, "run_id"))
-        and (act := _text(m, "action")) in ("draining", "paused")
+        and (rid := text_field(m, "run_id"))
+        and (act := text_field(m, "action")) in ("draining", "paused")
     )
 
 
@@ -88,19 +89,19 @@ def _decode_dispatches(raw: object) -> tuple[PreemptedDispatch, ...]:
     return tuple(
         PreemptedDispatch(
             did,
-            _text(m, "division"),
-            _text(m, "repo"),
-            _text(m, "agent"),
-            _text(m, "pane"),
+            text_field(m, "division"),
+            text_field(m, "repo"),
+            text_field(m, "agent"),
+            text_field(m, "pane"),
         )
         for item in cast("list[object]", raw)
-        if (m := as_map(item)) is not None and (did := _text(m, "dispatch_id"))
+        if (m := as_map(item)) is not None and (did := text_field(m, "dispatch_id"))
     )
 
 
 def decode_record(row: Mapping[str, object]) -> PreemptionRecord | None:
     """Decode one JSON object into a ``PreemptionRecord``, or None if invalid."""
-    pid, below = _text(row, "id"), _text(row, "below")
+    pid, below = text_field(row, "id"), text_field(row, "below")
     if not pid or not below:
         return None
     raw_divs = row.get("divisions")
@@ -113,10 +114,10 @@ def decode_record(row: Mapping[str, object]) -> PreemptionRecord | None:
         id=pid,
         below=below,
         cutoff_rank=round(_num(row, "cutoff_rank")),
-        reason=_text(row, "reason"),
+        reason=text_field(row, "reason"),
         created_at=_num(row, "created_at"),
-        trigger_id=_text(row, "trigger_id"),
-        dispatch_id=_text(row, "dispatch_id"),
+        trigger_id=text_field(row, "trigger_id"),
+        dispatch_id=text_field(row, "dispatch_id"),
         divisions=divs,
         runs=_decode_runs(row.get("runs")),
         dispatches=_decode_dispatches(row.get("dispatches")),

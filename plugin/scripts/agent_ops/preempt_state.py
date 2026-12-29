@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from agent_ops import dispatch_launch, dispatch_worktree_store, divisions, runs
 from agent_ops.commands import make_runner
 from agent_ops.jsontypes import JsonObject, loads_object
+from agent_ops.preempt_codec import text_field
 
 if TYPE_CHECKING:
     from collections.abc import Collection
@@ -14,12 +15,6 @@ if TYPE_CHECKING:
 
     from agent_ops.commands import Runner
     from agent_ops.preempt_store import PreemptionRecord
-
-
-def text_field(row: JsonObject, key: str) -> str:
-    """Return a string field from ``row``, or empty when absent or non-string."""
-    val = row.get(key)
-    return val if isinstance(val, str) else ""
 
 
 def read_launch(path: Path) -> JsonObject | None:

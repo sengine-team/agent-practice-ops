@@ -6,7 +6,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import division_pause, divisions, preempt_state, priority, runs
+from agent_ops import (
+    division_pause,
+    divisions,
+    preempt_codec,
+    preempt_state,
+    priority,
+    runs,
+)
 from agent_ops.preempt_store import PreemptedDispatch
 
 if TYPE_CHECKING:
@@ -86,7 +93,7 @@ def lower_runs(ctx: PriorityContext, trigger_id: str) -> list[tuple[Run, str]]:
 
 
 def _skip_dispatch(row: JsonObject, did: str, finished: frozenset[str]) -> bool:
-    field = preempt_state.text_field
+    field = preempt_codec.text_field
     if not did or did in finished or not field(row, "pane"):
         return True
     if (
@@ -105,7 +112,7 @@ def _dispatch_from_row(
     finished: frozenset[str],
     live_agents: set[str] | None,
 ) -> PreemptedDispatch | None:
-    field = preempt_state.text_field
+    field = preempt_codec.text_field
     did = field(row, "dispatch_id")
     if _skip_dispatch(row, did, finished):
         return None
