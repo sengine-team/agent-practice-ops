@@ -132,7 +132,7 @@ class Typing:
     background_working: bool = False
 
 
-def _history_count(screen: str, text: str) -> int:
+def history_count(screen: str, text: str) -> int:
     """Count ``text`` above the composer, ignoring how the pane wrapped it."""
     lines = clean_lines(screen)
     history = "".join("".join(lines[: max(composer_index(lines), 0)]).split())
@@ -168,7 +168,7 @@ def typing_before(
         _field(agent, "agent_status"),
         _field(agent, "state_change_seq"),
         _field(agent, "completion_seq"),
-        _history_count(recent, text),
+        history_count(recent, text),
         _who(agent),
         agent.get("background_working") is True,
     )
@@ -204,7 +204,7 @@ def text_taken(typing: Typing, agent: Mapping[str, object], recent: Output) -> b
 
     This is the only proof accepted after the send's own wait.
     """
-    newly = _history_count(recent.stdout, typing.text) > typing.history
+    newly = history_count(recent.stdout, typing.text) > typing.history
     return newly and _who(agent) == typing.who
 
 

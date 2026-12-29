@@ -13,7 +13,7 @@ from agent_ops.garden_report import GardenOptions
 from agent_ops.message import DeliveryRequest, FailureSpec, failure
 from agent_ops.message_composer import owner_division
 from agent_ops.message_delivery import SendOptions, _store_result, send
-from agent_ops.message_stale import check_stale
+from agent_ops.message_stale import check_stale, finding
 from agent_ops.paths import state_dir
 
 if TYPE_CHECKING:
@@ -462,3 +462,56 @@ def test_check_stale_exits_when_scan_errors(
     jcode, jout, _jerr = run_cli(capsys, "message", "check-stale", "--json")
     assert jcode == 1
     assert json.loads(jout)["errors"]
+
+
+def _timing_out(tmp_path: Path, *, screen: str) -> None:
+    """Make the fake herdr report a timeout for every prompt."""
+    fake = tmp_path / "fake-bin" / "herdr"
+    old = 'if args[:2] == ["agent", "prompt"]:\n    raise SystemExit(0)'
+    text = fake.read_text(encoding="utf-8")
+    assert old in text
+    _ = fake.write_text(
+        text.replace(old, old.replace("Exit(0)", "Exit(124)")), encoding="utf-8"
+    )
+    _ = (tmp_path / "fake-log" / "screen.txt").write_text(screen, encoding="utf-8")
+
+
+@pytest.mark.parametrize("delivery", ["force", "idle-only"])
+@pytest.mark.parametrize(
+    ("screen", "read_ok", "state"),
+    [
+        (f"\u276f {SUBJECT}\n\n  {BODY}\n\u25cf On it.\n\u276f ", True, "delivered"),
+        (QUEUED, True, "delivered"),
+        ("\u276f ", True, "held"),
+        (f"\u276f {SUBJECT}\n\n{BODY}", True, "held"),
+        ("", False, "held"),
+    ],
+)
+def test_timed_out_prompt_is_never_sent_again(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    delivery: str,
+    screen: str,
+    read_ok: bool,
+    state: str,
+) -> None:
+    agent = worker(status="idle", ready=True)
+    logdir = install_herdr(tmp_path, monkeypatch, agent, read_ok=True)
+    _timing_out(tmp_path, screen="\u276f ")
+    request = DeliveryRequest(WORKER, SUBJECT, BODY)
+    first = send(request, SendOptions(delivery, direct_idle=True))
+    assert (first.receipt_state, first.result.status) == ("held", "uncertain")
+    sent = prompt_count(logdir)
+    _ = (logdir / "screen.txt").write_text(screen, encoding="utf-8")
+    monkeypatch.setenv("FAKE_READ_OK", "1" if read_ok else "0")
+    again = send(
+        request, SendOptions(delivery, receipt_id=first.receipt_id, direct_idle=True)
+    )
+    assert again.receipt_state == state
+    assert prompt_count(logdir) == sent == 1
+    stored = message_receipts.load_receipt(first.receipt_id)
+    assert stored is not None
+    if state == "held":
+        assert stored.status == "uncertain"
+        assert "not resent" in finding(stored)

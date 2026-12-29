@@ -1,17 +1,26 @@
-"""Keep ordinary work owed while a timed pass meets a paused division's desk."""
+"""Hold what must not be typed now.
+
+That is ordinary work owed to a paused division's desk, and a notice whose earlier
+prompt may already have arrived.
+"""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol
 
 from agent_ops import divisions, wake
+from agent_ops import message as _msg
 from agent_ops import message_pointer as pointer
 from agent_ops import message_receipts as receipts
+from agent_ops.herdr_launch import prompt_agent
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
+    from agent_ops.commands import Runner
+    from agent_ops.jsontypes import JsonObject
+    from agent_ops.message import DeliveryRequest, MessageResult
     from agent_ops.message_pointer import Desks, HerdrRun, PointerResult
 
 
@@ -102,3 +111,75 @@ def _pass[R: HerdrRun](
         found = divisions.find_desk(name, divisions.load_divisions())
         divisions.atomic_write(only_held, found.name if found else queue)
     return results
+
+
+def uncertain(req: DeliveryRequest, detail: str) -> MessageResult:
+    """The prompt may have arrived, so this notice is never typed again."""
+    spec = _msg.FailureSpec(detail, status="uncertain")
+    return _msg.failure(req.target, req.kind, spec)
+
+
+def prompt_failure(req: DeliveryRequest, error: str) -> MessageResult:
+    if pointer.typed_nothing(error):
+        spec = _msg.FailureSpec(error, status="refused")
+        return _msg.failure(req.target, req.kind, spec)
+    return uncertain(req, f"arrival uncertain, not resent; check the pane: {error}")
+
+
+def check(
+    req: DeliveryRequest,
+    resolved: tuple[JsonObject, Runner, str] | MessageResult | None,
+    detail: str,
+) -> MessageResult:
+    """Look for an earlier uncertain prompt; only finding it settles the receipt."""
+    if isinstance(resolved, tuple):
+        agent, herdr, _machine = resolved
+        name = _msg.text_field(agent.get("name")) or req.target
+        source = ["--source", "recent", "--lines", "1000"]
+        seen = herdr(["agent", "read", name, *source])
+        if seen.returncode == 0 and _shows(seen.stdout, _payload(req)):
+            note = f"{name} shows the earlier prompt; not resent"
+            return _msg.ok_result(req, "arrival-check", "sent", note)
+    elif resolved is not None and resolved.status == "target-gone":
+        return resolved
+    return uncertain(req, detail)
+
+
+def _shows(screen: str, payload: str) -> bool:
+    """Queued or submitted counts; text still sitting in the composer does not."""
+    queued = pointer.claude_queued(screen) and pointer.claude_queued(screen, payload)
+    return queued or pointer.history_count(screen, payload) > 0
+
+
+def _payload(req: DeliveryRequest) -> str:
+    return f"{_msg.tagged_subject(req.subject, req.priority)}\n\n{req.body}"
+
+
+def _retry(req: DeliveryRequest, detail: str) -> MessageResult:
+    spec = _msg.FailureSpec(detail, retryable=True, status="retryable")
+    return _msg.failure(req.target, req.kind, spec)
+
+
+def force_prompt(
+    req: DeliveryRequest, resolved: tuple[JsonObject, Runner, str] | None, held: bool
+) -> MessageResult:
+    if resolved is None:
+        return _msg.failure(
+            req.target,
+            req.kind,
+            _msg.FailureSpec(f"no Herdr agent matched {req.target!r}"),
+        )
+    agent, herdr, _machine = resolved
+    name = _msg.text_field(agent.get("name")) or req.target
+    payload = _payload(req)
+    read = ["agent", "read", name, "--source", "visible"]
+    seen = herdr(read) if held else None
+    if seen is not None and not pointer.force_observed(seen, payload, retry=True):
+        return _retry(req, "composer unread")
+    if seen is None or not pointer.claude_queued(seen.stdout, payload):
+        if error := prompt_agent(herdr, name, payload):
+            return prompt_failure(req, error)
+        screen = herdr(read)
+        if not pointer.force_observed(screen, payload):
+            return _retry(req, f"{name} still shows the unsent prompt")
+    return _msg.ok_result(req, "force-prompt", "sent", f"force-prompted pane {name}")

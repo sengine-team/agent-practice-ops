@@ -10,6 +10,7 @@ from agent_ops.herdr_launch import prompt_agent
 from agent_ops.herdr_panes import herdr_rows
 from agent_ops.jsontypes import JsonObject, loads_object
 from agent_ops.message_composer import dispatch_machine
+from agent_ops.message_hold import prompt_failure
 
 if TYPE_CHECKING:
     from agent_ops.commands import Runner
@@ -52,7 +53,7 @@ def deliver_idle(
         return _fail(req, f"{name} is not idle and interactive-ready")
     payload = f"{_msg.tagged_subject(req.subject, req.priority)}\n\n{req.body}"
     if err := prompt_agent(target_herdr, name, payload):
-        return _fail(req, err)
+        return prompt_failure(req, err)
     return _msg.ok_result(req, "idle-prompt", "sent", f"prompted idle pane {name}")
 
 

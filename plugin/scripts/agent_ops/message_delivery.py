@@ -4,7 +4,13 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_ops import desk_hook, message_ceiling, message_hold, pointer_retire, wake
+from agent_ops import (
+    desk_hook,
+    message_ceiling,
+    message_hold,
+    pointer_retire,
+    wake,
+)
 from agent_ops import message as _msg
 from agent_ops import message_composer as composer
 from agent_ops import message_pointer as pointer
@@ -98,7 +104,11 @@ def send(req: DeliveryRequest, options: SendOptions | None = None) -> TrackedRes
                 cur = _rcpt.update_receipt(
                     cur, _rcpt.ReceiptUpdate(division=div), root=opts.root
                 )
-            res = _route(req, mode, cur, opts)
+            res = (
+                _check_arrival(req, cur, opts)
+                if cur.status == "uncertain"
+                else _route(req, mode, cur, opts)
+            )
             st = _store_result(cur, res, root=opts.root)
         return TrackedResult(
             res,
@@ -136,7 +146,7 @@ def _route(
     if isinstance(resolved, _msg.MessageResult):
         return resolved
     if mode == "force":
-        return _force_prompt(req, resolved, receipt.state == "held")
+        return message_hold.force_prompt(req, resolved, receipt.state == "held")
     if resolved is None:
         return _retryable(
             req, f"{req.target} pane could not be resolved; held until it is idle"
@@ -152,6 +162,14 @@ def _route(
         if machine or opts.direct_idle
         else _msg.deliver(req)
     )
+
+
+def _check_arrival(
+    req: DeliveryRequest, receipt: MessageReceipt, opts: SendOptions
+) -> MessageResult:
+    herdr = make_runner("herdr") if req.herdr is None else req.herdr
+    resolved = _resolve_worker(req, herdr, opts.root)
+    return message_hold.check(req, resolved, receipt.detail)
 
 
 def _resolve_worker(
@@ -172,38 +190,14 @@ def _resolve_worker(
     return (agent, runner, machine) if agent is not None else None
 
 
-def _force_prompt(
-    req: DeliveryRequest, resolved: tuple[JsonObject, Runner, str] | None, held: bool
-) -> MessageResult:
-    if resolved is None:
-        return _msg.failure(
-            req.target,
-            req.kind,
-            _msg.FailureSpec(f"no Herdr agent matched {req.target!r}"),
-        )
-    agent, herdr, _machine = resolved
-    name = _msg.text_field(agent.get("name")) or req.target
-    payload = f"{_msg.tagged_subject(req.subject, req.priority)}\n\n{req.body}"
-    read = ["agent", "read", name, "--source", "visible"]
-    seen = herdr(read) if held else None
-    if seen is not None and not pointer.force_observed(seen, payload, retry=True):
-        return _retryable(req, "composer unread")
-    if seen is None or not pointer.claude_queued(seen.stdout, payload):
-        if error := prompt_agent(herdr, name, payload):
-            return _msg.failure(req.target, req.kind, _msg.FailureSpec(error))
-        screen = herdr(read)
-        if not pointer.force_observed(screen, payload):
-            return _retryable(req, f"{name} still shows the unsent prompt")
-    return _msg.ok_result(req, "force-prompt", "sent", f"force-prompted pane {name}")
-
-
 def _store_result(
     rec: MessageReceipt, res: MessageResult, *, root: Path | None
 ) -> MessageReceipt:
     if rec.state == "delivered":
         return rec
-    state = "delivered" if res.ok else "held" if res.retryable else "failed"
-    status = res.status if res.status == "target-gone" else ""
+    held = res.retryable or res.status == "uncertain"
+    state = "delivered" if res.ok else "held" if held else "failed"
+    status = res.status if res.status in ("target-gone", "uncertain") else ""
     update = _rcpt.ReceiptUpdate(state=state, detail=res.detail, status=status)
     return _rcpt.update_receipt(rec, update, root=root)
 
