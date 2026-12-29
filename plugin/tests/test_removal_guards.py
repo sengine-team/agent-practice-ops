@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -12,6 +13,7 @@ from typing import TYPE_CHECKING
 import pytest
 from agent_ops import (
     briefs,
+    cleanup_nested,
     dispatch_worktree_store,
     offload_workspace,
     pipeline_git,
@@ -165,3 +167,106 @@ def test_offload_cleanup_keeps_unreadable_workspace(tmp_path: Path) -> None:
     finally:
         closed.chmod(0o700)
         shutil.rmtree(Path(tree) / "vendor")
+
+
+def test_offload_removal_rechecks_for_a_late_nested_repository(tmp_path: Path) -> None:
+    repo, tree = _repo(tmp_path)
+
+    def late(argv: Sequence[str]) -> CommandResult:
+        done = _local_ssh(argv)
+        # The eligibility search stands alone; removal repeats it in one command.
+        if "-name .git" in argv[-1] and "worktree remove" not in argv[-1]:
+            _ = _nest(tree)
+        return done
+
+    with pytest.raises(ValueError, match="could not remove workspace"):
+        _ = offload_workspace.cleanup_workspaces(
+            _host(repo), ssh=late, now=time.time() + 60
+        )
+    assert (tree / "vendor" / "lib" / ".git").is_dir()
+
+
+def test_offload_cleanup_says_when_the_search_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, tree = _repo(tmp_path)
+
+    def no_find(argv: Sequence[str]) -> CommandResult:
+        return _local_ssh([argv[-1].replace("find " + str(tree), "no-such-find")])
+
+    removed = offload_workspace.cleanup_workspaces(
+        _host(repo), ssh=no_find, now=time.time() + 60
+    )
+    assert str(tree) not in removed
+    assert tree.is_dir()
+    err = capsys.readouterr().err
+    assert "check for nested repositories failed" in err
+    assert "holds a nested repository" not in err
+
+
+@pytest.mark.parametrize(
+    ("marker", "kept"),
+    [("empty", False), ("content", True), ("folder", True), ("link", True)],
+)
+def test_only_an_empty_git_file_is_ignored(
+    tmp_path: Path, marker: str, *, kept: bool
+) -> None:
+    repo, tree = _repo(tmp_path)
+    cache = tree / "vendor" / "sdists-v9"
+    cache.mkdir(parents=True)
+    git_path = cache / ".git"
+    if marker == "folder":
+        git_path.mkdir()
+    elif marker == "link":
+        target = cache / "empty"
+        _ = target.write_bytes(b"")
+        git_path.symlink_to(target)
+    else:
+        _ = git_path.write_text(
+            "gitdir: elsewhere\n" if marker == "content" else "", encoding="utf-8"
+        )
+    assert cleanup_nested.holds_nested_repo(tree) is kept
+    removed = offload_workspace.cleanup_workspaces(
+        _host(repo), ssh=_local_ssh, now=time.time() + 60
+    )
+    assert (str(tree) in removed) is not kept
+    assert tree.exists() is kept
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any folder")
+def test_an_unreadable_folder_keeps_a_local_tree(tmp_path: Path) -> None:
+    closed = tmp_path / "tree" / "closed"
+    closed.mkdir(parents=True)
+    closed.chmod(0)
+    try:
+        assert cleanup_nested.holds_nested_repo(tmp_path / "tree")
+    finally:
+        closed.chmod(0o700)
+
+
+def test_a_folder_that_vanishes_during_the_walk_is_ignored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gone = tmp_path / "tree" / "gone"
+    gone.mkdir(parents=True)
+    scandir = os.scandir
+
+    def vanishing(path: str) -> object:
+        if Path(path) == gone:
+            raise FileNotFoundError(path)
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", vanishing)
+    assert not cleanup_nested.holds_nested_repo(tmp_path / "tree")
+
+
+def test_nested_check_imports_first_in_a_fresh_process() -> None:
+    scripts = Path(cleanup_nested.__file__).parents[1]
+    done = subprocess.run(
+        [sys.executable, "-c", "import agent_ops.cleanup_nested"],
+        cwd=scripts,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr

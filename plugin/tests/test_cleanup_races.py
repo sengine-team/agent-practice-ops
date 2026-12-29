@@ -385,6 +385,8 @@ def test_reaper_reuses_only_identical_dispatch_rows(
         ("brief", "open brief"),
         ("damaged", "briefs unreadable"),
         ("herdr", "herdr unavailable"),
+        ("agent", "live pane or agent"),
+        ("store", "store unreadable"),
     ],
 )
 def test_sweep_rechecks_panes_and_briefs_before_deleting(
@@ -397,13 +399,14 @@ def test_sweep_rechecks_panes_and_briefs_before_deleting(
     _ = _git(repo, "merge", "--ff-only", "dispatch/d-late")
     dispatch_worktree_store.upsert_record(_rec("d-late", repo, tree, base), state)
     panes: list[dict[str, str]] = []
+    agents: list[dict[str, str]] = []
     down: list[bool] = []
 
     def herdr(args: Sequence[str]) -> CommandResult:
         if down:
             return CommandResult(1, "", "down")
         key = f"{args[0]}s"
-        rows = panes if key == "panes" else []
+        rows = panes if key == "panes" else agents
         return CommandResult(0, json.dumps({"result": {key: rows}}))
 
     def change() -> None:
@@ -417,6 +420,11 @@ def test_sweep_rechecks_panes_and_briefs_before_deleting(
         elif late == "damaged":
             (state / "briefs").mkdir(parents=True, exist_ok=True)
             _ = (state / "briefs" / "bad.json").write_text("{", encoding="utf-8")
+        elif late == "agent":
+            # Bound to the dispatch by name, working in another folder.
+            agents.append({"name": "ao-d-late", "cwd": str(tmp_path)})
+        elif late == "store":
+            _ = (state / "dispatch-worktrees.json").write_text("{", encoding="utf-8")
         else:
             down.append(True)
 

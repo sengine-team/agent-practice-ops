@@ -2,6 +2,4 @@
 
 from __future__ import annotations
 
-from agent_ops.dispatch_worktree_readiness import (
-    holds_nested_repo as holds_nested_repo,
-)
+from agent_ops.dispatch_worktree_finish import holds_nested_repo as holds_nested_repo
