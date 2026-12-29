@@ -108,11 +108,45 @@ What stays the same:
 - Lines in non-ready-work decisions are never superseded.
 - The newest line for an ITEM classifies exactly as today, open or resolved.
 
-Known limit: brief archiving removes old resolved receipts from the ledger. If Y is archived
-while X is still open, X's line could govern again. The auto-close rule below closes X as soon
-as all its lines are superseded, which narrows this to a receipt that is only partly replaced.
-The unit must check the archiver (`rg "archive" plugin/scripts/agent_ops/brief_*.py`). If it can
-archive a superseding receipt while an older one is open, stop and report instead of guessing.
+### Archived receipts still replace older lines
+
+The strict reader is `briefs.archived_briefs`, implemented in `brief_evidence.py`. The
+replacement and tally logic is in `ready_work_receipts.py`, part of `agent_ops.ready_evidence`.
+Budgets, limits and the baseline are unchanged. The only `may_import` change is the
+`garden_prune` edge below.
+
+The first build attempt stopped here, and the coordinator then approved this design. The
+archiver can archive a superseding receipt while an older one is open:
+`garden_prune._classify_brief` archives every resolved brief that no decision or merge hold
+protects, and `agent-garden.service` runs `garden --prune`. On a scratch ledger, X deferred I and
+J, Y deferred I, and Y was resolved and archived. X's line for I then governed again.
+
+`deferrals` therefore also reads the division's brief archive:
+
+- Archived receipts only mark older lines as replaced. They never create a wait, a retry epoch
+  or a resolved epoch.
+- The archive is read only when some ready-work receipt is open with a `defer` line. Even a
+  receipt whose lines live receipts have replaced needs the read, because it may close only
+  when the archive can be read.
+- The read is strict. `briefs.read_briefs` skips bad lines and read errors silently, so it is
+  not used.
+- The read takes the archive's `file_lock`, so it never sees half of an append. Lock order is
+  ledger, then archive: `garden_prune` appends while holding the ledger lock, and the reader
+  takes no other lock while holding the archive lock.
+
+When the archive exists but any record cannot be read:
+
+- Open lines in live receipts count exactly as they would otherwise, holds included. Keeping a
+  hold only delays work; releasing it could start work that still needs a decision.
+- No ready-work receipt closes itself. Other decisions close as usual.
+- A wait that an archived receipt had replaced can come back until the file is repaired. This
+  is accepted.
+- `garden_prune.run_upkeep` adds a finding for each division whose archive cannot be read. That
+  needs one new import edge, `agent_ops.garden_prune` to `agent_ops.briefs`.
+
+Measured on 2026-12-28 on a scratch copy of the `agent-practice` ledger and its 8.5 MB,
+6,248-record brief archive: one `deferrals` call took a median 8 ms before this change and
+54 ms after it.
 
 ### Auto-close counts only defer lines
 
@@ -162,11 +196,25 @@ Python 3 in the Agent Ops plugin, checked with ruff, basedpyright strict and pyt
 
 | Item | Budget | Planned | Over by | Reason |
 | --- | --- | --- | --- | --- |
-| New modules or packages | 0 | 0 | 0 | Edits existing modules only. |
+| New modules or packages | 0 | 1 | 1 | `ready_work_receipts.py`, approved by the coordinator: the logic does not fit the complexity limit of `ready_work_evidence.py`. |
 | New external services or daemons | 0 | 0 | 0 | None. |
 | New protocols or wire formats | 0 | 0 | 0 | Reuses the existing `ready-work:<div>:<fp>` key. |
 | New abstraction layers or wrappers around a framework | 0 | 0 | 0 | One property on `Brief`. |
-| New lines | 250 | Measured at implementation | 0 | About 80 source and 170 test lines. |
+| New lines | 250 | 591 | 341 | 232 source and 359 test lines. Archive reading, damaged-archive handling and their tests were added in review. |
+
+The approval line below covers the new module only. The owner's ruling does not mention line
+counts, and the owner has not approved the extra 341 lines. The independent reviewer judged the
+size justified, and the coordinator accepted it on that advice.
+
+Owner approved over-budget items: 2026-12-14: "new modules, if expert recommends, just DO THEM. I shouldn't have to approve things unless it's *creative direction* or non-preapproved installs/external *release* (push is fine)"
+
+The owner did not review this item personally. The line above quotes the owner's standing
+ruling `b-20261215-0019-6c56`, recorded in the `narrow-owner-gate-and-new-modules` decision:
+expert-recommended modules go ahead without asking. Under it, an independent reviewer on
+2026-12-28 recommended `ready_work_receipts.py`. The same reviewer's second pass, on
+`7579a5c`, approved all seven charter findings under digest `1b908f1b9315`. Four extend the
+module's existing imports to the new file. Three add the `agent_ops.garden_prune` to
+`agent_ops.briefs` edge.
 
 ## Library search
 
@@ -199,6 +247,12 @@ baseline or authority change, no release.
 - `plugin/scripts/agent_ops/brief_codec.py`
 - `plugin/scripts/agent_ops/brief_evidence.py`
 - `plugin/scripts/agent_ops/ready_work_evidence.py`
+- `plugin/scripts/agent_ops/ready_work_receipts.py` (new)
+- `plugin/scripts/agent_ops/briefs.py`
+- `agent-practice-sprawl.toml`, only to add `ready_work_receipts.py` to `agent_ops.ready_evidence`
+  and the `agent_ops.garden_prune` to `agent_ops.briefs` edge
+- `plugin/scripts/agent_ops/garden_prune.py`
+- `plugin/tests/test_bounded_lists_and_garden_prune.py`
 - `plugin/scripts/agent_ops/brief_garden_digest.py`
 - `plugin/scripts/agent_ops/consolidate_keys.py`
 - `plugin/scripts/agent_ops/desk_ready_snapshot.py`
@@ -262,4 +316,4 @@ Then `agent-ops verify --base 2ece579f068176720d4424a9445ab75208a50419 --candida
 (tier full, `just ci`). Before landing, run one independent `python-reviewer` pass.
 
 **Stop and report** if `test_desks.py`, a Sprawl baseline or any path outside the list above
-needs a change.
+and this plan file needs a change.

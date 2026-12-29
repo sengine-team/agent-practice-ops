@@ -45,6 +45,71 @@ def test_newer_ready_work_check_retires_older_ones_in_its_division(
     assert (retired.resolved, retired.merged_into) == (2.0, second.id)
 
 
+X_KEY = "ready-work:alpha:fd15facb6963"
+Y_KEY = "ready-work:alpha:ef86756e004e"
+
+
+def _receipt(key: str, now: float, division: str = "alpha") -> briefs.Brief:
+    item = briefs.BriefInput(
+        division, f"Ready-work check {now}", f"{key}\nnote {now}", "decision"
+    )
+    return briefs.add_brief(item, now=now)
+
+
+def _stored(brief: briefs.Brief) -> tuple[float | None, str | None]:
+    found = briefs.list_briefs(include_resolved=True)
+    (row,) = [b for b in found if b.id == brief.id]
+    return row.resolved, row.merged_into
+
+
+def test_ready_work_retires_only_matching_fingerprint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    a = _receipt(X_KEY, 1.0)
+    b = _receipt(Y_KEY, 2.0)
+    assert _stored(a) == (None, None)
+    c = _receipt(X_KEY, 3.0)
+    assert _stored(a) == (3.0, c.id)
+    assert {row.id for row in briefs.list_briefs()} == {b.id, c.id}
+
+
+def test_keyless_ready_work_is_retired_by_any_newer_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    legacy = _ready("Ready-work check old", 1.0)
+    keyed = _receipt(X_KEY, 2.0)
+    assert _stored(legacy) == (2.0, keyed.id)
+    later = _ready("Ready-work check keyless", 3.0)
+    assert {row.id for row in briefs.list_briefs()} == {keyed.id, later.id}
+
+
+def test_other_division_key_counts_as_keyless(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    beta_key = "ready-work:beta:fd15facb6963"
+    theirs = _receipt(beta_key, 1.0, division="beta")
+    foreign = _receipt(beta_key, 2.0)
+    assert foreign.ready_work_key is None
+    mine = _receipt(X_KEY, 3.0)
+    assert _stored(foreign) == (3.0, mine.id)
+    assert _stored(theirs) == (None, None)
+
+
+def test_digest_keeps_newest_receipt_per_fingerprint() -> None:
+    def row(bid: str, key: str, created: float) -> briefs.Brief:
+        title = f"Ready-work check {bid}"
+        return briefs.Brief(bid, "alpha", title, key, "decision", created)
+
+    stored = [row("x-old", X_KEY, 1.0), row("y", Y_KEY, 2.0), row("x-new", X_KEY, 3.0)]
+    md = brief_garden_digest.render_garden_markdown("d", "24h", stored, [], {})
+    assert "Ready-work check x-new** (+1 earlier) (x-new)" in md
+    assert "Ready-work check y** (y)" in md
+    assert "x-old" not in md
+
+
 def test_digest_collapses_stored_ready_work_and_deferral_repeats(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
