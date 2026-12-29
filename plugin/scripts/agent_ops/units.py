@@ -30,7 +30,13 @@ from agent_ops.state_reads import read_json_object_strict
 from agent_ops.tiers import is_read_only_mode
 from agent_ops.unit_rows import UNIT_ID as UNIT_ID
 from agent_ops.unit_rows import UNIT_ID_RULE as UNIT_ID_RULE
-from agent_ops.units_codec import Approval, Units, approve_phrase, done_units
+from agent_ops.units_codec import (
+    Approval,
+    Units,
+    approve_phrase,
+    done_units,
+    file_sha,
+)
 from agent_ops.units_diff import diff_units
 from agent_ops.units_lifecycle import (
     BlockRequest,
@@ -145,21 +151,45 @@ def approval_recorded(repo: Path, run_id: str) -> bool:
 
 def _approval_logged(run_id: str) -> bool:
     """The event log's record, which is all that older approvals left."""
-    from agent_ops.jsontypes import loads_object
-
     try:
         with _st.events_file().open(encoding="utf-8", errors="replace") as log:
-            return any(
-                (row := loads_object(line)) is not None
-                and row.get("kind") == APPROVED
-                and row.get("run") == run_id
-                for line in log
-                if run_id in line
-            )
+            return any(_may_record_approval(line, run_id) for line in log)
     except FileNotFoundError:
         return False
     except OSError:
         return True  # it may hold the record, so only the owner may approve
+
+
+def _may_record_approval(line: str, run_id: str) -> bool:
+    """Whether this event line is, or may have been cut short from, the record."""
+    from agent_ops.jsontypes import loads_object
+
+    if run_id not in line:
+        return False
+    if (row := loads_object(line)) is None:
+        return True
+    return row.get("kind") == APPROVED and row.get("run") == run_id
+
+
+def _check_logs(repo: Path, run_id: str) -> None:
+    """Refuse, before any write, a ledger or event log that cannot be added to."""
+    from agent_ops import ledger
+
+    folder = units_dir(repo, run_id)
+    logs = [_st.events_file()]
+    if folder is not None:
+        logs.append(ledger.ledger_path(folder))
+    for log in logs:
+        try:
+            log.open("r+b").close()
+        except OSError as exc:
+            missing = isinstance(exc, FileNotFoundError)
+            if missing and (not log.is_symlink() or log.resolve().parent.is_dir()):
+                continue  # the first line makes the file
+            raise ValueError(
+                f"Cannot read and write {log}: {exc.strerror}. Nothing was "
+                "changed. Repair it, then run units init again."
+            ) from exc
 
 
 def run_started(repo: Path, run_id: str) -> bool:
@@ -193,9 +223,7 @@ def _secure_approval_evidence(repo: Path, run_id: str) -> None:
         raise ApprovalUnusable(
             f"Run {run_id}: {approval_path(run_id)} is there but cannot be used "
             "as an approval, so units init changed nothing. Put back a good copy "
-            "of that file, or type `approve` to replace it with the plan "
-            "units.json holds, which works while the plan file still matches "
-            "units.json. Otherwise end this run and start a new one."
+            "of that file, or end this run and start a new one."
         )
     if run_started(repo, run_id):
         _note_lost_approval(repo, run_id)  # a changed plan resets the other proof
@@ -272,6 +300,7 @@ def install_units(repo: Path, units: Units, *, now: float | None = None) -> None
     path = units_path(repo, run_id)
     if path is None:
         raise ValueError(f"{repo} is not a git repo")
+    _check_logs(repo, run_id)
     if approval is None:
         _secure_approval_evidence(repo, run_id)
     with file_lock(path):
@@ -550,6 +579,19 @@ def record_initial_approval(
     )
 
 
+def approvable_plan(repo: Path, run_id: str, given: Path) -> Units | None:
+    """What a typed ``approve`` would record after a refused init of ``given``."""
+    state = plan_state(repo, run_id)
+    if state.units is None or not state.confirmable:
+        return None
+    if _plan_bytes(given) is None or file_sha(given) != state.units.plan_sha:
+        return None
+    planned = _planned(repo, run_id, state.units)
+    if planned is None or diff_units(planned[0], state.units):
+        return None
+    return state.units
+
+
 def recover_initial_approval(repo: Path, run_id: str, now: float) -> bool:
     """Recover an old untouched initial plan, without replacing approval state."""
     current = load_units(repo, run_id)
@@ -574,6 +616,10 @@ def _save_current_approval(request: _ApprovalRequest) -> bool:
     units_file = units_path(request.repo, request.run_id)
     if units_file is None:
         return False
+    try:
+        _check_logs(request.repo, request.run_id)
+    except ValueError:
+        return False  # an approval that cannot be recorded is not saved
     with file_lock(units_file):
         current = _st.units_at(units_file)
         outcome = _approval_outcome(request, current)
@@ -792,8 +838,9 @@ def plan_state(repo: Path, run_id: str) -> PlanState:
     if approval is None:
         initialized = current_sha == units.plan_sha
         held = (
-            f"Run {run_id} has no usable approval record, so the plan is waiting "
-            f"for the owner's confirmation: {approve_phrase(units)}"
+            f"Run {run_id} has no usable approval record, so the plan "
+            f"{units.plan} is waiting for the owner's confirmation: "
+            f"{approve_phrase(units)}"
             if initialized
             else f"The plan {units.plan} changed after `agent-ops units init`. "
             f"Run `agent-ops units init {units.plan}` to stage the new revision."

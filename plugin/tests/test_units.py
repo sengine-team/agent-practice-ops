@@ -1330,3 +1330,124 @@ def test_an_unreadable_record_is_not_taken_as_no_approval(
     target.mkdir(parents=True)
     assert not units.recover_initial_approval(repo, run_id, NOW)
     assert not path.exists()
+
+
+def _revise(repo: Path, name: str, note: str) -> Path:
+    plan = repo / "docs" / "plans" / name
+    _ = plan.write_text(f"{PLAN}\n{note}\n", encoding="utf-8")
+    return plan
+
+
+def _pending() -> str:
+    session = load_session("owner")
+    return "" if session is None else session.pending_plan_sha
+
+
+def _init(repo: Path, name: str) -> int:
+    return cli.main(["units", "init", f"docs/plans/{name}"], now=NOW + 5, cwd=str(repo))
+
+
+def test_a_refused_init_of_another_plan_leaves_nothing_to_approve(
+    repo: Path,
+    run_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "owner")
+    _ = _revise(repo, "x.md", "Revised.")
+    assert _init(repo, "x.md") == 0
+    assert _pending()
+    damage(units_store.approval_path(run_id), "json")
+    _ = _revise(repo, "y.md", "Another plan.")
+    _ = capsys.readouterr()
+    assert _init(repo, "y.md") == 2
+    assert "`approve`" not in capsys.readouterr().err
+    assert not _pending()
+
+
+def test_a_refused_init_names_the_plan_approve_would_cover(
+    repo: Path,
+    run_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "owner")
+    damage(units_store.approval_path(run_id), "json")
+    _ = capsys.readouterr()
+    assert init_again(repo) == 2
+    assert "approve docs/plans/x.md" in capsys.readouterr().err
+    assert _pending() == loaded(repo, run_id).plan_sha
+
+
+@pytest.mark.parametrize("change", ["plan file", "units.json"])
+def test_a_refused_init_does_not_offer_an_approve_that_records_nothing(
+    *,
+    repo: Path,
+    run_id: str,
+    change: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "owner")
+    damage(units_store.approval_path(run_id), "json")
+    if change == "plan file":
+        _ = _revise(repo, "x.md", "Edited since units init.")
+    else:
+        edited = loaded(repo, run_id)
+        edited.units[0].check = ["false"]
+        _ = units_file(repo, run_id).write_text(
+            units_codec.units_json(edited), encoding="utf-8"
+        )
+    _ = capsys.readouterr()
+    assert init_again(repo) == 2
+    assert "`approve`" not in capsys.readouterr().err
+    assert not _pending()
+
+
+def _spoil(path: Path, how: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.unlink(missing_ok=True)
+    if how == "folder":
+        path.mkdir()
+    else:
+        path.symlink_to(path.parent / "missing" / path.name)
+
+
+@pytest.mark.parametrize("approval", ["kept", "removed"])
+@pytest.mark.parametrize("how", ["folder", "link"])
+@pytest.mark.parametrize("record", ["ledger", "events"])
+def test_units_init_refuses_a_log_it_cannot_write_before_any_write(
+    *,
+    repo: Path,
+    run_id: str,
+    record: str,
+    how: str,
+    approval: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    drop_history(repo, run_id)
+    path = units_store.approval_path(run_id)
+    if approval == "removed":
+        path.unlink()
+    folder = units.units_dir(repo, run_id)
+    assert folder is not None
+    _spoil(
+        ledger.ledger_path(folder) if record == "ledger" else paths.events_file(), how
+    )
+    _ = _revise(repo, "x.md", "Revised.")
+    files = (path, units_file(repo, run_id))
+    before = [contents(each) for each in files]
+    _ = capsys.readouterr()
+    assert init_again(repo) == 2
+    assert "Cannot read and write" in capsys.readouterr().err
+    assert [contents(each) for each in files] == before
+
+
+def test_a_cut_short_event_line_counts_as_an_approval(repo: Path, run_id: str) -> None:
+    drop_history(repo, run_id)
+    path = forget(run_id)
+    _ = paths.events_file().write_text(
+        f'{{"run": "{run_id}", "kind": "plan-ap', encoding="utf-8"
+    )
+    assert not units.recover_initial_approval(repo, run_id, NOW)
+    assert not path.exists()

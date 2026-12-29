@@ -125,11 +125,10 @@ def cmd_units_init(
         err(str(exc))
         return 1
     except ValueError as exc:
-        err(str(exc))
-        if isinstance(exc, units.ApprovalUnusable) and run.units_repo is not None:
-            # The owner's typed `approve` is how this run gets an approval again.
-            state = units.plan_state(Path(run.units_repo), run.id)
-            _await_confirmation(state, run.id, environ)
+        offer = ""
+        if isinstance(exc, units.ApprovalUnusable):
+            offer = _offer_approval(run.id, run.units_repo, Path(cwd) / plan, environ)
+        err(f"{exc}{offer}")
         return 2
     with locked_run(run.id) as saved:
         if saved is None:
@@ -143,11 +142,20 @@ def cmd_units_init(
     return 0
 
 
-def _await_confirmation(
-    state: units.PlanState, run_id: str, environ: Mapping[str, str]
-) -> None:
-    """Let the calling session's next `approve` confirm the plan shown, or none."""
-    sha = state.units.plan_sha if state.units and state.confirmable else ""
+def _offer_approval(
+    run_id: str, units_repo: str | None, given: Path, environ: Mapping[str, str]
+) -> str:
+    """Let the owner's typed `approve` replace a damaged approval, only for the
+    plan units init was given; return the line that names it."""
+    found = units_repo and units.approvable_plan(Path(units_repo), run_id, given)
+    _expect_approval(found.plan_sha if found else "", run_id, environ)
+    if not found:
+        return ""
+    return f" Or, to approve {found.plan} as it is now, type `approve` in this session."
+
+
+def _expect_approval(sha: str, run_id: str, environ: Mapping[str, str]) -> None:
+    """Let the calling session's next `approve` confirm that plan, or none."""
     for session_id in calling_sessions(environ):
         _ = bind_session(session_id, run_id)
         with locked_session(session_id) as session:
@@ -163,7 +171,8 @@ def _announce_plan(repo: Path, found: units.Units, environ: Mapping[str, str]) -
     log_event("units-init", run=found.run, repo=str(repo), plan=found.plan)
     out(f"Run {found.run}: {len(found.units)} units from {found.plan}.")
     state = units.plan_state(repo, found.run)
-    _await_confirmation(state, found.run, environ)
+    shown = state.units.plan_sha if state.units and state.confirmable else ""
+    _expect_approval(shown, found.run, environ)
     if state.held:
         out(state.held)
     else:
