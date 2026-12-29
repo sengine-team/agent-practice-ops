@@ -11,7 +11,6 @@ from agent_ops.offload import gpu_need
 if TYPE_CHECKING:
     from pathlib import Path
 
-from agent_ops.dispatch_queue_entry import STALE_LAUNCH_S as STALE_LAUNCH_S
 from agent_ops.dispatch_queue_entry import QueuedDispatch as QueuedDispatch
 from agent_ops.dispatch_queue_entry import aged as aged
 from agent_ops.dispatch_queue_entry import position as position
