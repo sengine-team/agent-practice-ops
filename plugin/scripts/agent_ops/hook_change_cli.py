@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
 
-from agent_ops import briefs, divisions, hook_change
+from agent_ops import divisions, hook_change
 from agent_ops import hook_change_files as files
 from agent_ops.commands import make_runner
 from agent_ops.dispatch_worktree_store import load_worktrees, state_root
@@ -18,6 +18,7 @@ from agent_ops.hook_change_files import HookChangeError
 from agent_ops.hook_change_judge import Change, change_for, judge
 from agent_ops.hook_change_review import (
     check_review,
+    file_verdict,
     launch,
     require_launched_for,
 )
@@ -197,16 +198,8 @@ def review(dispatch: str, verdict: str, herdr: Runner) -> str:
         raise HookChangeError("this is not running in the pane of that review dispatch")
     division = hook_change.check_scope(git, change.repo, change.base)
     weakens = judge(git, change, change.base) if verdict == "approve" else []
-    item = briefs.BriefInput(
-        division,
-        f"Hook change review: {verdict}",
-        "\n".join([f"hook-change-review: {verdict} {change.tip}", *weakens]),
-        "info",
-        repo=change.repo,
-        run_id=own,
-        filed_by=own,
-    )
-    return f"filed {briefs.add_brief(item).id}"
+    filed = file_verdict(change, division, own, verdict=verdict, weakens=weakens)
+    return f"filed {filed}"
 
 
 def _require_lead(division: str, herdr: Runner) -> str:

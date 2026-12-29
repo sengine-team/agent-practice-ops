@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops.codex_hook_screen import process_info
+from agent_ops.jsontypes import JsonObject, loads_object
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -24,7 +24,12 @@ def _ancestors() -> Iterator[int]:
 
 def in_pane(herdr: Runner, pane: str) -> bool:
     """Whether this process descends from the shell Herdr records for ``pane``."""
-    info = process_info(herdr, pane)
+    reply = herdr(["pane", "process-info", "--pane", pane])
+    data = loads_object(reply.stdout) if reply.returncode == 0 else None
+    result = data.get("result") if data is not None else None
+    info = result.get("process_info") if isinstance(result, JsonObject) else None
+    if not isinstance(info, JsonObject):
+        return False
     shell = info.get("shell_pid")
     if info.get("pane_id") != pane or not isinstance(shell, int):
         return False

@@ -46,6 +46,27 @@ def require_launched_for(reviewer: JsonObject, tip: str) -> None:
         )
 
 
+def file_verdict(
+    change: Change,
+    division: str,
+    reviewer: str,
+    *,
+    verdict: str,
+    weakens: Sequence[str],
+) -> str:
+    """File the review brief, recording the dispatch that filed it."""
+    item = briefs.BriefInput(
+        division,
+        f"Hook change review: {verdict}",
+        "\n".join([f"hook-change-review: {verdict} {change.tip}", *weakens]),
+        "info",
+        repo=change.repo,
+        run_id=reviewer,
+        filed_by=reviewer,
+    )
+    return briefs.add_brief(item).id
+
+
 @dataclass(frozen=True)
 class Review:
     """Who reviewed and granted, from the two briefs and the launch records."""
