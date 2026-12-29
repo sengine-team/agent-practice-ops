@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import subprocess
 import time
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -23,7 +23,6 @@ from agent_ops.verification_markdown import contract_section
 from agent_ops.verification_receipt import (
     SHIPPED_BEFORE,
     append_receipt,
-    check_row,
     receipts_for,
     verdict,
 )
@@ -216,7 +215,7 @@ def verify_commit(
                 "id": unit.id,
                 "owed": previous.get(unit.id),  # Read when unchecked.
                 "verdict": said,
-                "checks": [check_row(r) for r in results[unit.id]],
+                "checks": [asdict(r) for r in results[unit.id]],
                 "links": links,
                 "note": "" if linked else "no ledger link resolves to this commit",
             }

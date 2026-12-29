@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict
 from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, TypeIs
@@ -52,10 +51,6 @@ def verdict(
     if previously_shipped and current != "shipped":
         return "regressed"
     return current
-
-
-def check_row(result: CheckResult) -> dict[str, object]:
-    return asdict(result)
 
 
 def receipts_path() -> Path:
