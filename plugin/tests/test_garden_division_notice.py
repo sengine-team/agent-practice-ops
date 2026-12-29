@@ -9,13 +9,8 @@ from typing import TYPE_CHECKING
 import pytest
 from agent_ops import garden_obsolete, paths, wake
 from agent_ops.division_identity import Division
-from agent_ops.garden_obsolete import (
-    FORGET_AFTER,
-    Notices,
-    Observed,
-    identity,
-    tell_division,
-)
+from agent_ops.garden_division_findings import FORGET_AFTER, Observed, identity
+from agent_ops.garden_obsolete import Notices, tell_division
 from agent_ops.garden_scan import GardenScope
 
 if TYPE_CHECKING:
