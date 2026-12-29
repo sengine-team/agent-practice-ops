@@ -16,7 +16,6 @@ _FOLDERS = frozenset(
         ".cache",
         ".ci-cache",
         ".complexipy_cache",
-        ".docgraph",
         ".gradle",
         ".hypothesis",
         ".import_linter_cache",
@@ -43,10 +42,23 @@ _FOLDERS = frozenset(
     }
 )
 _FILES = (".pyc", ".pyo", ".coverage", ".DS_Store")
-# The docs tool's index and session files are rebuilt. Its cleanup backups and
-# promotion records are not, so only these names directly inside it are skipped.
-_DOCS = ".agent-practice-docs"
-_DOCS_REBUILT = (".gitignore", "index.db", "session-")
+# The docs tool and docgraph keep an index and session files that are rebuilt.
+# Hand-written files, cleanup backups and promotion records can sit beside them,
+# so only these exact names, directly inside either folder, are skipped.
+_INDEXED = frozenset({".agent-practice-docs", ".docgraph"})
+_REBUILT = frozenset(
+    {
+        ".gitignore",
+        "index.db",
+        "index.db-journal",
+        "index.db-shm",
+        "index.db-wal",
+        "index.db.build-lock.sqlite",
+        "index.db.build-lock.sqlite-journal",
+        "session-baseline.json",
+        "session-start-sha",
+    }
+)
 # https://bford.info/cachedir/
 _TAG = b"Signature: 8a477f597d28d172789f06886806bc55"
 # Skipped folders that may also hold hand-written files, so notices name them.
@@ -68,9 +80,8 @@ def checker(root: Path) -> Callable[[Path], bool]:
 
     def is_cache(path: Path) -> bool:
         folders = path.parts[:-1]
-        if _DOCS in folders:
-            inside = path.parts[folders.index(_DOCS) + 1 :]
-            return len(inside) == 1 and inside[0].startswith(_DOCS_REBUILT)
+        if not _INDEXED.isdisjoint(folders):
+            return folders[-1] in _INDEXED and path.name in _REBUILT
         return (
             path.name.endswith(_FILES)
             or any(p in _FOLDERS or p.endswith(".egg-info") for p in folders)

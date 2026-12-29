@@ -22,9 +22,11 @@ class Saved:
 
 
 def preview(git: Runner, rec: DispatchWorktree) -> str:
-    if (state := clean_archive.work_state(rec)) is None:
-        return f"would keep the tree{clean_archive.unsaved_note(rec.worktree)}"
-    if clean_archive.landed(git, rec, state)[1]:
+    with clean_archive.scratch_objects(rec) as env:
+        if (state := clean_archive.work_state(rec, env)) is None:
+            return f"would keep the tree{clean_archive.unsaved_note(rec.worktree)}"
+        done = clean_archive.landed(git, rec, state)[1]
+    if done:
         return "branch patch-equivalent to the integration branch"
     return "would archive under refs/archive/"
 

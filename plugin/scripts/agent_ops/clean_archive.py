@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 import tempfile
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -15,6 +16,8 @@ from agent_ops.clean_ignored import unsaved_note as unsaved_note
 from agent_ops.dispatch_worktree import integration_branch
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
+
     from agent_ops.commands import Runner
     from agent_ops.dispatch_worktree import DispatchWorktree
 
@@ -47,10 +50,10 @@ def patch_equivalent(git: Runner, rec: DispatchWorktree) -> bool:
     return res.returncode == 0 and all(ln.startswith("-") for ln in lines)
 
 
-def _tree(worktree: str, head: str) -> str | None:
+def _tree(worktree: str, head: str, extra: dict[str, str]) -> str | None:
     """Write the tree of tracked and untracked files without touching the index."""
     with tempfile.TemporaryDirectory(prefix="agent-ops-archive-") as tmp:
-        env = {**os.environ, "GIT_INDEX_FILE": str(Path(tmp) / "index")}
+        env = {**os.environ, **extra, "GIT_INDEX_FILE": str(Path(tmp) / "index")}
         steps = (["read-tree", head], ["add", "-A", "--", "."])
         if any(run_git(step, worktree, env) is None for step in steps):
             return None
@@ -70,7 +73,9 @@ class WorkState:
     status: str
 
 
-def work_state(rec: DispatchWorktree) -> WorkState | None:
+def work_state(
+    rec: DispatchWorktree, extra: dict[str, str] | None = None
+) -> WorkState | None:
     """Read the worktree's commit, branch tip and files; None when unreadable."""
     if not Path(rec.worktree).is_dir():
         return None
@@ -78,10 +83,36 @@ def work_state(rec: DispatchWorktree) -> WorkState | None:
     ref = run_git(["rev-parse", "--symbolic-full-name", "HEAD"], rec.worktree)
     tip = run_git(["rev-parse", "--verify", f"refs/heads/{rec.branch}"], rec.repo)
     status = run_git(["status", "--porcelain"], rec.worktree)
-    tree = _tree(rec.worktree, head) if head else None
+    tree = _tree(rec.worktree, head, extra or {}) if head else None
     if not (head and ref and tip and tree) or status is None:
         return None
     return WorkState(ref, head, tip, tree, status)
+
+
+@contextmanager
+def scratch_objects(rec: DispatchWorktree) -> Generator[dict[str, str]]:
+    """An environment that keeps new git objects out of the repository."""
+    args = ["rev-parse", "--path-format=absolute", "--git-path", "objects"]
+    real = run_git(args, rec.repo)
+    with tempfile.TemporaryDirectory(prefix="agent-ops-preview-") as tmp:
+        yield {
+            "GIT_OBJECT_DIRECTORY": tmp,
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES": real or "",
+        }
+
+
+def kept_for_folder(worktree: str) -> str:
+    """Why the nested-repository walk kept a tree: it may only be unreadable."""
+    errors = list[OSError]()
+    _ = list(os.walk(worktree, onerror=errors.append))
+    locked = sorted(
+        os.path.relpath(str(error.filename), worktree)
+        for error in errors
+        if not isinstance(error, FileNotFoundError)
+    )
+    if locked:
+        return f"it holds a folder that cannot be read: {', '.join(locked)}"
+    return "it holds a nested repository or submodule"
 
 
 def landed(
@@ -99,7 +130,7 @@ def _snapshot(worktree: str, did: str) -> str | None:
     head = run_git(["rev-parse", "--verify", "HEAD"], worktree)
     if not head:
         return None
-    tree = _tree(worktree, head)
+    tree = _tree(worktree, head, {})
     if not tree:
         return None
     title = f"agent-ops clean: uncommitted work of {did}"

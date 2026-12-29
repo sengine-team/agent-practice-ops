@@ -920,6 +920,8 @@ def test_known_caches_and_tagged_folders_are_not_archived(rig: Rig) -> None:
         ".agent-practice-docs/session-start-sha",
         ".agent-practice-docs/session-baseline.json",
         ".docgraph/index.db",
+        ".docgraph/index.db.build-lock.sqlite-journal",
+        ".docgraph/session-start-sha",
         ".pnpm-store/v3/a",
         ".ci-cache/a",
         ".complexipy_cache/a",
@@ -929,6 +931,11 @@ def test_known_caches_and_tagged_folders_are_not_archived(rig: Rig) -> None:
     files |= {"tagged/CACHEDIR.TAG": _TAG, "tagged/deep/a": "cache"}
     saved = [
         ".superpowers/notes.md",
+        ".docgraph/integrated-plan.md",
+        ".docgraph/validation/index.db",
+        ".docgraph/session-notes.md",
+        ".agent-practice-docs/session-notes.md",
+        ".agent-practice-docs/index.db.bak",
         ".agent-practice-docs/operations/cleanup-1.json",
         ".agent-practice-docs/memory-promotion-state/locators/a",
         "untagged/CACHEDIR.TAG",
@@ -999,3 +1006,28 @@ def test_preview_says_what_the_real_run_would_do(
     _ignored(rig, files)
     rec = dispatch_worktree.load_worktrees(rig.state)[0]
     assert expected in clean_stale_save.preview(make_runner("git"), rec)
+
+
+def test_an_unreadable_folder_is_not_called_a_nested_repository(rig: Rig) -> None:
+    locked = rig.wt / "locked"
+    locked.mkdir()
+    _ = (locked / "a").write_text("x", encoding="utf-8")
+    locked.chmod(0)
+    try:
+        _sweep(rig)
+        _sweep(rig)
+        rig.again()
+    finally:
+        locked.chmod(0o755)
+    assert rig.wt.is_dir()
+    assert "a folder that cannot be read: locked" in _bodies(rig)
+    assert "nested" not in _bodies(rig)
+
+
+def test_a_preview_leaves_no_object_in_the_repository(rig: Rig) -> None:
+    _ignored(rig, {".env": "secret"})
+    objects = rig.repo / ".git" / "objects"
+    before = {path for path in objects.rglob("*") if path.is_file()}
+    rec = dispatch_worktree.load_worktrees(rig.state)[0]
+    assert "would archive" in clean_stale_save.preview(make_runner("git"), rec)
+    assert {path for path in objects.rglob("*") if path.is_file()} == before
