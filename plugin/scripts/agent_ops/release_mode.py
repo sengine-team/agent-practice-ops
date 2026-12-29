@@ -23,7 +23,6 @@ if TYPE_CHECKING:
 
 from agent_ops.release_push import ReleaseCall as ReleaseCall
 from agent_ops.release_push import outside_repo as _outside_repo
-from agent_ops.release_push import push_allowed as push_allowed
 from agent_ops.release_push import push_reason as _push_reason
 
 _HEX_RE = re.compile(r"^[0-9a-f]{7,64}$")
