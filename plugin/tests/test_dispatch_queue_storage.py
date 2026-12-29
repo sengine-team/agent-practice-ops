@@ -171,6 +171,21 @@ def test_failed_single_release_keeps_another_launchs_reservation(
     assert (row.launching_pid, row.launching_at) == (os.getpid(), 999.0)
 
 
+@pytest.mark.parametrize("raises", [False, True])
+def test_failed_single_release_keeps_an_unproven_launch(
+    monkeypatch: pytest.MonkeyPatch, *, raises: bool
+) -> None:
+    def launch(opts: DispatchOptions, _row: store.QueuedDispatch) -> DispatchResult:
+        if raises:
+            raise ValueError("lost after the launch began")
+        unlaunched = replace(_result(opts), workspace="", pane="")
+        return replace(unlaunched, error="no brief", undelivered=True)
+
+    assert _release_launch(monkeypatch, launch) == "failed"
+    (row,) = store.entries()
+    assert row.launching_pid == os.getpid()
+
+
 def _release_launch(monkeypatch: pytest.MonkeyPatch, launch: Launch) -> str:
     _ = store.enqueue(_entry("q-1", 2.0))
     (row,) = store.entries()
