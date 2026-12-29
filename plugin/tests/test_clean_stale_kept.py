@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fcntl
+import os
 from dataclasses import replace
 from typing import TYPE_CHECKING, cast
 
@@ -12,6 +13,7 @@ from agent_ops import (
     clean_archive,
     clean_orphans,
     clean_stale_reap,
+    clean_stale_store,
     dispatch_worktree,
     merge_holds,
 )
@@ -120,7 +122,8 @@ def test_process_that_stays_is_retried_and_noticed_once(
     rig.again()
     rig.again()
     [(division, key, body)] = rig.hooks.notices
-    assert (division, key) == ("agent-practice", f"clean-reap-kept:{DID}")
+    assert division == "agent-practice"
+    assert key.startswith(f"clean-reap:{DID}:")
     assert f"refs/archive/dispatch/{DID}/" in body
     assert rig.wt.is_dir()
     left[0] = 0
@@ -198,12 +201,12 @@ def test_entry_is_stored_before_the_close_and_survives_interruption(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def interrupt(_tree: Path) -> None:
-        raise TimeoutError
+        raise KeyboardInterrupt
 
     seen: list[str] = []
     with monkeypatch.context() as broken:
         broken.setattr("agent_ops.clean_stale_guard.wait_for_exit", interrupt)
-        with pytest.raises(TimeoutError):
+        with pytest.raises(KeyboardInterrupt):
             _ = rig.close(
                 lambda: seen.append((rig.state / STORE).read_text(encoding="utf-8"))
             )
@@ -249,10 +252,14 @@ def _notify_only(
 ) -> list[tuple[str, str]]:
     sent: list[tuple[str, str]] = []
 
-    def notify(division: str, _key: str, body: str) -> bool:
+    keys = set[tuple[str, str]]()
+
+    def notify(division: str, key: str, body: str) -> bool:
         if division not in up:
             return False
-        sent.append((division, body))
+        if (division, key) not in keys:
+            keys.add((division, key))
+            sent.append((division, body))
         return True
 
     build = rig.hooks.build
@@ -305,13 +312,6 @@ def _refused(rig: Rig, code: int) -> None:
         clean_stale_reap.reap_stale(sweep, row(rig.tmp), rig.hooks.build())
         rig.at += STEP
     assert herdr.closed
-
-
-def test_refused_close_leaves_no_entry(rig: Rig) -> None:
-    _refused(rig, 1)
-    assert DID not in (rig.state / STORE).read_text(encoding="utf-8")
-    rig.again()
-    assert rig.hooks.notices == []
 
 
 def test_refused_close_restores_the_tree_awaiting_retry(
@@ -412,3 +412,302 @@ def test_unreadable_store_skips_retries_until_repaired(
     _ = (rig.state / STORE).write_text(saved, encoding="utf-8")
     rig.again()
     assert not rig.wt.exists()
+
+
+def test_close_that_keeps_timing_out_reuses_the_ref_and_notices_once(rig: Rig) -> None:
+    for _ in range(4):
+        _refused(rig, TIMED_OUT)
+    [ref] = rig.refs()
+    [(_, _, body)] = rig.hooks.notices
+    assert ref in body
+    _ = (rig.wt / "late.txt").write_text("late", encoding="utf-8")
+    for _ in range(3):
+        _refused(rig, TIMED_OUT)
+    assert len(rig.refs()) == len(rig.hooks.notices) == len(("first", "changed"))
+    assert all(any(r in body for _, _, body in rig.hooks.notices) for r in rig.refs())
+    assert rig.close() == []
+    assert not rig.wt.exists()
+
+
+def test_close_that_keeps_timing_out_does_not_grow_an_unsent_notice(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    up: list[str] = []
+    sent = _notify_only(rig, monkeypatch, up)
+    for _ in range(4):
+        _refused(rig, TIMED_OUT)
+    up.append("oversee")
+    rig.again()
+    rig.again()
+    [(_, body)] = sent
+    assert body.count(rig.refs()[0]) == 1
+
+
+def test_timed_out_entry_is_dropped_once_the_record_moves(rig: Rig) -> None:
+    _refused(rig, TIMED_OUT)
+    dispatch_worktree.finish_records(DID, "reaped", rig.state)
+    rig.again()
+    rig.again()
+    assert DID not in (rig.state / STORE).read_text(encoding="utf-8")
+    assert len(rig.hooks.notices) == 1
+
+
+def test_refused_close_reports_the_ref_it_saved_once(rig: Rig) -> None:
+    for _ in range(3):
+        _refused(rig, 1)
+    rig.again()
+    [ref] = rig.refs()
+    [(_, _, body)] = rig.hooks.notices
+    assert ref in body
+
+
+def _bodies(rig: Rig) -> str:
+    return " ".join(body for _, _, body in rig.hooks.notices)
+
+
+def _close_changing_the_tree(rig: Rig) -> None:
+    late = rig.wt / "during.txt"
+    _ = rig.close(lambda: late.write_text("late", encoding="utf-8"))
+
+
+def test_report_after_a_delivered_timeout_is_sent_under_its_own_key(rig: Rig) -> None:
+    _refused(rig, TIMED_OUT)
+    rig.again()
+    _close_changing_the_tree(rig)
+    [first, second] = rig.hooks.notices
+    assert all((first[1], second[1]))
+    assert first[1] != second[1]
+    assert "changed since it was saved" in second[2]
+    assert DID not in (rig.state / STORE).read_text(encoding="utf-8")
+
+
+def test_a_later_report_carries_the_unsent_timeout_notice(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    up: list[str] = []
+    sent = _notify_only(rig, monkeypatch, up)
+    for _ in range(2):
+        _refused(rig, TIMED_OUT)
+    _close_changing_the_tree(rig)
+    up.append("oversee")
+    rig.again()
+    text = " ".join(body for _, body in sent)
+    assert "did not finish closing" in text
+    assert "changed since it was saved" in text
+
+
+def test_removal_after_a_timeout_leaves_no_entry(rig: Rig) -> None:
+    _refused(rig, TIMED_OUT)
+    # One sweep: a second one would drop a left-over entry and hide it.
+    sweep = sweep_at(rig.state, Herdr(), "uncommitted worktree changes", rig.at)
+    clean_stale_reap.reap_stale(sweep, row(rig.tmp), rig.hooks.build())
+    assert not rig.wt.exists()
+    assert DID not in (rig.state / STORE).read_text(encoding="utf-8")
+
+
+def test_timeout_with_nothing_to_save_is_still_reported(rig: Rig) -> None:
+    _ = git(rig.wt, "checkout", "-q", "a.txt")
+    (rig.wt / "new.txt").unlink()
+    _refused(rig, TIMED_OUT)
+    rig.again()
+    assert rig.refs() == []
+    assert "did not finish closing" in _bodies(rig)
+
+
+@pytest.mark.parametrize("damage", ["deleted", "repointed"])
+def test_a_ref_that_no_longer_holds_the_work_is_saved_again(
+    rig: Rig, damage: str
+) -> None:
+    _refused(rig, TIMED_OUT)
+    [ref] = rig.refs()
+    moved = ["-d", ref] if damage == "deleted" else [ref, "HEAD"]
+    _ = git(rig.repo, "update-ref", *moved)
+    _refused(rig, TIMED_OUT)
+    assert rig.archived("new.txt")
+
+
+def test_detached_head_does_not_save_a_new_ref_every_sweep(rig: Rig) -> None:
+    _ = git(rig.wt, "checkout", "-q", "a.txt")
+    (rig.wt / "new.txt").unlink()
+    _ = (rig.repo / "a.txt").write_text("kept\n", encoding="utf-8")
+    _ = git(rig.wt, "commit", "-q", "--allow-empty", "-m", "on the branch")
+    _ = (rig.wt / "b.txt").write_text("b\n", encoding="utf-8")
+    _ = git(rig.wt, "add", "b.txt")
+    _ = git(rig.wt, "commit", "-q", "-m", "work")
+    _ = git(rig.wt, "checkout", "-q", "--detach")
+    _ = git(rig.wt, "commit", "-q", "--allow-empty", "-m", "detached")
+    _ = (rig.wt / "c.txt").write_text("c\n", encoding="utf-8")
+    _ = git(rig.wt, "add", "c.txt")
+    _ = git(rig.wt, "commit", "-q", "-m", "detached work")
+    for _ in range(3):
+        _refused(rig, TIMED_OUT)
+    assert len(rig.refs()) == 1
+
+
+def test_timed_out_close_keeps_the_retry(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    left = _kept_after_process(rig, monkeypatch)
+    _refused(rig, TIMED_OUT)
+    left[0] = 0
+    rig.again()
+    assert not rig.wt.exists()
+
+
+def test_a_changed_state_under_the_same_ref_is_recorded(rig: Rig) -> None:
+    rec = dispatch_worktree.load_worktrees(rig.state)[0]
+    first = clean_archive.WorkState("h", "1", "1", "t", "")
+    later = replace(first, head="2")
+    _ = clean_stale_store.begin(rig.state, rec, "", first)
+    assert clean_stale_store.begin(rig.state, rec, "", later).saved == later
+
+
+def test_force_added_ignored_file_is_archived(rig: Rig) -> None:
+    _ = (rig.repo / ".git" / "info" / "exclude").write_text("*.log\n", encoding="utf-8")
+    _ = (rig.wt / "forced.log").write_text("only copy\n", encoding="utf-8")
+    _ = git(rig.wt, "add", "-f", "forced.log")
+    assert rig.close() == []
+    assert not rig.wt.exists()
+    assert rig.archived("forced.log")
+
+
+def _forced(rig: Rig, *names: str) -> None:
+    """Force-add files that the repository ignores."""
+    _ = (rig.repo / ".git" / "info" / "exclude").write_text("*.log\n", encoding="utf-8")
+    for name in names:
+        (rig.wt / name).parent.mkdir(parents=True, exist_ok=True)
+        _ = (rig.wt / name).write_text("only copy\n", encoding="utf-8")
+    _ = git(rig.wt, "--literal-pathspecs", "add", "-f", "--", *names)
+
+
+def _tree_names(rig: Rig) -> str:
+    [ref] = rig.refs()
+    return git(rig.repo, "ls-tree", "-r", "--name-only", ref)
+
+
+def test_force_added_name_that_is_not_utf8_is_archived(rig: Rig) -> None:
+    _forced(rig, os.fsdecode(b"bad\xff.log"))
+    assert rig.close() == []
+    assert "bad\\377.log" in _tree_names(rig)
+
+
+def test_force_added_list_longer_than_an_argument_list_is_archived(rig: Rig) -> None:
+    _ = (rig.repo / ".git" / "info" / "exclude").write_text("*.log\n", encoding="utf-8")
+    for number in range(11_000):
+        (rig.wt / f"{number:0>200}.log").touch()
+    _ = git(rig.wt, "add", "-f", ".")
+    assert rig.close() == []
+    assert f"{10_999:0>200}.log" in _tree_names(rig)
+
+
+def test_force_added_name_is_not_read_as_a_pattern(rig: Rig) -> None:
+    _forced(rig, "*.log")
+    _ = (rig.wt / "other.log").write_text("ignored\n", encoding="utf-8")
+    assert rig.close() == []
+    assert "other.log" not in _tree_names(rig)
+
+
+def test_force_added_file_under_a_new_symlink_does_not_block_archiving(
+    rig: Rig,
+) -> None:
+    _forced(rig, "dir/forced.log")
+    elsewhere = rig.tmp / "elsewhere"
+    _ = (rig.wt / "dir").rename(elsewhere)
+    (rig.wt / "dir").symlink_to(elsewhere)
+    assert rig.close() == []
+    assert not rig.wt.exists()
+    assert rig.archived("new.txt")
+
+
+def _becomes_a_folder(rig: Rig) -> Path:
+    (rig.wt / "dir/forced.log").unlink()
+    (rig.wt / "dir/forced.log").mkdir()
+    return rig.wt / "dir/forced.log/inner.log"
+
+
+def _moves_behind_a_link(rig: Rig) -> Path:
+    _ = (rig.wt / "dir").rename(rig.wt / "moved")
+    (rig.wt / "dir").symlink_to("moved")
+    return rig.wt / "moved/forced.log"
+
+
+def _is_deleted(rig: Rig) -> Path:
+    (rig.wt / "dir/forced.log").unlink()
+    return rig.wt / "new.txt"
+
+
+@pytest.mark.parametrize(
+    "change", [_becomes_a_folder, _moves_behind_a_link, _is_deleted]
+)
+def test_a_force_added_path_that_cannot_be_archived_keeps_the_tree(
+    rig: Rig, change: Callable[[Rig], Path]
+) -> None:
+    _forced(rig, "dir/forced.log")
+    survivor = change(rig)
+    _ = survivor.write_text("only copy\n", encoding="utf-8")
+    herdr = Herdr()
+    for _ in range(4):
+        sweep = sweep_at(rig.state, herdr, "uncommitted worktree changes", rig.at)
+        clean_stale_reap.reap_stale(sweep, row(rig.tmp), rig.hooks.build())
+        rig.at += STEP
+    assert herdr.closed == []
+    assert survivor.read_text(encoding="utf-8") == "only copy\n"
+    [(division, _, body)] = rig.hooks.notices
+    assert division == "agent-practice"
+    assert "dir/forced.log" in body
+
+
+def test_a_path_that_stops_being_archivable_during_the_close_is_named(
+    rig: Rig,
+) -> None:
+    _forced(rig, "dir/forced.log")
+    _ = rig.close(lambda: _becomes_a_folder(rig).write_text("x", encoding="utf-8"))
+    assert rig.wt.is_dir()
+    assert "dir/forced.log" in _bodies(rig)
+
+
+def test_a_notice_that_raises_does_not_stop_the_sweep(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_args: object) -> None:
+        msg = "cannot"
+        raise OSError(msg)
+
+    monkeypatch.setattr("agent_ops.clean_stale_save.save", broken)
+    hooks = replace(rig.hooks.build(), notify=broken)
+    for _ in range(2):
+        sweep = sweep_at(rig.state, Herdr(), "uncommitted worktree changes", rig.at)
+        clean_stale_reap.reap_stale(sweep, row(rig.tmp), hooks)
+        rig.at += STEP
+    assert "w:1" in clean_orphans.load_tracker(rig.state)
+
+
+def test_a_tree_that_fails_to_archive_does_not_stop_the_sweep(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_args: object) -> None:
+        msg = "cannot archive"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr("agent_ops.clean_stale_save.save", broken)
+    herdr = Herdr()
+    rows = [*row(rig.tmp), {**row(rig.tmp)[0], "pane_id": "w:2"}]
+    for _ in range(2):
+        sweep = sweep_at(rig.state, herdr, "uncommitted worktree changes", rig.at)
+        sweep.acc.hold.hold_pane("w:2", clean_stale_reap.LIVE_CHILD)
+        clean_stale_reap.reap_stale(sweep, rows, rig.hooks.build())
+        rig.at += STEP
+    assert herdr.closed == ["w:2"]
+    assert any(error.startswith("w:1:") for error in sweep.acc.errors)
+    assert rig.wt.is_dir()
+    assert "w:1" in clean_orphans.load_tracker(rig.state)
+    assert len(rig.hooks.notices) == 1
+
+
+def test_damaged_brief_file_rewritten_while_damaged_alerts_once(rig: Rig) -> None:
+    path = rig.state / "briefs" / "other.json"
+    path.parent.mkdir(exist_ok=True)
+    for text in ("{bad", "{worse"):
+        _ = path.write_text(text, encoding="utf-8")
+        rig.again()
+    assert len(rig.hooks.notices) == 1

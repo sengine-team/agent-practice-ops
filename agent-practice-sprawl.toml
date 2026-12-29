@@ -7062,7 +7062,7 @@ tests = [
     "plugin/tests/test_cleanup_locks.py",
 ]
 budget_lines = 190
-reason = "Saving a stale worker's work and rechecking it before removal is separate from deciding which panes are stale. Budget is the measured size plus about 15%."
+reason = "Saving a stale worker's work and rechecking it before removal is separate from deciding which panes are stale. Budget is near the measured size, with little spare room."
 owns = "Saving a stale worker's work and removing its worktree only while nothing has changed."
 capabilities = [
 ]
@@ -7094,7 +7094,7 @@ name = "agent_ops.clean_stale_kept"
 paths = ["plugin/scripts/agent_ops/clean_stale_kept.py"]
 tests = ["plugin/tests/test_clean_stale_kept.py"]
 budget_lines = 180
-reason = "Remembering and retrying kept worktrees is separate from the removal checks. Budget is the measured size plus about 15%."
+reason = "Remembering and retrying kept worktrees is separate from the removal checks. Budget is near the measured size, with little spare room."
 owns = "Retrying worktrees kept after their pane closed, telling the lead once, and alerting on damaged brief files."
 capabilities = [
 ]
@@ -7115,7 +7115,7 @@ tests = [
     "plugin/tests/test_clean_stale_kept.py",
 ]
 budget_lines = 148
-reason = "Storing entries and sending alerts once is separate from retrying; agent_ops.clean_stale_kept has no room. Budget is the measured size plus about 15%."
+reason = "Storing entries and sending alerts once is separate from retrying; agent_ops.clean_stale_kept has no room. Budget is near the measured size, with little spare room."
 owns = "Storing stale worktrees being closed and remembering which alerts were sent."
 capabilities = [
 ]

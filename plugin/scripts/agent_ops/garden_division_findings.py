@@ -15,10 +15,12 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 # The fields detectors count with. Every other number, such as a PR number or a
-# unit instance, is part of what the finding is about.
+# unit instance, is part of what the finding is about. The origin tip that
+# archives were compared with moves on every push.
 _COUNTERS = re.compile(
     "|".join(
         (
+            r"\b[0-9a-f]{40,64}(?=, \d+ ancestors, )",
             r'(?<= x)\d+(?=$|, | "| —)',  # occurrence counts
             r"\d+(?=d old\)$)",  # stale decision age
             r"(?<= is )[\d,]+(?= commits ahead| bytes)",
