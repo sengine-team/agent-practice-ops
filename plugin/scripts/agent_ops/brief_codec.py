@@ -164,9 +164,15 @@ class Brief:
                 else {}
             ),
             **({"backfill": True} if self.backfill else {}),
-            **({"filed_by": self.filed_by} if self.filed_by else {}),
-            **({"work": self.work} if self.work else {}),
-            **({"handoff_id": self.handoff_id} if self.handoff_id else {}),
+            **{
+                name: value
+                for name, value in (
+                    ("work", self.work),
+                    ("handoff_id", self.handoff_id),
+                    ("filed_by", self.filed_by),
+                )
+                if value
+            },
         }
 
 
