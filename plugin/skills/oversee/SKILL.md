@@ -70,14 +70,13 @@ Each configured repo group (e.g. `books:ovr`, `pd:ovr`, `se:ovr`, `ap:ovr`, `lgs
 - **Continuous pickup:** While your division is on, check handoffs, the ready backlog, and the garden digest. Dispatch authorized work, follow up as workers finish, close completed items, and respect holds. Continue until the queue is empty or the division is paused.
 - **Ready-work checks:** Account for each item in the notice. Cite active work with
   `handoff ack --dispatched ID` and exact file holds with `--hold ID`. For each other
-  waiting item, record it in an open division decision brief titled
-  `Ready-work check <fingerprint> ...`. Put the notice's `ready-work:<division>:<fingerprint>`
-  key alone on the first line, without backticks, then one
-  `defer REASON REFERENCE ITEM` line per waiting item. Copy ITEM exactly from the notice's Ready item IDs.
+  waiting item, use an open decision brief titled `Ready-work check <fingerprint>`.
+  Line 1 is only the notice's `ready-work:<division>:<fingerprint>` key, unquoted.
+  Add one `defer REASON REFERENCE ITEM` line per item, copying ITEM exactly.
   Use `dependency` with an unfinished handoff or blocker, `capacity` with an admitted
   queue ID, `authority` with an open decision, or `worker` with an active build.
-  Explain what will unblock the item. Recheck when that record changes. Preserve
-  explicit holds. A snapshot key in a decision does not cover unrelated work.
+  Say what unblocks it and recheck when that changes. Preserve
+  explicit holds. A snapshot key does not cover unrelated work.
 - **Live completion:** For a live request, include `--live-host HOST` in `handoff add`
   for each target. For an existing order record its first milestone for each target.
   Use `agent-ops handoff rollout ID HOST STAGE FULL_SHA EVIDENCE` at each stage.

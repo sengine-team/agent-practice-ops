@@ -206,6 +206,7 @@ consumers = [
     "agent_ops.clean",
     "agent_ops.clean_evidence",
     "agent_ops.clean_idle",
+    "agent_ops.clean_pane_retirement",
     "agent_ops.cleanup",
     "agent_ops.cleanup_gone",
     "agent_ops.cleanup_prune",
@@ -311,7 +312,6 @@ consumers = [
     "agent_ops.workers",
     "agent_ops.workspace_layout",
     "agent_ops.worktree_records",
-    "agent_ops.clean_pane_retirement",
 ]
 public = ["plugin/scripts/agent_ops/jsontypes.py"]
 
@@ -408,6 +408,7 @@ consumers = [
     "agent_ops.build_progress",
     "agent_ops.build_reports",
     "agent_ops.claims",
+    "agent_ops.clean_pane_retirement",
     "agent_ops.cleanup_gone",
     "agent_ops.cleanup_state",
     "agent_ops.cli",
@@ -444,7 +445,6 @@ consumers = [
     "agent_ops.worker_spawn",
     "agent_ops.workers",
     "agent_ops.worktree_records",
-    "agent_ops.clean_pane_retirement",
 ]
 
 [[module]]
@@ -964,8 +964,8 @@ may_import = [
 consumers = [
     "agent_ops.clean",
     "agent_ops.clean_evidence",
-    "agent_ops.hook",
     "agent_ops.clean_pane_retirement",
+    "agent_ops.hook",
 ]
 public = ["plugin/scripts/agent_ops/stop_defer.py"]
 
@@ -1071,11 +1071,11 @@ paths = [
     "plugin/scripts/agent_ops/host_config.py",
 ]
 tests = [
+    "plugin/tests/test_clean_pane_retirement.py",
     "plugin/tests/test_cleanup.py",
     "plugin/tests/test_cleanup_races.py",
     "plugin/tests/test_cleanup_state.py",
     "plugin/tests/test_cleanup_worktrees.py",
-    "plugin/tests/test_clean_pane_retirement.py",
 ]
 # Lead decision b-20261214-1035-2142 (expert b-20261214-1034-0a17) grants 1559 for garden-comms-chat Neon units.
 # Lead grant b-20261215-1713-53f1 (expert b-20261215-1713-a6f5) raises budget_lines 1559 -> 1602 for per-sweep tmp-guard evidence caching and waiting-worktree protection (h-20261215-1623-1591).
@@ -1468,10 +1468,10 @@ paths = [
 ]
 # Measured 927 so an open protected-config hold tracks the tip before a gate or SHA refusal (h-20261216-0252-dc05).
 tests = [
+    "plugin/tests/test_clean_pane_retirement.py",
     "plugin/tests/test_dispatch_release.py",
     "plugin/tests/test_dispatch_worktree.py",
     "plugin/tests/test_folder_trust.py",
-    "plugin/tests/test_clean_pane_retirement.py",
 ]
 budget_lines = 980
 reason = "Git worktree isolation for dispatch --mode build, deterministic clean merge and worktree removal, and conflict escalation via briefs and garden. Lead decision b-20261214-0045-e36d grants 780 for fork integration branches, with a redesign due by 2027-01-13."
@@ -1498,6 +1498,7 @@ consumers = [
     "agent_ops.clean",
     "agent_ops.clean_evidence",
     "agent_ops.clean_idle",
+    "agent_ops.clean_pane_retirement",
     "agent_ops.cleanup",
     "agent_ops.cleanup_gone",
     "agent_ops.cleanup_prune",
@@ -1518,7 +1519,6 @@ consumers = [
     "agent_ops.preempt",
     "agent_ops.queue_claims",
     "tests.parallel_integration",
-    "agent_ops.clean_pane_retirement",
 ]
 public = [
     "plugin/scripts/agent_ops/dispatch_worktree.py",
@@ -4108,6 +4108,7 @@ may_import = [
 ]
 consumers = [
     "agent_ops.clean",
+    "agent_ops.clean_pane_retirement",
     "agent_ops.cleanup",
     "agent_ops.cleanup_gone",
     "agent_ops.cleanup_prune",
@@ -4126,7 +4127,6 @@ consumers = [
     "agent_ops.ready_evidence",
     "agent_ops.worktree_merge",
     "agent_ops.worktree_records",
-    "agent_ops.clean_pane_retirement",
 ]
 public = ["plugin/scripts/agent_ops/merge_holds.py"]
 
@@ -6761,11 +6761,11 @@ paths = [
     "plugin/scripts/agent_ops/cleanup_state.py",
 ]
 tests = [
+    "plugin/tests/test_clean_pane_retirement.py",
     "plugin/tests/test_cleanup.py",
     "plugin/tests/test_cleanup_races.py",
     "plugin/tests/test_cleanup_state.py",
     "plugin/tests/test_cleanup_worktrees.py",
-    "plugin/tests/test_clean_pane_retirement.py",
 ]
 budget_lines = 410
 reason = "Keep state snapshots and liveness evidence separate from removal policy."
@@ -6846,6 +6846,7 @@ consumers = [
     "agent_ops.claims",
     "agent_ops.clean",
     "agent_ops.clean_evidence",
+    "agent_ops.clean_pane_retirement",
     "agent_ops.cleanup",
     "agent_ops.cleanup_gone",
     "agent_ops.cleanup_prune",
@@ -6927,7 +6928,6 @@ consumers = [
     "agent_ops.worktree_gate",
     "agent_ops.worktree_merge",
     "agent_ops.worktree_records",
-    "agent_ops.clean_pane_retirement",
 ]
 public = ["plugin/scripts/agent_ops/commands.py"]
 
@@ -6993,7 +6993,10 @@ may_import = [
     "agent_ops.interactive",
     "agent_ops.tools",
 ]
-consumers = ["agent_ops.clean", "agent_ops.clean_pane_retirement"]
+consumers = [
+  "agent_ops.clean",
+  "agent_ops.clean_pane_retirement",
+]
 public = [
     "plugin/scripts/agent_ops/clean_idle.py",
     "plugin/scripts/agent_ops/clean_idle_store.py",
@@ -8289,12 +8292,12 @@ paths = [
 tests = [
     "plugin/tests/test_clean.py",
     "plugin/tests/test_clean_hold.py",
+    "plugin/tests/test_clean_pane_retirement.py",
     "plugin/tests/test_clean_receipt.py",
     "plugin/tests/test_cli.py",
     "plugin/tests/test_codegraph_cli.py",
     "plugin/tests/test_dispatch_cleanup.py",
     "plugin/tests/test_merge_holds.py",
-    "plugin/tests/test_clean_pane_retirement.py",
 ]
 # lowered 2026-12-11 from 1740 to 1271 under decision b-20261211-2111-7066 when clean tests moved to tests.clean (measured 1105 plus 15%)
 # raised 1271 -> 1364, the measured size, by practice:ovr lead decision b-20261214-0416-6cb1 (expert b-20261214-0422-8a61) so clean keeps panes waiting on the lead or a merge (bug b-20261214-0351-55e1)
@@ -8310,6 +8313,7 @@ may_import = [
     "agent_ops.briefs",
     "agent_ops.clean_evidence",
     "agent_ops.clean_idle",
+    "agent_ops.clean_pane_retirement",
     "agent_ops.cleanup",
     "agent_ops.commands",
     "agent_ops.dirty_report",
@@ -8323,7 +8327,6 @@ may_import = [
     "agent_ops.stop_defer",
     "agent_ops.tools",
     "agent_ops.wake",
-    "agent_ops.clean_pane_retirement",
 ]
 consumers = ["agent_ops.clean_cli"]
 
@@ -8521,8 +8524,8 @@ may_import = [
 consumers = [
     "agent_ops.clean",
     "agent_ops.clean_idle",
-    "agent_ops.dispatch_retirement",
     "agent_ops.clean_pane_retirement",
+    "agent_ops.dispatch_retirement",
 ]
 public = [
     "plugin/scripts/agent_ops/clean_checkout.py",
