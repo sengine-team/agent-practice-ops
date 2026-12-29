@@ -337,7 +337,8 @@ def test_clean_pass_reaps_worktrees_without_apply_and_keeps_state_preview(
         True,
         ("d-reap",),
     )
-    assert (calls.count(("pane", "list")), calls.count(("agent", "list"))) == (1, 1)
+    # One read for the pass and one just before the single removal.
+    assert (calls.count(("pane", "list")), calls.count(("agent", "list"))) == (2, 2)
     assert (merged.exists(), prompt.exists()) == (False, True)
 
 

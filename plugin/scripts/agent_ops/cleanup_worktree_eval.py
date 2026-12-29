@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
 from agent_ops.cleanup_branch_checks import EvalContext as EvalContext
 from agent_ops.cleanup_branch_checks import Kind as Kind
+from agent_ops.cleanup_branch_checks import LateRefusal as LateRefusal
 from agent_ops.cleanup_branch_checks import branch_refusal as _branch_refusal
 
 
@@ -61,6 +62,14 @@ def _div_hint(kind: Kind, ident: str, ctx: EvalContext) -> str:
     return divs.get(ident, "") if kind == "dispatch" and divs else ""
 
 
+def _late_refusal(sub: cleanup_prune.WorktreeSubject, ctx: EvalContext) -> str:
+    """Ask again whether a brief, pane or agent now needs the tree."""
+    if ctx.late_refusal is None:
+        return ""
+    why = ctx.late_refusal(sub.ident, sub.worktree, sub.branch)
+    return f"{sub.ident}: {why}" if why else ""
+
+
 def _do_reap(
     info: cleanup_git.RepoInfo, target: _ReapTarget, ctx: EvalContext, acc: SweepAcc
 ) -> None:
@@ -71,7 +80,7 @@ def _do_reap(
     if ctx.apply:
         if refusal := cleanup_prune.pre_delete_refusal(
             ctx.git, ctx.state_dir, sub, target.decision
-        ):
+        ) or _late_refusal(sub, ctx):
             acc.refused.append(refusal)
             return
         allow = cleanup_recheck.branch_hold_checker(ctx.state_dir, sub, target.decision)

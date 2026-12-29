@@ -98,6 +98,7 @@ class World:
             state_dir=self.state,
             host=host_config.HostConfig(projects=(self.repo,)),
             herdr_snapshot=cleanup.HerdrSnapshot(self.herdr.panes, self.herdr.agents),
+            herdr=self.herdr,
             now=FAR,
         )
         return cleanup.run_cleanup(opts)

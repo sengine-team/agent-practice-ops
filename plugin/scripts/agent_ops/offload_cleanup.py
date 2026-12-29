@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shlex
+import sys
 import time
 from typing import TYPE_CHECKING
 
@@ -56,6 +57,33 @@ def _take_leftover(
     return ssh_bool(
         host, ssh, cmd, f"could not check or delete leftover branch {branch}"
     )
+
+
+def no_nested_command(dest: str) -> str:
+    """Exit 3 on a nested ``.git`` below ``dest``, 4 when the search itself fails.
+
+    An empty regular ``.git`` file does not count, as in ``cleanup_nested``.
+    """
+    return (
+        f"{{ found=$(find {dest} -mindepth 2 -name .git "
+        "! \\( -type f -empty \\) -print -quit); rc=$?; "
+        'if test -n "$found"; then (exit 3); '
+        'elif test "$rc" -ne 0; then (exit 4); fi; }'
+    )
+
+
+def keeps_nested(host: OffloadHost, path: str, ssh: Runner | None) -> bool:
+    """True unless the remote tree is shown free of nested repositories; say so."""
+    code = ssh_run(host, ssh, no_nested_command(shlex.quote(path))).returncode
+    if code == 0:
+        return False
+    why = (
+        "it holds a nested repository"
+        if code == 3
+        else f"the check for nested repositories failed (exit {code})"
+    )
+    _ = sys.stderr.write(f"agent-ops: kept {path} on {host.name!r}: {why}\n")
+    return True
 
 
 def merged_tip_command(repo: str, branch: str, target: str) -> str:

@@ -137,15 +137,18 @@ not needed: the existing locks, ledgers, stores and Git runners supply every rea
   git ignores, and no archive holds them. Only nested repositories are kept.
 - A change staged in the index and then reverted in the file is not archived.
 - A stale worktree kept for a nested repository stays until someone moves that folder.
-- The merge-time, retirement and offload removal paths do not check for nested
-  repositories. They remove without `--force`, which still deletes an ignored nested
-  repository. They were not changed here.
+- The merge-time, `dispatch-cleanup` and offload removals also keep a tree with a nested
+  repository. A finished merge still counts as landed. The two merge-time removals file one
+  `info` brief. Offload cleanup prints the kept workspace to stderr on each run. Retirement
+  already refused ignored files.
 
 ### Follow-ups
 
 - A brief filed after the last read and before the removal is missed, because filing takes
   no lock.
-- The worktree reaper still uses the live panes read before it took the dispatch lock.
+- Resolved for worktree removal: the reaper reads Herdr and the briefs again just before
+  each removal. An unreadable answer keeps the tree. Branch pruning and record closing
+  still use the pass's first read.
 
 ## Proof
 

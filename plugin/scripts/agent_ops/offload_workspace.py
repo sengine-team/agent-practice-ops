@@ -155,7 +155,9 @@ def _take_workspace(
     if stamp.returncode != 0 or not stamp.stdout.strip().isdigit():
         return False
     age = (now - float(stamp.stdout.strip())) / 3600.0
-    if age < host.workspace_retention_hours:
+    if age < host.workspace_retention_hours or offload_cleanup.keeps_nested(
+        host, path, ssh
+    ):
         return False
     if not dry_run:
         dest = shlex.quote(path)
@@ -164,6 +166,7 @@ def _take_workspace(
             f"{proof} && "
             f'test "$(git -C {dest} symbolic-ref -q HEAD)" = {ref} && '
             f'test "$(git -C {dest} rev-parse HEAD)" = "$oid" && '
+            f"{offload_cleanup.no_nested_command(dest)} && "
             f"git -C {repo} worktree remove {dest}"
             f"{offload_cleanup.delete_tip_command(repo, branch)}"
         )

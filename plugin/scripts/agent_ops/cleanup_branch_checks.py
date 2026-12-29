@@ -13,7 +13,7 @@ from agent_ops import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
     from pathlib import Path
 
     from agent_ops.commands import Runner
@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
 
 Kind = cleanup_branches.Kind
+type LateRefusal = Callable[[str, Path, str], str]
 
 
 def _empty_proofs() -> cleanup_supersession.CleanupProofs:
@@ -44,6 +45,7 @@ class EvalContext:
     state_dir: Path | None = None
     now: float = 0.0
     allow_force_prune: bool = False
+    late_refusal: LateRefusal | None = None
 
 
 def branch_refusal(

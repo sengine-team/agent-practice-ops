@@ -224,3 +224,17 @@ def test_missing_proc_refuses_instead_of_reporting_no_processes(
     monkeypatch.setattr(dispatch_cleanup_checks, "PROC", tmp_path / "absent")
     with pytest.raises(Refused, match="cannot list process"):
         _ = dispatch_cleanup_checks.proc_cwds()
+
+
+@pytest.mark.parametrize("apply", [False, True])
+def test_nested_repository_refuses_cleanup(world: World, *, apply: bool) -> None:
+    exclude = world.repo / ".git" / "info" / "exclude"
+    _ = exclude.write_text("vendor/\n", encoding="utf-8")
+    nested = world.wt / "vendor"
+    nested.mkdir()
+    _ = _git(nested, "init", "-q")
+    with pytest.raises(Refused, match="nested repository") as caught:
+        _ = world.run(apply=apply)
+    assert caught.value.code == "nested"
+    assert nested.is_dir()
+    assert world.status() == "active"
