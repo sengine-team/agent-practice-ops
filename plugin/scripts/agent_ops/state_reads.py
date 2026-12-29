@@ -13,8 +13,12 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-class StateReadError(OSError, ValueError):
-    """A state file exists but cannot be read, so it must not be saved over."""
+class StateReadError(Exception):
+    """A state file exists but cannot be read, so it must not be saved over.
+
+    Deliberately neither an OSError nor a ValueError: older handlers for those
+    would swallow it before it reached the operator.
+    """
 
     def __init__(self, path: Path, why: object) -> None:
         super().__init__(f"Cannot read state file {path} ({why}); left unchanged.")
@@ -61,6 +65,19 @@ def object_to_update(path: Path) -> JsonObject | None:
 
         logging.getLogger(__name__).error("%s", exc)
         return None
+
+
+def alert_operator(message: str) -> None:
+    """Show a desktop alert, for when the brief store itself cannot be used."""
+    import logging
+    import subprocess
+
+    try:
+        _ = subprocess.run(
+            ["notify-send", "agent-ops", message], check=False, timeout=5
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        logging.getLogger(__name__).error("Could not alert the operator: %s", exc)
 
 
 def sync_directory(path: Path) -> None:

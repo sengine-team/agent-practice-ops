@@ -77,6 +77,7 @@ def _apply(
     repo, wt = Path(rec.repo), Path(rec.worktree)
     state = dispatch_worktree_store.state_root()
     _check_pre_delete(rec, head, tools, state)
+    dispatch_worktree_store.require_launch_state(rec.division)
     for pane in panes:
         if tools.herdr(["pane", "close", pane]).returncode != 0:
             raise checks.Refused("herdr", f"could not close pane {pane}")

@@ -119,6 +119,7 @@ def resume_preempted(
         return [rec.id for rec in records]
 
     with preempt_store.lifecycle_lock():
+        division_pause.require_readable()
         removed, remaining = preempt_store.pop_matching(pick)
         return _resume_removed(removed, remaining, moment)
 
@@ -147,5 +148,6 @@ def reconcile_completed(
         ]
 
     with preempt_store.lifecycle_lock():
+        division_pause.require_readable()
         removed, remaining = preempt_store.pop_matching(pick_finished)
         return _resume_removed(removed, remaining, time.time() if now is None else now)

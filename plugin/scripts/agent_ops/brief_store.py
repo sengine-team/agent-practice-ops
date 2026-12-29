@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from dataclasses import replace
+from dataclasses import fields, replace
 from typing import TYPE_CHECKING
 
 from agent_ops import brief_proposals, desk_hook, divisions
@@ -17,7 +17,7 @@ from agent_ops.divisions_hierarchy import reserve_self_filed
 from agent_ops.divisions_match import descendant_names
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Iterable, Mapping
     from pathlib import Path
 
     from agent_ops.divisions import Division
@@ -45,6 +45,26 @@ def read_briefs_for_write(path: Path) -> list[Brief]:
     """Read a live queue that will be saved back; raise rather than lose it."""
     rows = divisions.read_json_list_strict(path)
     return list(filter(None, map(brief_from_json, rows)))
+
+
+_KNOWN = frozenset(item.name for item in fields(Brief))
+
+
+def save_briefs(path: Path, items: Iterable[Brief]) -> None:
+    """Replace a live queue under its lock, keeping what this version cannot read.
+
+    Rows that do not decode are written back unchanged, and so are the unknown
+    fields of the rows that do.
+    """
+    unread: list[dict[str, object]] = []
+    extras: dict[str, dict[str, object]] = {}
+    for row in divisions.read_json_list_strict(path):
+        if (old := brief_from_json(row)) is None:
+            unread.append(dict(row))
+        else:
+            extras[old.id] = {k: v for k, v in row.items() if k not in _KNOWN}
+    rows = ({**extras.get(item.id, {}), **item.to_dict()} for item in items)
+    divisions.write_json_list(path, [*unread, *rows])
 
 
 def wake_brief(
@@ -134,7 +154,7 @@ def add_brief(
             wakes=created.wakes_desk,
             state_dir=state_dir,
         )
-        divisions.write_json_list(target, [b.to_dict() for b in (*existing, created)])
+        save_briefs(target, (*existing, created))
     if item.notify:
         _ = wake_brief(created, state_dir=state_dir)
     return created

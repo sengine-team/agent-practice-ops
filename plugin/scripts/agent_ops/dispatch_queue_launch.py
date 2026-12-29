@@ -10,12 +10,16 @@ from agent_ops import (
     briefs,
     dispatch_queue_release,
     dispatch_worker,
+    dispatch_worktree_store,
+    divisions,
     preempt,
     preempt_admission,
     preempt_store,
     priority,
 )
 from agent_ops import dispatch_queue_store as store
+
+report_unreadable = briefs.report_unreadable
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -81,6 +85,17 @@ def write_brief(
     return briefs.add_brief(item)
 
 
+def _announce(
+    entry: store.QueuedDispatch, title: str, summary: str, *, bad: bool
+) -> bool:
+    return briefs.file_or_escalate(
+        entry.division,
+        title,
+        lambda: write_brief(entry, title, summary, bad=bad),
+        summary,
+    )
+
+
 def _brief_stale(entry: store.QueuedDispatch, now: float) -> None:
     if entry.stale_briefed or not entry.stale(now):
         return
@@ -89,7 +104,7 @@ def _brief_stale(entry: store.QueuedDispatch, now: float) -> None:
         if entry.reserved_dispatch
         else ""
     )
-    _ = write_brief(
+    filed = _announce(
         entry,
         f"Queued dispatch {entry.id} launch was interrupted",
         f"pid {entry.launching_pid} never finished launching it; the worker may or "
@@ -98,7 +113,8 @@ def _brief_stale(entry: store.QueuedDispatch, now: float) -> None:
         f"agent-ops dispatch-queue cancel {entry.id}. Task: {entry.task}",
         bad=True,
     )
-    store.mark(entry.id, stale_briefed=True)
+    if filed:
+        store.mark(entry.id, stale_briefed=True)
 
 
 def _claim_launch(
@@ -114,6 +130,11 @@ def _claim_launch(
     if entry.launching_pid:
         _brief_stale(entry, now)
         return "skipped"
+    try:
+        dispatch_worktree_store.require_launch_state(entry.division)
+    except divisions.StateReadError as exc:
+        briefs.report_unreadable(exc)
+        return "waiting"
     return store.claim(entry.id, os.getpid(), now, release=release) or "skipped"
 
 
@@ -134,8 +155,15 @@ def launch_one(
     result, error = _run_launch(claimed, perm_fn, launch)
     if result is not None and result.queued:
         return _waiting(claimed, now, result.policy_note)
-    if _interrupted_release(claimed, release, result, error):
+    if release and (error or result is None or not result.dispatch_id):
+        # Release the claim first: a brief that cannot be filed must not keep it.
         store.unclaim_unstarted(claimed.id, os.getpid(), now, result)
+        _ = _announce(
+            claimed,
+            f"Check interrupted single launch {claimed.id}",
+            error or "No dispatch ID returned",
+            bad=True,
+        )
         return "failed"
     _record_launch(claimed, result, error)
     return _announce_launch(
@@ -182,26 +210,12 @@ def _run_launch(
 ) -> tuple[DispatchResult | None, str]:
     try:
         result = launch(options_for(entry, perm_fn), entry)
+    except divisions.StateReadError as exc:
+        briefs.report_unreadable(exc)
+        return None, str(exc)
     except (OSError, TypeError, ValueError) as exc:
         return None, str(exc)
     return result, result.error
-
-
-def _interrupted_release(
-    entry: store.QueuedDispatch,
-    release: dispatch_queue_release.Release | None,
-    result: DispatchResult | None,
-    error: str,
-) -> bool:
-    if not release or not (error or result is None or not result.dispatch_id):
-        return False
-    _ = write_brief(
-        entry,
-        f"Check interrupted single launch {entry.id}",
-        error or "No dispatch ID returned",
-        bad=True,
-    )
-    return True
 
 
 def _record_launch(
@@ -228,7 +242,7 @@ def _announce_launch(
     if release:
         waited += f" under {release.decision}"
     agent = result.agent if result is not None else ""
-    _ = write_brief(
+    _ = _announce(
         entry,
         f"Queued dispatch {entry.id} started",
         f"{agent} started {waited} for {entry.repo} ({entry.mode}).",
@@ -240,8 +254,12 @@ def _announce_launch(
 def _announce_failure(
     entry: store.QueuedDispatch, now: float, error: str, waited: str
 ) -> None:
-    _ = preempt.reconcile_completed(
-        now=now, queued_ids_fn=lambda: {e.id for e in store.entries()}
-    )
     summary = f"{error} ({waited}). Task: {entry.task}"
-    _ = write_brief(entry, f"Queued dispatch {entry.id} failed", summary, bad=True)
+    # The entry is already gone, so this brief is filed before anything can raise.
+    _ = _announce(entry, f"Queued dispatch {entry.id} failed", summary, bad=True)
+    try:
+        _ = preempt.reconcile_completed(
+            now=now, queued_ids_fn=lambda: {e.id for e in store.entries()}
+        )
+    except divisions.StateReadError as exc:
+        briefs.report_unreadable(exc)

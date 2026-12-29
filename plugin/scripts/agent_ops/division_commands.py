@@ -12,6 +12,7 @@ from agent_ops.jsontypes import is_list
 
 if TYPE_CHECKING:
     import argparse
+    from pathlib import Path
 
 
 class _SubParsers(Protocol):
@@ -147,6 +148,22 @@ def _division_rows(*, json_out: bool) -> list[dict[str, object]]:
     return rows
 
 
+def _promote(path: Path, wanted: set[str]) -> list[str]:
+    with divisions.file_lock(path):
+        rows = divisions.read_json_list_strict(path)
+        changed = [
+            str(row["id"])
+            for row in rows
+            if str(row.get("id", "")) in wanted
+            and "work" not in row
+            and row.get("resolved") is None
+            and row.__setitem__("work", "history") is None
+        ]
+        if changed:
+            divisions.write_json_list(path, rows)
+    return changed
+
+
 def apply_reconcile(
     ledger: list[briefs.Brief], evidence: briefs.WorkEvidence, *, json_out: bool
 ) -> int:
@@ -158,23 +175,11 @@ def apply_reconcile(
         if not path.is_file():
             continue
         wanted = set(ids)
-        with divisions.file_lock(path):
-            try:
-                rows = divisions.read_json_list_strict(path)
-            except divisions.StateReadError as exc:
-                briefs.report_unreadable(exc)
-                continue
-            changed = [
-                str(row["id"])
-                for row in rows
-                if str(row.get("id", "")) in wanted
-                and "work" not in row
-                and row.get("resolved") is None
-                and row.__setitem__("work", "history") is None
-            ]
-            if changed:
-                divisions.write_json_list(path, rows)
+        try:
+            if changed := _promote(path, wanted):
                 promoted[div] = changed
+        except divisions.StateReadError as exc:
+            briefs.report_unreadable(exc)  # the queue lock is released here
     out(brief_list_view.format_reconcile_apply(promoted, evidence, json_out=json_out))
     return 0
 

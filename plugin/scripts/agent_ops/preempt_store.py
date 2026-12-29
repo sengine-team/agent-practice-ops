@@ -55,6 +55,11 @@ def _records_for_write(path: Path) -> list[PreemptionRecord]:
     return [rec for row in rows if (rec := decode_record(row)) is not None]
 
 
+def require_readable() -> None:
+    """Raise before a change that this ledger would have to record."""
+    _ = _records_for_write(store_path())
+
+
 def _read_records(path: Path) -> list[PreemptionRecord]:
     if not path.is_file():
         return []

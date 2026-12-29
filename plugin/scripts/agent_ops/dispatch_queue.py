@@ -20,7 +20,7 @@ from agent_ops import dispatch_queue_store as store
 from agent_ops.dispatch_queue_cli import cmd_args as cmd_args
 from agent_ops.dispatch_queue_cli import list_lines as list_lines
 from agent_ops.dispatch_queue_cli import register as register
-from agent_ops.divisions import state_path
+from agent_ops.divisions import StateReadError, state_path
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 from agent_ops.dispatch_queue_drain import drain_rows as _drain_rows
 from agent_ops.dispatch_queue_launch import launch_one as _launch_one
 from agent_ops.dispatch_queue_launch import options_for as options_for
+from agent_ops.dispatch_queue_launch import report_unreadable as report_unreadable
 from agent_ops.dispatch_queue_launch import write_brief as _brief
 
 LONG_WAIT_S = 30 * 60.0
@@ -71,13 +72,18 @@ def _brief_long_waits(queue: tuple[store.QueuedDispatch, ...], now: float) -> No
             waited = now - entry.queued_at
             if entry.wait_briefed or waited <= LONG_WAIT_S:
                 continue
-            _ = _brief(
-                entry,
-                f"Dispatch {entry.id} queued {waited / 60:.0f} min",
-                f"{entry.mode} for {entry.repo} is still waiting: {entry.wait_reason}. "
-                f"Cancel with: agent-ops dispatch-queue cancel {entry.id}",
-                bad=False,
-            )
+            try:
+                _ = _brief(
+                    entry,
+                    f"Dispatch {entry.id} queued {waited / 60:.0f} min",
+                    f"{entry.mode} for {entry.repo} is still waiting: "
+                    f"{entry.wait_reason}. "
+                    f"Cancel with: agent-ops dispatch-queue cancel {entry.id}",
+                    bad=False,
+                )
+            except StateReadError as exc:
+                report_unreadable(exc)
+                continue
             briefed.add(entry.id)
     finally:
         if briefed:
@@ -100,9 +106,12 @@ def drain(
     with _drain_lock() as locked:
         if not locked:
             return DrainResult(skipped_locked=True)
-        _ = preempt.reconcile_completed(
-            now=moment, queued_ids_fn=lambda: {e.id for e in store.entries()}
-        )
+        try:
+            _ = preempt.reconcile_completed(
+                now=moment, queued_ids_fn=lambda: {e.id for e in store.entries()}
+            )
+        except StateReadError as exc:
+            report_unreadable(exc)  # A bad pause store must not stop the queue.
         all_queued = store.entries(moment)
         holds = preempt_admission.dispatch_holds()
         queue = tuple(e for e in all_queued if holds.permits(e.division, e.priority))

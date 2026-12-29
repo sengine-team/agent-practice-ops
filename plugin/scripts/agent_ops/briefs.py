@@ -41,27 +41,55 @@ from agent_ops.brief_store import briefs_dir as briefs_dir
 from agent_ops.brief_store import division_file as _division_file
 from agent_ops.brief_store import list_briefs as list_briefs
 from agent_ops.brief_store import read_briefs_for_write as _read_briefs
+from agent_ops.brief_store import save_briefs as _save_briefs
 from agent_ops.brief_store import wake_brief as wake_brief
 
 
 def report_unreadable(exc: divisions.StateReadError) -> None:
-    """Tell the operator once about a state file that was left unchanged."""
+    """Keep one open blocker per state file that was left unchanged.
+
+    Call it outside every brief file lock: it takes the oversee queue's lock.
+    """
     import logging
 
-    logging.getLogger(__name__).error("%s", exc)
-    name = f"{exc.path.parent.name}/{exc.path.name}"
-    item = BriefInput(
-        divisions.OVERSEE_DIVISION,
-        f"Unreadable state file {name}",
-        f"{exc} Repair it or move it aside; the work that writes it is stopped.",
-        "blocker",
+    log = logging.getLogger(__name__)
+    log.error("%s", exc)
+    title = f"Unreadable state file {exc.path.parent.name}/{exc.path.name}"
+    message = (
+        f"{exc} Repair the file from its contents or a backup. Move it aside only "
+        "if it cannot be repaired, because that discards every record in it."
     )
+    item = BriefInput(divisions.OVERSEE_DIVISION, title, message, "blocker")
     try:
-        _ = add_brief(item, reuse_open=True)
-    except (OSError, ValueError) as failed:
-        import logging
+        if not any(b.title == title for b in list_briefs(divisions.OVERSEE_DIVISION)):
+            _ = add_brief(item)
+    except (divisions.StateReadError, OSError, ValueError) as failed:
+        log.error("Could not file a blocker brief: %s", failed)
+        divisions.alert_operator(f"{title}. {message}")
 
-        logging.getLogger(__name__).error("Could not file a blocker brief: %s", failed)
+
+def require_readable(division: str, state_dir: Path | None = None) -> None:
+    """Raise before an action starts if it could not file its brief afterwards."""
+    _ = _read_briefs(_division_file(division, state_dir))
+
+
+def file_or_escalate(
+    division: str, title: str, file: Callable[[], object], summary: str
+) -> bool:
+    """File a brief about work already done, or hand it to oversee if its queue is bad."""
+    try:
+        _ = file()
+    except divisions.StateReadError as exc:
+        report_unreadable(exc)
+        note = BriefInput(
+            divisions.OVERSEE_DIVISION, title, f"[{division}] {summary}", "blocker"
+        )
+        try:
+            _ = add_brief(note)
+        except (divisions.StateReadError, OSError, ValueError):
+            divisions.alert_operator(f"{title}. {summary}")
+        return False
+    return True
 
 
 def find_info_brief(key: str, division: str | None) -> Brief | None:
@@ -97,7 +125,7 @@ def auto_brief_on_stop(
             repo=repo,
             run_id=dispatch_id,
         )
-        divisions.write_json_list(target, [b.to_dict() for b in (*existing, created)])
+        _save_briefs(target, (*existing, created))
     return created
 
 
@@ -128,7 +156,7 @@ def resolve_brief(
                     else replace(brief, resolved=moment)
                 )
                 items[idx] = updated
-                divisions.write_json_list(path, [b.to_dict() for b in items])
+                _save_briefs(path, items)
                 return updated
     if bad is not None:
         raise bad

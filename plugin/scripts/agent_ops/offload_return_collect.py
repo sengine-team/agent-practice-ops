@@ -11,7 +11,9 @@ from typing import TYPE_CHECKING
 
 from agent_ops import briefs
 from agent_ops.commands import make_runner
+from agent_ops.dispatch_worktree_store import require_launch_state
 from agent_ops.division_pause import paused as paused_divisions
+from agent_ops.divisions import StateReadError
 from agent_ops.jsontypes import JsonObject, is_list
 from agent_ops.offload_return import RemoteDispatch, collectable, remember
 from agent_ops.offload_return_git import PEER_SSH, gate_passed, return_branch
@@ -56,6 +58,8 @@ def relay_briefs(
         seen.append(item.id)
         if item.is_worker_result:
             _ = briefs.add_brief(_relayed(rec, item), state_dir=state_dir)
+            # Saved at once, so a later failure cannot file this brief again.
+            remember(replace(rec, relayed=tuple(seen)), state_dir)
     return replace(rec, relayed=tuple(seen)), ""
 
 
@@ -109,13 +113,23 @@ def collect(
     run_ssh = make_runner(PEER_SSH, seconds=30.0) if ssh is None else ssh
     moment = time.time() if now is None else now
     lines: list[str] = []
+    try:
+        require_launch_state("", state_dir)
+    except StateReadError as exc:
+        briefs.report_unreadable(exc)
+        return lines
     for rec in collectable(state_dir, dispatch_id, paused_divisions()):
         args = (rec, run_ssh, git, (state_dir, moment))
-        new, line = (
-            _collect_one(*args, manual=True) if dispatch_id else _collect_one(*args)
-        )
-        if new != rec:
-            remember(new, state_dir)
+        try:
+            briefs.require_readable(rec.division, state_dir)
+            new, line = (
+                _collect_one(*args, manual=True) if dispatch_id else _collect_one(*args)
+            )
+            if new != rec:
+                remember(new, state_dir)
+        except StateReadError as exc:
+            briefs.report_unreadable(exc)
+            continue
         if line:
             lines.append(line)
     return lines

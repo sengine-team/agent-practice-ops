@@ -10,7 +10,7 @@ from agent_ops.dispatch_worktree_batch import (
     has_pending_batch,
     integrate_group,
 )
-from agent_ops.dispatch_worktree_store import report_unreadable
+from agent_ops.dispatch_worktree_store import report_unreadable, require_launch_state
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -38,6 +38,8 @@ def integrate_pass(
 
     def integrate(group: list[DispatchWorktree]) -> list[IntegrateResult]:
         try:
+            for rec in group:
+                require_launch_state(rec.division, state_dir)
             return integrate_group(group, statuses, git, state_dir)
         except divisions.StateReadError as exc:
             report_unreadable(exc)

@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
+from agent_ops.divisions import StateReadError
 from agent_ops.stop_held import HeldStop, has_brief, swap
 from agent_ops.stop_held import recheck as recheck
 from agent_ops.stop_pane import pane_shows_background_work
@@ -77,7 +78,14 @@ def on_stop(
     # A notice that cannot be held is filed now rather than lost.
     if reason and swap(item, replace(item, reason=reason)):
         return None
-    _ = swap(item, None)
     from agent_ops import briefs
 
-    return briefs.auto_brief_on_stop(environ, now=now)
+    try:
+        filed = briefs.auto_brief_on_stop(environ, now=now)
+    except StateReadError as exc:
+        # Keep the notice held, so a later sweep files it once the file is repaired.
+        _ = swap(item, replace(item, reason="brief file unreadable"))
+        briefs.report_unreadable(exc)
+        return None
+    _ = swap(item, None)
+    return filed

@@ -121,6 +121,8 @@ def run(
         summary, error = dispatch_offload.dry_run_result(chosen, opts, repo)
         note = "\n".join(filter(None, (*stale, summary)))
         return dispatch_offload.placement_result(repo, opts, error, note)
+    # Read what the launch writes before anything is spawned.
+    dispatch_worktree.require_launch_state(div.name)
     herdr_runner = dispatch_worker.make_runner("herdr") if runner is None else runner
     place, herdr, place_err = dispatch_offload.place_launch(
         chosen[0], opts.workload, opts.mode, (repo, opts.gpu), herdr_runner

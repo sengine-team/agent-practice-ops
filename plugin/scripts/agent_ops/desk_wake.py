@@ -108,7 +108,13 @@ def wake_division(
                 (div, loaded), run, start, reason, outcome.removeprefix("fallback:")
             )
         return outcome
-    except (OverseeError, quota_select.OverrideError, OSError, ValueError) as exc:
+    except (
+        OverseeError,
+        quota_select.OverrideError,
+        divisions.StateReadError,
+        OSError,
+        ValueError,
+    ) as exc:
         return f"failed: {exc}"
 
 

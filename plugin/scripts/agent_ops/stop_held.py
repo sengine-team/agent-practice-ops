@@ -82,18 +82,37 @@ def _report(exc: divisions.StateReadError) -> None:
     briefs.report_unreadable(exc)
 
 
+def _rewrite(change: Callable[[list[HeldStop]], list[HeldStop]]) -> bool:
+    """Save a changed hold list; report a bad store after releasing its lock."""
+    path = hold_path()
+    try:
+        with divisions.file_lock(path):
+            divisions.write_json_list(path, [asdict(i) for i in change(load(path))])
+    except divisions.StateReadError as exc:
+        _report(exc)
+        return False
+    return True
+
+
 def swap(item: HeldStop, keep: HeldStop | None) -> bool:
     """Replace any held notice for ``item``'s dispatch with ``keep``."""
-    path = hold_path()
-    with divisions.file_lock(path):
-        try:
-            held = load(path)
-        except divisions.StateReadError as exc:
-            _report(exc)
-            return False
+
+    def change(held: list[HeldStop]) -> list[HeldStop]:
         rest = [i for i in held if i.dispatch_id != item.dispatch_id]
-        rows = [*rest, keep] if keep else rest
-        divisions.write_json_list(path, [asdict(i) for i in rows])
+        return [*rest, keep] if keep else rest
+
+    return _rewrite(change)
+
+
+def _file_held(item: HeldStop, now: float) -> bool:
+    """File one held notice; a bad queue keeps this one and lets the rest go on."""
+    from agent_ops import briefs
+
+    try:
+        _ = briefs.auto_brief_on_stop(item.notice_env, now=now)
+    except divisions.StateReadError as exc:
+        _report(exc)
+        return False
     return True
 
 
@@ -135,27 +154,24 @@ def recheck(
 ) -> list[str]:
     """File held notices whose worker has finished its background work."""
     path = hold_path()
-    with divisions.file_lock(path):
-        try:
+    try:
+        with divisions.file_lock(path):
             held = load(path)
-        except divisions.StateReadError as exc:
-            _report(exc)
-            return []
+    except divisions.StateReadError as exc:
+        _report(exc)
+        return []
     done: list[HeldStop] = []
     lines: list[str] = []
-    from agent_ops import briefs
-
     for item in held:
         if has_brief(item):
             done.append(item)
-        elif not _still_held(item, herdr, live_work, now):
-            verb = "would file" if dry_run else "filed"
-            lines.append(f"{verb} held stop notice for {item.dispatch_id}")
-            if not dry_run:
-                _ = briefs.auto_brief_on_stop(item.notice_env, now=now)
-                done.append(item)
+        elif _still_held(item, herdr, live_work, now):
+            continue
+        elif dry_run:
+            lines.append(f"would file held stop notice for {item.dispatch_id}")
+        elif _file_held(item, now):
+            lines.append(f"filed held stop notice for {item.dispatch_id}")
+            done.append(item)
     if done and not dry_run:
-        with divisions.file_lock(path):
-            rows = [i for i in load(path) if i not in done]
-            divisions.write_json_list(path, [asdict(i) for i in rows])
+        _ = _rewrite(lambda rows: [i for i in rows if i not in done])
     return lines

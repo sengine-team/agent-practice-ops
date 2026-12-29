@@ -12,7 +12,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs, dispatch_registry, divisions
+from agent_ops import briefs, dispatch_registry, divisions, offload_return_store
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -61,6 +61,14 @@ def _store_path(state_dir: Path | None = None) -> Path:
 
 
 _registry = dispatch_registry.Registry(_decode)
+
+
+def require_launch_state(division: str = "", state_dir: Path | None = None) -> None:
+    """Raise before an action that could not record or report itself afterwards."""
+    _ = divisions.read_json_list_strict(_store_path(state_dir))
+    _ = divisions.read_json_list_strict(offload_return_store.store(state_dir))
+    if division:
+        briefs.require_readable(division, state_dir)
 
 
 def load_worktrees(state_dir: Path | None = None) -> list[DispatchWorktree]:

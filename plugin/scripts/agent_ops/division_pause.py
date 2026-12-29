@@ -55,6 +55,12 @@ def _rows(path: Path, *, strict: bool = False) -> dict[str, float]:
     return found
 
 
+def require_readable() -> None:
+    """Raise before a change that the pause stores would have to record."""
+    for preempted in (False, True):
+        _ = _rows(_store(preempted=preempted), strict=True)
+
+
 def paused(*, owner_only: bool = False) -> frozenset[str]:
     """The paused division names; a missing or unreadable store pauses none."""
     owner = frozenset(_rows(_store()))

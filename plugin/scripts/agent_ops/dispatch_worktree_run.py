@@ -61,6 +61,7 @@ def register_completed_run(repo: Path, run_id: str, now: float) -> None:
             for row in ledger.read(folder)
         ):
             return
+        _store.require_launch_state(division.name)
         ledger.append(folder, "batch-registered", now, candidate=tip)
         _store.upsert_record(rec)
 
