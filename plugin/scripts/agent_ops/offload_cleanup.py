@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import shlex
 import sys
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING
 
+from agent_ops import clean_caches
 from agent_ops.commands import make_runner
 from agent_ops.offload_host import PEER_SSH
 
@@ -81,6 +84,33 @@ def keeps_nested(host: OffloadHost, path: str, ssh: Runner | None) -> bool:
         "it holds a nested repository"
         if code == 3
         else f"the check for nested repositories failed (exit {code})"
+    )
+    _ = sys.stderr.write(f"agent-ops: kept {path} on {host.name!r}: {why}\n")
+    return True
+
+
+def keeps_ignored(host: OffloadHost, path: str, ssh: Runner | None) -> bool:
+    """True unless every ignored file in the remote tree is a cache; say so.
+
+    Names are judged here, so a remote folder marked only by ``CACHEDIR.TAG``
+    counts as unsaved.
+    """
+    cmd = f"git -C {shlex.quote(path)} ls-files -oi --exclude-standard -z"
+    listed = ssh_run(host, ssh, cmd)
+    is_cache = clean_caches.checker(Path(os.devnull))  # no local folder is read
+    # A name ending in "/" is a nested repository, which its own check keeps.
+    unsaved = [
+        n
+        for n in listed.stdout.split("\0")
+        if n and not n.endswith("/") and not is_cache(Path(n))
+    ]
+    if listed.returncode == 0 and not unsaved:
+        return False
+    why = (
+        f"removal would delete {len(unsaved)} ignored file(s), including "
+        f"{', '.join(map(repr, unsaved[:5]))}"
+        if listed.returncode == 0
+        else f"its ignored files could not be listed (exit {listed.returncode})"
     )
     _ = sys.stderr.write(f"agent-ops: kept {path} on {host.name!r}: {why}\n")
     return True

@@ -3770,7 +3770,10 @@ budget_lines = 380
 reason = "Keep remote cleanup from removing a switched or busy dispatch worktree after review of the offload cherry-picks."
 owns = "The OffloadHost record, remote dispatch worktrees, leftover branch cleanup, and warm base clone fetch and fast-forward."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.commands"]
+may_import = [
+    "agent_ops.clean_caches",
+    "agent_ops.commands",
+]
 consumers = [
     "agent_ops.offload",
     "agent_ops.offload_probe",
@@ -8843,6 +8846,7 @@ capabilities = []
 may_import = []
 consumers = [
     "agent_ops.clean_ignored",
+    "agent_ops.offload_workspace",
     "agent_ops.worktree_records",
 ]
 

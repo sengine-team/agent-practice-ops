@@ -185,3 +185,10 @@ def prune_leftover_branches(
         elif errors is not None:
             errors.append(f"{info.repo}: could not delete {branch}")
     return tuple(pruned)
+
+
+def scan_ignored(worktree: Path, git: Runner) -> tuple[str, str]:
+    """Why removing ``worktree`` would lose an ignored file, and what it drops."""
+    from agent_ops import dispatch_worktree_finish
+
+    return dispatch_worktree_finish.scan_ignored(worktree, git)

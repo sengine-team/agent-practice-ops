@@ -63,14 +63,17 @@ def workspace_hold(
         return "unmerged"
     if (now - workspace.stat().st_mtime) / 3600.0 < hours:
         return f"younger than {hours:g}h"
-    return ""
+    return cleanup_branches.scan_ignored(workspace, git)[0]
 
 
 def remove_workspace(
     run: HostCleanRunners, clone: Path, ws: Path, rep: HostCleanReport
 ) -> None:
+    dropped = cleanup_branches.scan_ignored(ws, run.git)[1]
     if not rep.dry_run:
-        done = run.git(["-C", str(clone), "worktree", "remove", str(ws)])
+        # A host's showUntrackedFiles setting must not hide a file from git.
+        show = ["-c", "status.showUntrackedFiles=normal", "-C", str(clone)]
+        done = run.git([*show, "worktree", "remove", str(ws)])
         if done.returncode != 0:
             rep.errors.append(
                 f"{ws}: {done.stderr.strip() or 'worktree remove failed'}"
@@ -81,7 +84,8 @@ def remove_workspace(
             run.git, info, branch_for(ws)
         ):
             rep.errors.append(f"{clone}: could not delete {branch_for(ws)}")
-    rep.removed.append(f"{ws} ({clone.name})")
+    note = f"; ignored files in {dropped} go with it" if dropped else ""
+    rep.removed.append(f"{ws} ({clone.name}{note})")
 
 
 def prune_leftovers(

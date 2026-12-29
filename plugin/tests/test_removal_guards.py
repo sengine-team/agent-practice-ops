@@ -271,3 +271,58 @@ def test_nested_check_imports_first_in_a_fresh_process() -> None:
         check=False,
     )
     assert done.returncode == 0, done.stderr
+
+
+def _ignored(repo: Path, tree: Path, name: str) -> Path:
+    with (repo / ".git" / "info" / "exclude").open("a", encoding="utf-8") as handle:
+        _ = handle.write(f"{name}\n")
+    path = tree / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _ = path.write_text("value", encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_offload_cleanup_keeps_an_unsaved_ignored_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], dry_run: bool
+) -> None:
+    repo, tree = _repo(tmp_path)
+    secret = _ignored(repo, tree, "secret.env")
+
+    removed = offload_workspace.cleanup_workspaces(
+        _host(repo), ssh=_local_ssh, now=time.time() + 60, dry_run=dry_run
+    )
+
+    assert str(tree) not in removed
+    assert secret.is_file()
+    assert "'secret.env'" in capsys.readouterr().err
+
+
+def test_offload_cleanup_still_removes_a_workspace_holding_only_caches(
+    tmp_path: Path,
+) -> None:
+    repo, tree = _repo(tmp_path)
+    _ = _ignored(repo, tree, "__pycache__/a.pyc")
+
+    removed = offload_workspace.cleanup_workspaces(
+        _host(repo), ssh=_local_ssh, now=time.time() + 60
+    )
+
+    assert str(tree) in removed
+    assert not tree.exists()
+
+
+def test_offload_cleanup_keeps_a_workspace_whose_files_cannot_be_listed(
+    tmp_path: Path,
+) -> None:
+    repo, tree = _repo(tmp_path)
+
+    def no_listing(argv: Sequence[str]) -> CommandResult:
+        return _local_ssh([argv[-1].replace("ls-files", "no-such-command")])
+
+    removed = offload_workspace.cleanup_workspaces(
+        _host(repo), ssh=no_listing, now=time.time() + 60
+    )
+
+    assert str(tree) not in removed
+    assert tree.is_dir()

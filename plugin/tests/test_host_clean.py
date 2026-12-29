@@ -7,6 +7,7 @@ import time
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
+import pytest
 from agent_ops import (
     cleanup_tmp,
     cleanup_tmp_evidence,
@@ -23,7 +24,6 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-    import pytest
 
 _OLD = time.time() - 400 * 3600.0
 _GIT = make_runner("git")
@@ -397,3 +397,39 @@ def test_offload_prefers_master_and_keeps_branches_checked_out_elsewhere(
 
     assert offload_cleanup.leftover_branches(host, ssh, False) == ("dispatch/landed",)
     assert _git(elsewhere, "branch", "--show-current") == "dispatch/checked-out"
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_an_unsaved_ignored_file_keeps_a_workspace(
+    tmp_path: Path, dry_run: bool
+) -> None:
+    repo, root, cfg = _setup(tmp_path)
+    with (repo / ".git" / "info" / "exclude").open("a", encoding="utf-8") as handle:
+        _ = handle.write("secret.env\nbuild/\n")
+    kept = _workspace(repo, root, "secret")
+    _ = (kept / "secret.env").write_text("value", encoding="utf-8")
+    built = _workspace(repo, root, "built")
+    (built / "build").mkdir()
+    _ = (built / "build" / "notes.txt").write_text("x", encoding="utf-8")
+    for tree in (kept, built):
+        os.utime(tree, (_OLD, _OLD))
+
+    rep = host_clean.run_host_clean(cfg, _runners(), dry_run=dry_run)
+
+    assert (kept / "secret.env").is_file()
+    assert any(str(kept) in why and "'secret.env'" in why for why in rep.kept)
+    assert rep.removed == [f"{built} (proj; ignored files in 'build/' go with it)"]
+
+
+def test_a_host_setting_cannot_hide_an_untracked_file_from_removal(
+    tmp_path: Path,
+) -> None:
+    repo, root, cfg = _setup(tmp_path)
+    _ = _git(repo, "config", "status.showUntrackedFiles", "no")
+    tree = _workspace(repo, root, "stray")
+    _ = (tree / "stray.txt").write_text("x", encoding="utf-8")
+    os.utime(tree, (_OLD, _OLD))
+
+    _ = host_clean.run_host_clean(cfg, _runners(), dry_run=False)
+
+    assert (tree / "stray.txt").is_file()
