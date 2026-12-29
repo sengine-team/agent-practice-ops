@@ -44,14 +44,12 @@ def save(
     """
     # Read before saving, so any later edit differs from what was saved.
     state = clean_archive.work_state(rec)
-    ref, saved = prior
-    if ref and saved is not None and state == saved:
-        args = ["rev-parse", "--verify", "--quiet", ref]
-        if clean_archive.run_git(args, rec.repo) is not None:
-            return Saved(state, ref, f"work already saved at {ref}")
     dirty, landed = _landed(git, rec)
     if landed:
         return Saved(state, "", "branch patch-equivalent to the integration branch")
+    ref, saved = prior
+    if state == saved and clean_archive.holds(rec, ref, saved, dirty=dirty):
+        return Saved(state, ref, f"work already saved at {ref}")
     ref = clean_archive.archive(rec, dirty=dirty, now=now)
     if not ref:
         return None

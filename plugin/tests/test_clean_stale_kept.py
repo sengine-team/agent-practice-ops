@@ -12,6 +12,7 @@ from agent_ops import (
     clean_archive,
     clean_orphans,
     clean_stale_reap,
+    clean_stale_store,
     dispatch_worktree,
     merge_holds,
 )
@@ -120,7 +121,8 @@ def test_process_that_stays_is_retried_and_noticed_once(
     rig.again()
     rig.again()
     [(division, key, body)] = rig.hooks.notices
-    assert (division, key) == ("agent-practice", f"clean-reap-kept:{DID}")
+    assert division == "agent-practice"
+    assert key.startswith(f"clean-reap:{DID}:")
     assert f"refs/archive/dispatch/{DID}/" in body
     assert rig.wt.is_dir()
     left[0] = 0
@@ -249,10 +251,14 @@ def _notify_only(
 ) -> list[tuple[str, str]]:
     sent: list[tuple[str, str]] = []
 
-    def notify(division: str, _key: str, body: str) -> bool:
+    keys = set[tuple[str, str]]()
+
+    def notify(division: str, key: str, body: str) -> bool:
         if division not in up:
             return False
-        sent.append((division, body))
+        if (division, key) not in keys:
+            keys.add((division, key))
+            sent.append((division, body))
         return True
 
     build = rig.hooks.build
@@ -452,3 +458,113 @@ def test_refused_close_reports_the_ref_it_saved_once(rig: Rig) -> None:
     [ref] = rig.refs()
     [(_, _, body)] = rig.hooks.notices
     assert ref in body
+
+
+def _bodies(rig: Rig) -> str:
+    return " ".join(body for _, _, body in rig.hooks.notices)
+
+
+def _close_changing_the_tree(rig: Rig) -> None:
+    late = rig.wt / "during.txt"
+    _ = rig.close(lambda: late.write_text("late", encoding="utf-8"))
+
+
+def test_report_after_a_delivered_timeout_is_sent_under_its_own_key(rig: Rig) -> None:
+    _refused(rig, TIMED_OUT)
+    rig.again()
+    _close_changing_the_tree(rig)
+    [first, second] = rig.hooks.notices
+    assert all((first[1], second[1]))
+    assert first[1] != second[1]
+    assert "changed since it was saved" in second[2]
+    assert DID not in (rig.state / STORE).read_text(encoding="utf-8")
+
+
+def test_a_later_report_carries_the_unsent_timeout_notice(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    up: list[str] = []
+    sent = _notify_only(rig, monkeypatch, up)
+    for _ in range(2):
+        _refused(rig, TIMED_OUT)
+    _close_changing_the_tree(rig)
+    up.append("oversee")
+    rig.again()
+    text = " ".join(body for _, body in sent)
+    assert "did not finish closing" in text
+    assert "changed since it was saved" in text
+
+
+def test_removal_after_a_timeout_leaves_no_entry(rig: Rig) -> None:
+    _refused(rig, TIMED_OUT)
+    # One sweep: a second one would drop a left-over entry and hide it.
+    sweep = sweep_at(rig.state, Herdr(), "uncommitted worktree changes", rig.at)
+    clean_stale_reap.reap_stale(sweep, row(rig.tmp), rig.hooks.build())
+    assert not rig.wt.exists()
+    assert DID not in (rig.state / STORE).read_text(encoding="utf-8")
+
+
+def test_timeout_with_nothing_to_save_is_still_reported(rig: Rig) -> None:
+    _ = git(rig.wt, "checkout", "-q", "a.txt")
+    (rig.wt / "new.txt").unlink()
+    _refused(rig, TIMED_OUT)
+    rig.again()
+    assert rig.refs() == []
+    assert "did not finish closing" in _bodies(rig)
+
+
+@pytest.mark.parametrize("damage", ["deleted", "repointed"])
+def test_a_ref_that_no_longer_holds_the_work_is_saved_again(
+    rig: Rig, damage: str
+) -> None:
+    _refused(rig, TIMED_OUT)
+    [ref] = rig.refs()
+    moved = ["-d", ref] if damage == "deleted" else [ref, "HEAD"]
+    _ = git(rig.repo, "update-ref", *moved)
+    _refused(rig, TIMED_OUT)
+    assert rig.archived("new.txt")
+
+
+def test_detached_head_does_not_save_a_new_ref_every_sweep(rig: Rig) -> None:
+    _ = git(rig.wt, "checkout", "-q", "a.txt")
+    (rig.wt / "new.txt").unlink()
+    _ = (rig.repo / "a.txt").write_text("kept\n", encoding="utf-8")
+    _ = git(rig.wt, "commit", "-q", "--allow-empty", "-m", "on the branch")
+    _ = (rig.wt / "b.txt").write_text("b\n", encoding="utf-8")
+    _ = git(rig.wt, "add", "b.txt")
+    _ = git(rig.wt, "commit", "-q", "-m", "work")
+    _ = git(rig.wt, "checkout", "-q", "--detach")
+    _ = git(rig.wt, "commit", "-q", "--allow-empty", "-m", "detached")
+    _ = (rig.wt / "c.txt").write_text("c\n", encoding="utf-8")
+    _ = git(rig.wt, "add", "c.txt")
+    _ = git(rig.wt, "commit", "-q", "-m", "detached work")
+    for _ in range(3):
+        _refused(rig, TIMED_OUT)
+    assert len(rig.refs()) == 1
+
+
+def test_timed_out_close_keeps_the_retry(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    left = _kept_after_process(rig, monkeypatch)
+    _refused(rig, TIMED_OUT)
+    left[0] = 0
+    rig.again()
+    assert not rig.wt.exists()
+
+
+def test_a_changed_state_under_the_same_ref_is_recorded(rig: Rig) -> None:
+    rec = dispatch_worktree.load_worktrees(rig.state)[0]
+    first = clean_archive.WorkState("h", "1", "1", "t", "")
+    later = replace(first, head="2")
+    _ = clean_stale_store.begin(rig.state, rec, "", first)
+    assert clean_stale_store.begin(rig.state, rec, "", later).saved == later
+
+
+def test_force_added_ignored_file_is_archived(rig: Rig) -> None:
+    _ = (rig.repo / ".git" / "info" / "exclude").write_text("*.log\n", encoding="utf-8")
+    _ = (rig.wt / "forced.log").write_text("only copy\n", encoding="utf-8")
+    _ = git(rig.wt, "add", "-f", "forced.log")
+    assert rig.close() == []
+    assert not rig.wt.exists()
+    assert rig.archived("forced.log")

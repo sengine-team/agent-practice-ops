@@ -32,7 +32,6 @@ class Kept:
     branch: str
     retry: bool = False
     told: bool = False
-    key: str = ""
     body: str = ""
     owed: str = ""  # earlier notices that never sent
     closing: bool = False  # the close failed; a later attempt reuses the ref
@@ -55,7 +54,6 @@ def _decode(row: JsonObject) -> Kept:
         _text(row, "branch"),
         row.get("retry") is True,
         row.get("told") is True,
-        _text(row, "key"),
         _text(row, "body"),
         _text(row, "owed"),
         row.get("closing") is True,
@@ -125,8 +123,10 @@ def begin(
     """Record the tree before its pane closes, so an interruption still reports it."""
     note = f"Work saved at {ref}." if ref else "Nothing needed saving."
     old = load(state_dir).get(rec.dispatch_id)
-    if old is not None and old.closing and (old.ref, old.saved) == (ref, saved):
-        return old  # nothing changed, so there is nothing new to say
+    if old is not None and (old.ref, old.saved) == (ref, saved):
+        # Nothing changed: keep any retry, and carry only what is still unsent.
+        told = old.told or (old.retry and not owing(old))
+        return replace(old, body="", owed=owing(old), told=told)
     item = Kept(
         rec.dispatch_id,
         ref,
@@ -135,7 +135,6 @@ def begin(
         rec.branch,
         told=old is not None and old.retry and not owing(old),
         owed="" if old is None else owing(old),
-        key=f"clean-reap-kept:{rec.dispatch_id}",
         body=(
             f"agent-ops clean did not finish closing and removing the stale worker "
             f"for {rec.dispatch_id}. Check {rec.worktree}. {note} "
@@ -173,8 +172,9 @@ def alert_damaged(state_dir: Path, notify: Callable[[str, str, str], object]) ->
     """Alert once while the store is unreadable, and say whether it is."""
     path, broken = state_dir / NAME, dict[str, str]()
     if damaged(state_dir):
-        broken[f"kept-store-damaged:{path}"] = (
-            f"agent-ops clean cannot read {path} (changed {path.stat().st_mtime_ns}). "
+        stamp = path.stat().st_mtime_ns
+        broken[f"kept-store-damaged:{path}:{stamp}"] = (
+            f"agent-ops clean cannot read {path} (changed {stamp}). "
             "Until it is repaired, stale panes with a recorded dispatch worktree stay "
             "open and no kept tree is retried; other stale panes still close."
         )

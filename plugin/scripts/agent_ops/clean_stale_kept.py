@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, replace
+from hashlib import sha256
 from typing import TYPE_CHECKING
 
 from agent_ops import (
@@ -49,13 +50,13 @@ def _settle(
 ) -> clean_stale_store.Kept:
     """Send any pending notice; keep the entry only while something is left to do."""
     if text := clean_stale_store.owing(item):
-        sent = (
-            notify(division or clean_stale_store.FALLBACK, item.key, text) is not False
-        )
+        # The lead's queue drops a repeated key, so the key names this exact text.
+        key = f"clean-reap:{item.dispatch}:{sha256(text.encode()).hexdigest()[:16]}"
+        sent = notify(division or clean_stale_store.FALLBACK, key, text) is not False
         if not sent and division not in {"", clean_stale_store.FALLBACK}:
-            sent = notify(clean_stale_store.FALLBACK, item.key, text) is not False
+            sent = notify(clean_stale_store.FALLBACK, key, text) is not False
         if sent:
-            item = replace(item, key="", body="", owed="")
+            item = replace(item, body="", owed="")
     clean_stale_store.put(
         state_dir,
         item.dispatch,
@@ -107,7 +108,6 @@ def report_removed(
         item,
         retry=False,
         closing=False,
-        key=f"clean-reap:{rec.dispatch_id}",
         body=body if item.ref else "",
     )
     _ = _settle(state_dir, item, rec.division, notify)
@@ -140,8 +140,7 @@ def _retry_one(
             report_removed(sweep.state_dir, rec, item, how=how, notify=sweep.notify)
         if not why or why.endswith(clean_stale_guard.RETRYABLE):
             return why
-    key = f"clean-reap-kept:{rec.dispatch_id}:{item.ref}"
-    keep(sweep.state_dir, rec, replace(item, key=key), why=why, notify=sweep.notify)
+    keep(sweep.state_dir, rec, item, why=why, notify=sweep.notify)
     return why
 
 
@@ -194,9 +193,9 @@ def retry(sweep: Sweeper) -> list[str]:
 def alert_damaged_briefs(state_dir: Path, notify: Notify) -> None:
     """Alert once for each damaged brief file, which stops worktree cleanup."""
     found = {
-        f"briefs-damaged:{path}": (
+        f"briefs-damaged:{path}:{(stamp := path.stat().st_mtime_ns)}": (
             f"agent-ops clean cannot read the brief file {path} "
-            f"(changed {path.stat().st_mtime_ns}). No worktree is removed on "
+            f"(changed {stamp}). No worktree is removed on "
             "this machine until it is repaired."
         )
         for path in cleanup_events.damaged_briefs(state_dir)
