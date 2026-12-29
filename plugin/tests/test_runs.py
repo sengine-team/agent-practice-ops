@@ -22,6 +22,7 @@ from agent_ops.runs import (
     env_run_id,
     locked_run,
     locked_session,
+    marker_spent,
     note_new_session,
     record_child,
     remember_marker,
@@ -403,3 +404,19 @@ def test_coordinator_key_with_a_missing_run_file_is_kept() -> None:
     remember_marker("coord:/a/s-status.json:lost", "no-such-run")
     remember_marker("coord:/a/s-status.json:next", saved_run())
     assert "coord:/a/s-status.json:lost" in kept_markers()
+
+
+@pytest.mark.parametrize("damage", ["{", "[1]", "", '{"version": 99}'])
+def test_damaged_adoption_markers_adopt_nothing_and_are_not_replaced(
+    damage: str,
+) -> None:
+    remember_marker("goal:a", "r-1")
+    path = paths.state_dir() / "markers.json"
+    _ = path.write_text(damage, encoding="utf-8")
+    assert marker_spent("goal:a")
+    remember_marker("goal:b", "r-2")
+    assert path.read_text(encoding="utf-8") == damage
+
+
+def test_missing_adoption_markers_spend_nothing() -> None:
+    assert not marker_spent("goal:a")

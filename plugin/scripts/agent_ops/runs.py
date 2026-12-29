@@ -720,6 +720,20 @@ def _markers_file() -> Path:
     return paths.state_dir() / "markers.json"
 
 
+def _read_markers() -> dict[str, object] | None:
+    """The marker table, empty if never written, or None when it cannot be used.
+
+    A table that cannot be read says nothing about which markers are spent, so
+    it is neither trusted nor replaced.
+    """
+    path = _markers_file()
+    data = _read_any(path)
+    if _is_newer(data) or (data is None and os.path.lexists(path)):
+        log_event("state-unreadable", what="markers", path=str(path))
+        return None
+    return data if data is not None and data.get("version") == VERSION else {}
+
+
 def remember_marker(key: str, run_id: str) -> None:
     """Note that the marker ``key`` (a Codex goal, an overnight contract or a
     coordinator status file) was adopted as ``run_id``."""
@@ -727,7 +741,8 @@ def remember_marker(key: str, run_id: str) -> None:
         return
     path = _markers_file()
     with _flock(path):
-        data = _read_json(path) or {}
+        if (data := _read_markers()) is None:
+            return
         kept = {k: v for k, v in data.items() if k != "version"}
         kept[key] = run_id
         _write_json(path, _pruned(kept))
@@ -764,11 +779,11 @@ def marker_spent(key: str) -> bool:
     """Whether a marker was adopted before by a run that has ended or is gone.
 
     Such a marker is never adopted again, so a session detached from an
-    ended run does not join a fresh copy of it on its next call.
+    ended run does not join a fresh copy of it on its next call. While the
+    marker table cannot be read, every marker counts as spent.
     """
-    data = _read_json(_markers_file())
-    if data is None:
-        return False
+    if (data := _read_markers()) is None:
+        return True
     run_id = data.get(key)
     if not isinstance(run_id, str):
         return False
