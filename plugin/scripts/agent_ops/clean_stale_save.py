@@ -38,13 +38,12 @@ def save(
     now: float,
     prior: tuple[str, clean_archive.WorkState | None] = ("", None),
 ) -> Saved | None:
-    """Archive work not already landed; None when it could not be saved.
-
-    ``prior`` is an earlier ref and the state it saved, reused while both hold.
-    """
+    """Archive unlanded work, or reuse ``prior``'s ref; None when it cannot."""
     # Read before saving, so any later edit differs from what was saved.
     state = clean_archive.work_state(rec)
     dirty, landed = _landed(git, rec)
+    if clean_archive.beyond_head(rec, state):  # ignored files are not in status
+        dirty, landed = True, False
     if landed:
         return Saved(state, "", "branch patch-equivalent to the integration branch")
     ref, saved = prior

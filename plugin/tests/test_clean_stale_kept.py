@@ -15,6 +15,7 @@ from agent_ops import (
     clean_stale_reap,
     clean_stale_store,
     dispatch_worktree,
+    dispatch_worktree_finish,
     merge_holds,
 )
 from agent_ops.commands import TIMED_OUT, CommandResult
@@ -602,9 +603,10 @@ def test_force_added_list_longer_than_an_argument_list_is_archived(rig: Rig) -> 
 
 def test_force_added_name_is_not_read_as_a_pattern(rig: Rig) -> None:
     _forced(rig, "*.log")
-    _ = (rig.wt / "other.log").write_text("ignored\n", encoding="utf-8")
+    (rig.wt / "node_modules").mkdir()
+    _ = (rig.wt / "node_modules/x.log").write_text("cache\n", encoding="utf-8")
     assert rig.close() == []
-    assert "other.log" not in _tree_names(rig)
+    assert "node_modules" not in _tree_names(rig)
 
 
 def test_force_added_file_under_a_new_symlink_does_not_block_archiving(
@@ -711,3 +713,188 @@ def test_damaged_brief_file_rewritten_while_damaged_alerts_once(rig: Rig) -> Non
         _ = path.write_text(text, encoding="utf-8")
         rig.again()
     assert len(rig.hooks.notices) == 1
+
+
+def _failures(rig: Rig) -> list[str]:
+    return [b for _, k, b in rig.hooks.notices if k.startswith("clean-reap-failed:")]
+
+
+def _sweep(rig: Rig, *, dry_run: bool = False) -> None:
+    sweep = sweep_at(
+        rig.state, Herdr(), "uncommitted worktree changes", rig.at, dry_run=dry_run
+    )
+    clean_stale_reap.reap_stale(sweep, row(rig.tmp), rig.hooks.build())
+    rig.at += STEP
+
+
+def _failing(monkeypatch: pytest.MonkeyPatch, *errors: Exception) -> None:
+    queue = list(errors)
+
+    def broken(*_args: object) -> None:
+        raise queue.pop(0) if len(queue) > 1 else queue[0]
+
+    monkeypatch.setattr("agent_ops.clean_stale_save.save", broken)
+
+
+def test_dry_run_sends_nothing_when_the_preview_fails(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_args: object) -> None:
+        msg = "no preview"
+        raise OSError(msg)
+
+    monkeypatch.setattr("agent_ops.clean_stale_save.preview", broken)
+    _sweep(rig)  # starts the five-minute clock
+    for _ in range(3):
+        _sweep(rig, dry_run=True)
+    assert rig.hooks.notices == []
+
+
+def test_failure_notice_names_the_dispatch_and_error_and_ignores_temp_names(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gone = [OSError(28, "No space left", f"/tmp/agent-ops-archive-{n}") for n in "abc"]
+    _failing(monkeypatch, *gone)
+    for _ in range(4):
+        _sweep(rig)
+    [(_, _, body)] = rig.hooks.notices
+    assert DID in body
+    assert "No space left" in body
+    assert "agent-ops-archive-" not in body
+
+
+def test_a_new_error_and_a_recurrence_after_success_are_sent(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with monkeypatch.context() as broken:
+        _failing(broken, RuntimeError("first"))
+        _sweep(rig)
+        _sweep(rig)
+        _failing(broken, RuntimeError("second"))
+        _sweep(rig)
+    assert len(_failures(rig)) == len(("first", "second"))
+    _sweep(rig, dry_run=True)
+    herdr = Closing(1)  # saves the work and leaves the pane: the failure is over
+    sweep = sweep_at(rig.state, herdr, "uncommitted worktree changes", rig.at)
+    clean_stale_reap.reap_stale(sweep, row(rig.tmp), rig.hooks.build())
+    rig.at += STEP
+    _ = (rig.wt / "more.txt").write_text("more", encoding="utf-8")
+    _failing(monkeypatch, RuntimeError("second"))
+    _sweep(rig)
+    assert len(_failures(rig)) == len(("first", "second", "second again"))
+
+
+def test_unreadable_state_on_retry_names_the_path(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _forced(rig, "dir/forced.log")
+    left = _kept_after_process(rig, monkeypatch)
+    _ = _becomes_a_folder(rig)
+    left[0] = 0
+    rig.again()
+    assert "its state cannot be read" in _bodies(rig)
+    assert "dir/forced.log" in _bodies(rig)
+
+
+def _commits_ignored(rig: Rig) -> None:
+    _forced(rig, "dir/forced.log")
+    _ = git(rig.wt, "commit", "-q", "-m", "ignored")
+
+
+@pytest.mark.parametrize("skip_worktree", [False, True])
+def test_removing_a_committed_ignored_file_does_not_keep_the_tree(
+    rig: Rig, *, skip_worktree: bool
+) -> None:
+    _commits_ignored(rig)
+    if skip_worktree:
+        _ = git(rig.wt, "update-index", "--skip-worktree", "dir/forced.log")
+    (rig.wt / "dir/forced.log").unlink()
+    assert rig.close() == []
+    assert not rig.wt.exists()
+
+
+def test_a_staged_change_to_a_deleted_ignored_file_keeps_the_tree(rig: Rig) -> None:
+    _commits_ignored(rig)
+    _ = (rig.wt / "dir/forced.log").write_text("staged only", encoding="utf-8")
+    _ = git(rig.wt, "add", "-f", "dir/forced.log")
+    (rig.wt / "dir/forced.log").unlink()
+    _sweep(rig)
+    _sweep(rig)
+    assert rig.wt.is_dir()
+    assert "dir/forced.log" in _bodies(rig)
+
+
+def _ignores(rig: Rig, *names: str, size: int = 8) -> None:
+    _ = (rig.repo / ".git" / "info" / "exclude").write_text(
+        "*.log\n.env\nnode_modules/\nbuild/\n", encoding="utf-8"
+    )
+    for name in names:
+        (rig.wt / name).parent.mkdir(parents=True, exist_ok=True)
+        _ = (rig.wt / name).write_text("s" * size, encoding="utf-8")
+
+
+@pytest.mark.parametrize("dirty", [True, False])
+def test_small_ignored_files_are_archived_and_named(rig: Rig, *, dirty: bool) -> None:
+    if not dirty:
+        _ = git(rig.wt, "checkout", "-q", "a.txt")
+        (rig.wt / "new.txt").unlink()
+    _ignores(rig, ".env", "sub/notes.log", "node_modules/x.log", "build/out.log")
+    assert rig.close() == []
+    assert not rig.wt.exists()
+    names = _tree_names(rig)
+    assert ".env" in names
+    assert "sub/notes.log" in names
+    assert "node_modules" not in names
+    assert "build/" not in names
+    assert ".env" in _bodies(rig)
+    assert "sub/notes.log" in _bodies(rig)
+
+
+def test_large_ignored_files_keep_the_tree_and_report_once(rig: Rig) -> None:
+    _ignores(rig, "big.log", size=10_000_001)
+    for _ in range(4):
+        _sweep(rig)
+    assert rig.wt.is_dir()
+    assert rig.refs() == []
+    [(_, _, body)] = rig.hooks.notices
+    assert "big.log" in body
+
+
+def test_an_ignored_file_written_during_the_close_keeps_the_tree(rig: Rig) -> None:
+    _ = rig.close(lambda: _ignores(rig, "late.log"))
+    assert (rig.wt / "late.log").exists()
+
+
+def test_a_folder_that_vanishes_twice_keeps_the_tree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[int] = []
+
+    def walk(
+        top: Path, onerror: Callable[[OSError], None]
+    ) -> list[tuple[str, list[str], list[str]]]:
+        calls.append(1)
+        onerror(FileNotFoundError(str(top / "gone")))
+        return []
+
+    monkeypatch.setattr("os.walk", walk)
+    assert dispatch_worktree_finish.holds_nested_repo(tmp_path)
+    assert len(calls) == len(("first", "again"))
+
+
+def test_a_folder_that_vanishes_once_is_walked_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[int] = []
+
+    def walk(
+        top: Path, onerror: Callable[[OSError], None]
+    ) -> list[tuple[str, list[str], list[str]]]:
+        calls.append(1)
+        if len(calls) == 1:
+            onerror(FileNotFoundError(str(top / "gone")))
+        return []
+
+    monkeypatch.setattr("os.walk", walk)
+    assert not dispatch_worktree_finish.holds_nested_repo(tmp_path)
+    assert len(calls) == len(("first", "again"))

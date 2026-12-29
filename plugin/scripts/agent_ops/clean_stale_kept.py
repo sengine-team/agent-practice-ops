@@ -105,6 +105,7 @@ def report_removed(
     body = (
         f"agent-ops clean {how}. Work saved at {item.ref} in {rec.repo}; restore "
         f"with `git -C {rec.repo} worktree add <dir> {item.ref}`."
+        f"{clean_archive.saved_note(rec.repo, item.ref)}"
     )
     item = replace(
         item,
@@ -121,7 +122,8 @@ def _retry_one(
     """Remove an unchanged tree; anything but a lingering process ends retrying."""
     now = clean_archive.work_state(rec)
     if now is None or item.saved is None:
-        why = f"kept {rec.worktree}: its state cannot be read"
+        note = clean_archive.unsaved_note(rec.worktree)
+        why = f"kept {rec.worktree}: its state cannot be read{note}"
     elif now != item.saved:
         found = clean_stale_save.save(sweep.git, rec, sweep.now)
         item = replace(item, ref="" if found is None else found.ref)

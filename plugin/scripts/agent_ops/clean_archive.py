@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops.clean_ignored import add_forced
+from agent_ops.clean_ignored import add_forced, saved_list
 from agent_ops.clean_ignored import unsaved_note as unsaved_note
 from agent_ops.dispatch_worktree import integration_branch
 
@@ -91,8 +91,24 @@ def _snapshot(worktree: str, did: str) -> str | None:
     tree = _tree(worktree, head)
     if not tree:
         return None
-    msg = f"agent-ops clean: uncommitted work of {did}"
-    return run_git([*_IDENT, "commit-tree", tree, "-p", head, "-m", msg], worktree)
+    title = f"agent-ops clean: uncommitted work of {did}"
+    args = [*_IDENT, "commit-tree", tree, "-p", head, "-m", title]
+    if listed := saved_list(worktree):
+        args += ["-m", listed]
+    return run_git(args, worktree)
+
+
+def saved_note(repo: str, ref: str) -> str:
+    """The ignored files ``ref`` holds, as a sentence for a notice."""
+    body = run_git(["log", "-1", "--format=%b", ref], repo) if ref else None
+    return f" {body}." if body and body.startswith("Including ignored files") else ""
+
+
+def beyond_head(rec: DispatchWorktree, state: WorkState | None) -> bool:
+    """True when the tree holds more than the commit it is on, ignored files too."""
+    if state is None:
+        return False
+    return run_git(["rev-parse", f"{state.head}^{{tree}}"], rec.repo) != state.tree
 
 
 def holds(

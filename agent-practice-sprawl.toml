@@ -1130,7 +1130,7 @@ tests = [
     "plugin/tests/test_cleanup_gone.py",
     "plugin/tests/test_cleanup_guard.py",
 ]
-budget_lines = 590
+budget_lines = 390
 reason = "Deciding about records with no worktree to inspect is separate from removing worktrees, and agent_ops.cleanup is over its budget. Budget is the measured size, source plus tests, plus a small margin."
 owns = "Deciding which open dispatch records with an absent worktree are safe to close, and marking them reaped under the writers' locks."
 capabilities = ["subprocess"]
@@ -7093,9 +7093,9 @@ consumers = []
 name = "agent_ops.clean_stale_kept"
 paths = ["plugin/scripts/agent_ops/clean_stale_kept.py"]
 tests = ["plugin/tests/test_clean_stale_kept.py"]
-budget_lines = 180
-reason = "Remembering and retrying kept worktrees is separate from the removal checks. Budget is near the measured size, with little spare room."
-owns = "Retrying worktrees kept after their pane closed, telling the lead once, and alerting on damaged brief files."
+budget_lines = 169
+reason = "Remembering and retrying kept worktrees is separate from the removal checks. Budget is the measured size."
+owns = "Retrying worktrees kept after their pane closed and telling the lead once."
 capabilities = [
 ]
 may_import = [
@@ -8749,3 +8749,32 @@ consumers = [
     "agent_ops.oversee",
 ]
 public = ["plugin/scripts/agent_ops/workshop_health.py"]
+
+[[module]]
+name = "agent_ops.clean_ignored"
+paths = ["plugin/scripts/agent_ops/clean_ignored.py"]
+tests = [
+    "plugin/tests/test_clean_stale_kept.py",
+]
+budget_lines = 136
+reason = "Listing ignored files does not fit the archive step under the file-complexity limit. Budget is the measured size, taken from unused room in other cleanup charters."
+owns = "Deciding which ignored files an archive must hold and which keep the tree."
+capabilities = [
+    "subprocess",
+]
+may_import = []
+consumers = []
+
+[[module]]
+name = "agent_ops.clean_stale_report"
+paths = ["plugin/scripts/agent_ops/clean_stale_report.py"]
+tests = [
+    "plugin/tests/test_clean_stale_guard.py",
+    "plugin/tests/test_clean_stale_kept.py",
+]
+budget_lines = 75
+reason = "Failure notices do not fit the stale sweep or the kept-tree retries. Budget is the measured size, taken from unused room in other cleanup charters."
+owns = "Wording the stale sweep's alerts and telling a lead once about a failing pane."
+capabilities = []
+may_import = []
+consumers = []

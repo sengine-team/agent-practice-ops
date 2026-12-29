@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import stat
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -27,9 +28,7 @@ def resolve_batch_blockers(
     brief_ids: Collection[str], state_dir: Path | None = None
 ) -> int:
     """Resolve open blocker briefs recorded for a verification batch."""
-    targets = {item for item in brief_ids if item}
-    if not targets:
-        return 0
+    targets = set(filter(None, brief_ids))
     resolved = 0
     for item in briefs.list_briefs(state_dir=state_dir):
         if (
@@ -53,10 +52,10 @@ def push_target(
     )
 
 
-def _unreadable(error: OSError) -> None:
-    # A folder that vanished during the walk holds nothing left to lose.
+def _unreadable(vanished: list[OSError], error: OSError) -> None:
     if not isinstance(error, FileNotFoundError):
         raise error
+    vanished.append(error)
 
 
 def _marks_repo(entry: Path) -> bool:
@@ -76,13 +75,19 @@ def holds_nested_repo(tree: Path) -> bool:
     An empty ``.git`` file names no repository and does not count.
     """
     try:
-        return any(
-            _marks_repo(Path(root) / ".git")
-            for root, _, _ in os.walk(tree, onerror=_unreadable)
-            if Path(root) != tree
-        )
+        # A folder that vanished may have moved, so walk once more.
+        for _ in range(2):
+            vanished = list[OSError]()
+            found = any(
+                _marks_repo(Path(root) / ".git")
+                for root, _, _ in os.walk(tree, onerror=partial(_unreadable, vanished))
+                if Path(root) != tree
+            )
+            if found or not vanished:
+                return found
     except OSError:
         return True
+    return True
 
 
 def keeps_nested_tree(rec: DispatchWorktree, state_dir: Path | None) -> bool:

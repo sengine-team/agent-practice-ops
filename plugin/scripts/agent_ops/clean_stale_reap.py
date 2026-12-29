@@ -219,13 +219,43 @@ def reap_stale(
             )
 
 
+def _close_stale(
+    sweep: Sweep,
+    row: JsonObject,
+    pid: str,
+    groups: tuple[int, ...],
+    *,
+    hooks: ReapHooks,
+) -> None:
+    """Save and close one stale pane; a failure is reported and keeps its tree."""
+    state, plan = sweep.env.hold.state_dir, None
+    try:
+        reason = sweep.acc.hold.reasons[pid]
+        if (plan := _plan(sweep, pid, reason, row)) is not None:
+            plan.groups = groups
+            _act(sweep, plan, hooks)
+            if not sweep.opts.dry_run:
+                clean_stale_report.pane_recovered(state, pid)
+    except Exception as exc:  # one tree must not stop the sweep
+        logging.getLogger(__name__).exception("closing stale pane %s failed", pid)
+        sweep.acc.errors.append(f"{pid}: could not close or archive: {exc}")
+        if not sweep.opts.dry_run:
+            send = partial(clean_stale_kept.send, notify=hooks.notify)
+            clean_stale_report.pane_failed(state, pid, exc, plan, send=send)
+
+
 def _reap(sweep: Sweep, pane_rows: list[JsonObject], hooks: ReapHooks) -> None:
     sd, now = sweep.env.hold.state_dir, sweep.env.moment
     rows = {clean_idle_store.field(r, "pane_id"): r for r in pane_rows}
     seen, nxt = clean_orphans.load_tracker(sd), dict[str, float]()
     if not sweep.opts.dry_run:  # retry what an earlier sweep kept
         hold = sweep.env.hold
-        clean_stale_report.alert_damaged_briefs(hold.state_dir, hooks.notify)
+        found = cleanup_events.damaged_briefs(hold.state_dir)
+        clean_stale_store.alert_once(
+            hold.state_dir / "clean-damaged-briefs.json",
+            clean_stale_report.damaged_brief_alerts(found),
+            hooks.notify,
+        )
         sweeper = clean_stale_kept.Sweeper(
             hold.state_dir,
             hold.git,
@@ -245,12 +275,6 @@ def _reap(sweep: Sweep, pane_rows: list[JsonObject], hooks: ReapHooks) -> None:
         nxt[pid] = since = seen.get(pid, now)
         if now - since < clean_orphans.STALE_AGENT_SECONDS:
             continue
-        try:
-            if (plan := _plan(sweep, pid, reason, row)) is not None:
-                plan.groups = procs.orphan_groups
-                _act(sweep, plan, hooks)
-        except Exception as exc:  # one tree must not stop the sweep
-            logging.getLogger(__name__).exception("closing stale pane %s failed", pid)
-            clean_stale_report.pane_failed(sweep, pid, exc, hooks.notify)
+        _close_stale(sweep, row, pid, procs.orphan_groups, hooks=hooks)
     if not sweep.opts.dry_run:
         clean_orphans.save_tracker(sd, nxt, now)
