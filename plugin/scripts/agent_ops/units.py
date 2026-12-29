@@ -122,6 +122,15 @@ class ApprovalUnusable(ValueError):
     """The run has an approval file that cannot be read as an approval."""
 
 
+def _note_lost_approval(repo: Path, run_id: str) -> None:
+    """Record that there was an approval, in case its damaged file is removed."""
+    from agent_ops import ledger
+
+    folder = units_dir(repo, run_id)
+    if folder is not None:
+        ledger.append_durable(folder, _st.LOST, time.time())
+
+
 def init_units(
     plan_file: Path,
     run_id: str,
@@ -194,14 +203,24 @@ def install_units(repo: Path, units: Units, *, now: float | None = None) -> None
     if path is None:
         raise ValueError(f"{repo} is not a git repo")
     if approval is None and _st.approval_exists(run_id):
+        _note_lost_approval(repo, run_id)
         raise ApprovalUnusable(
             f"Run {run_id}: {approval_path(run_id)} is there but cannot be used "
             "as an approval, so units init changed nothing. Restore that file from "
             "a copy, or type `approve` to replace it with the plan units.json "
-            "holds, which works only while the plan file still matches it."
+            "holds. `approve` works only while the plan file still matches "
+            "units.json. If it no longer does, move it aside, run units init "
+            "again, then type `approve`; that resets unit progress."
         )
     with file_lock(path):
         previous = _st.units_at(path)
+        if (
+            approval is None
+            and previous is not None
+            and previous.plan_sha == units.plan_sha
+            and _st.approval_recorded(repo, run_id)
+        ):
+            return  # the approval was removed; keep the progress for `approve`
         kept = _keep_progress(units, previous, approval)
         atomic_write(path, units_codec.units_json(units))
     _keep_done(run_id, kept)
@@ -420,7 +439,7 @@ def _may_record(
     request: _ApprovalRequest, prior: Approval | None, planned: Units, source: str
 ) -> bool:
     if request.require_missing:
-        return not _st.approval_exists(request.run_id)
+        return not _st.run_started(request.repo, request.run_id)
     if request.previous_sha is None:
         return True
     return (
@@ -473,11 +492,7 @@ def recover_initial_approval(repo: Path, run_id: str, now: float) -> bool:
     """Recover an old untouched initial plan, without replacing approval state."""
     current = load_units(repo, run_id)
     folder = units_dir(repo, run_id)
-    if current is None or _st.approval_exists(run_id) or folder is None:
-        return False
-    from agent_ops import ledger
-
-    if any(entry.kind == "plan-approved" for entry in ledger.read(folder)):
+    if current is None or folder is None or _st.approval_exists(run_id):
         return False
     return _save_current_approval(
         _ApprovalRequest(
@@ -531,8 +546,8 @@ def _approval_outcome(
         held = load_approval(request.run_id)
         if not _may_record(request, held, planned, source):
             return None
-        # A damaged file means the run was approved, so its progress is expected.
-        unapproved = not _st.approval_exists(request.run_id)
+        # An approved run has progress, also when its approval file is lost.
+        unapproved = not _st.approval_recorded(request.repo, request.run_id)
         early = [
             unit.id for unit in current.units if unit.status != "todo" and unapproved
         ]
@@ -547,6 +562,7 @@ def _approval_outcome(
             return None
         if held is not None and held.units == planned:
             return current, False
+        _record_in_ledger(request, current)
         _st.save_approval(
             request.run_id,
             Approval(
@@ -565,6 +581,21 @@ def _approval_outcome(
             ),
         )
     return current, True
+
+
+def _record_in_ledger(request: _ApprovalRequest, current: Units) -> None:
+    """Written first: a crash before the save leaves the run needing the owner."""
+    from agent_ops import ledger
+
+    folder = units_dir(request.repo, request.run_id)
+    if folder is not None:
+        ledger.append_durable(
+            folder,
+            _st.APPROVED,
+            request.now,
+            plan_sha=current.plan_sha,
+            prompt=request.prompt_text,
+        )
 
 
 def _plan_bytes(path: Path) -> bytes | None:
@@ -699,8 +730,8 @@ def plan_state(repo: Path, run_id: str) -> PlanState:
     if approval is None:
         initialized = current_sha == units.plan_sha
         held = (
-            "The revised plan is waiting for the owner's confirmation: "
-            f"{approve_phrase(units)}"
+            f"Run {run_id} has no usable approval record, so the plan is waiting "
+            f"for the owner's confirmation: {approve_phrase(units)}"
             if initialized
             else f"The plan {units.plan} changed after `agent-ops units init`. "
             f"Run `agent-ops units init {units.plan}` to stage the new revision."

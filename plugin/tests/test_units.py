@@ -1175,3 +1175,119 @@ def test_typed_approve_recovers_a_damaged_approval_mid_run(
     assert approval is not None
     assert approval.prompt == "approve"
     assert loaded(repo, run_id).units[0].status == "claimed"
+
+
+# ------------------------------------------------- a removed approval file
+
+
+def forget(run: str) -> Path:
+    path = units_store.approval_path(run)
+    path.unlink()
+    return path
+
+
+def drop_history(repo: Path, run: str) -> None:
+    """What an approval from before the ledger record looks like, events pruned."""
+    folder = units.units_dir(repo, run)
+    assert folder is not None
+    ledger.ledger_path(folder).unlink(missing_ok=True)
+    paths.events_file().unlink(missing_ok=True)
+
+
+@pytest.mark.parametrize("command", [["units", "init", "docs/plans/x.md"], ["claim"]])
+def test_removed_approval_is_not_recorded_again_without_the_owner(
+    repo: Path, run_id: str, command: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "owner")
+    path = forget(run_id)
+    _ = cli.main(command, now=NOW + 5, cwd=str(repo))
+    assert not path.exists()
+    assert not units.recover_initial_approval(repo, run_id, NOW)
+
+
+def test_owner_approve_restores_a_removed_approval_and_keeps_progress(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    run_id: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "owner")
+    change = loaded(repo, run_id)
+    change.units[0].status = "claimed"
+    _ = units_file(repo, run_id).write_text(
+        units_codec.units_json(change), encoding="utf-8"
+    )
+    path = forget(run_id)
+    _ = capsys.readouterr()
+    assert init_again(repo) == 0
+    assert "no usable approval record" in capsys.readouterr().out
+    assert not path.exists()
+    assert units.record_approval(repo, run_id, "approve", NOW)
+    assert loaded(repo, run_id).units[0].status == "claimed"
+
+
+def test_crash_before_the_approval_is_saved_needs_the_owner(
+    repo: Path, run_id: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drop_history(repo, run_id)
+    path = forget(run_id)
+
+    def crash(*_: object) -> None:
+        raise OSError("crash")
+
+    monkeypatch.setattr(units_store, "save_approval", crash)
+    with pytest.raises(OSError, match="crash"):
+        _ = units.record_initial_approval(repo, run_id, loaded(repo, run_id), NOW)
+    monkeypatch.undo()
+    assert not units.recover_initial_approval(repo, run_id, NOW)
+    assert not path.exists()
+
+
+@pytest.mark.parametrize("evidence", ["events", "ledger", "claims", "done", "status"])
+def test_an_old_run_with_other_evidence_is_not_recovered(
+    repo: Path, run_id: str, evidence: str
+) -> None:
+    events_log = paths.events_file().read_text(encoding="utf-8")
+    drop_history(repo, run_id)
+    path = forget(run_id)
+    folder = units.units_dir(repo, run_id)
+    assert folder is not None
+    if evidence == "events":
+        _ = paths.events_file().write_text(events_log, encoding="utf-8")
+    elif evidence == "ledger":
+        ledger.append(folder, "need", NOW, text="x")
+    elif evidence == "claims":
+        (folder / "claims").mkdir(exist_ok=True)
+        _ = (folder / "claims" / "u1.json").write_text("{}", encoding="utf-8")
+    elif evidence == "done":
+        units.record_done(run_id, "u1", ["true"], NOW)
+    else:
+        change = loaded(repo, run_id)
+        change.units[0].status = "claimed"
+        _ = units_file(repo, run_id).write_text(
+            units_codec.units_json(change), encoding="utf-8"
+        )
+    assert not units.recover_initial_approval(repo, run_id, NOW)
+    assert not path.exists()
+
+
+def test_an_old_untouched_run_is_still_recovered(repo: Path, run_id: str) -> None:
+    drop_history(repo, run_id)
+    path = forget(run_id)
+    assert units.recover_initial_approval(repo, run_id, NOW)
+    assert path.exists()
+
+
+def test_moving_a_damaged_approval_aside_still_needs_the_owner(
+    repo: Path, run_id: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    drop_history(repo, run_id)
+    path = units_store.approval_path(run_id)
+    damage(path, "json")
+    _ = capsys.readouterr()
+    assert init_again(repo) == 2
+    assert "move it aside" in capsys.readouterr().err
+    path.unlink()
+    assert init_again(repo) == 0
+    assert not path.exists()
+    assert units.record_approval(repo, run_id, "approve", NOW)

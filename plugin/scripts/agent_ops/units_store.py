@@ -133,6 +133,57 @@ def approval_exists(run_id: str) -> bool:
     return os.path.lexists(approval_path(run_id))
 
 
+# Ledger kinds that mean the run had an approval, whatever is at its path now.
+APPROVED, LOST = "plan-approved", "approval-lost"
+
+
+def approval_recorded(repo: Path, run_id: str) -> bool:
+    """Whether the run was ever approved, by anything that outlives the file."""
+    from agent_ops import ledger
+
+    folder = units_dir(repo, run_id)
+    entries = [] if folder is None else ledger.read(folder)
+    return (
+        approval_exists(run_id)
+        or any(entry.kind in (APPROVED, LOST) for entry in entries)
+        or _approval_logged(run_id)
+    )
+
+
+def _approval_logged(run_id: str) -> bool:
+    """The event log's record, which is all that older approvals left."""
+    from agent_ops.jsontypes import loads_object
+
+    try:
+        with paths.events_file().open(encoding="utf-8", errors="replace") as log:
+            return any(
+                (row := loads_object(line)) is not None
+                and row.get("kind") == APPROVED
+                and row.get("run") == run_id
+                for line in log
+                if run_id in line
+            )
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True  # it may hold the record, so only the owner may approve
+
+
+def run_started(repo: Path, run_id: str) -> bool:
+    """Whether anything shows the run is past its first ``units init``."""
+    from agent_ops import ledger
+
+    folder = units_dir(repo, run_id)
+    current = load_units(repo, run_id)
+    return (
+        approval_recorded(repo, run_id)
+        or os.path.lexists(done_path(run_id))
+        or (folder is not None and bool(ledger.read(folder)))
+        or (folder is not None and any((folder / "claims").glob("*.json")))
+        or (current is not None and any(u.status != "todo" for u in current.units))
+    )
+
+
 def load_approval(run_id: str) -> Approval | None:
     """The recorded approval, or None when there is none or it is unreadable."""
     data = load_object(approval_path(run_id))
