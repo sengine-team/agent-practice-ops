@@ -66,11 +66,17 @@ class Hooks:
     killed: list[int] = field(default_factory=list)
     notices: list[tuple[str, str, str]] = field(default_factory=list)
 
+    def notify(self, division: str, key: str, body: str) -> bool:
+        """Like the real queue, drop a key this recipient already has."""
+        if (division, key) not in {(d, k) for d, k, _ in self.notices}:
+            self.notices.append((division, key, body))
+        return True
+
     def build(self) -> clean_stale_reap.ReapHooks:
         return clean_stale_reap.ReapHooks(
             session_procs=lambda _sid: self.procs,
             kill=lambda pg, _sig: self.killed.append(pg),
-            notify=lambda d, k, b: self.notices.append((d, k, b)),
+            notify=self.notify,
         )
 
 
@@ -151,7 +157,8 @@ def test_dirty_worktree_is_archived_closed_and_reported(tmp_path: Path) -> None:
     assert git(repo, "show", f"{refs}:new.txt") == "untracked"
     assert git(repo, "show", f"{refs}:a.txt") == "changed"
     [(division, key, body)] = hooks.notices
-    assert (division, key) == ("agent-practice", f"clean-reap:{DID}")
+    assert division == "agent-practice"
+    assert key.startswith(f"clean-reap:{DID}:")
     assert refs in body
     [row] = dispatch_worktree_store.load_worktrees(tmp_path / "state")
     assert row.status == "reaped"

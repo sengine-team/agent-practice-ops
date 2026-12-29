@@ -451,3 +451,17 @@ def test_stale_instance_keeps_the_other_entry() -> None:
     late.record("oversee", [beta])
     early.record("oversee", [alpha])
     assert Notices(both).untold("oversee", [alpha, beta]) == []
+
+
+def test_a_moved_origin_tip_is_not_a_new_finding() -> None:
+    line = "archives ({}) local origin/{} {}, {} ancestors, 2 need review"
+    first = identity(line.format("ops", "master", "a" * 40, 1))
+    assert identity(line.format("ops", "master", "b" * 40, 3)) == first
+    for other in (
+        line.format("kit", "master", "a" * 40, 1),
+        line.format("ops", "main", "a" * 40, 1),
+        line.format("ops", "master", "unknown", 1),
+    ):
+        assert identity(other) != first
+    row = "archive unlanded (ops) refs/archive/x " + "a" * 40
+    assert identity(row) != identity(row.replace("a" * 40, "b" * 40))

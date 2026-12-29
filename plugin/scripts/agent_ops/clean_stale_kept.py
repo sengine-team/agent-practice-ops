@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, replace
-from pathlib import Path
+from hashlib import sha256
 from typing import TYPE_CHECKING
 
 from agent_ops import (
@@ -22,6 +22,7 @@ from agent_ops import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
     from agent_ops.commands import Runner
     from agent_ops.dispatch_worktree import DispatchWorktree
@@ -44,22 +45,26 @@ class Sweeper:
     notify: Notify
 
 
+def send(division: str, key: str, body: str, notify: Notify) -> bool:
+    """Tell ``division``'s lead, or Oversee when that cannot be queued."""
+    fallback = clean_stale_store.FALLBACK
+    leads = dict.fromkeys((division or fallback, fallback))
+    return any(notify(lead, key, body) is not False for lead in leads)
+
+
 def _settle(
     state_dir: Path, item: clean_stale_store.Kept, division: str, notify: Notify
 ) -> clean_stale_store.Kept:
     """Send any pending notice; keep the entry only while something is left to do."""
     if text := clean_stale_store.owing(item):
-        sent = (
-            notify(division or clean_stale_store.FALLBACK, item.key, text) is not False
-        )
-        if not sent and division not in {"", clean_stale_store.FALLBACK}:
-            sent = notify(clean_stale_store.FALLBACK, item.key, text) is not False
-        if sent:
-            item = replace(item, key="", body="", owed="")
+        # The lead's queue drops a repeated key, so the key names this exact text.
+        key = f"clean-reap:{item.dispatch}:{sha256(text.encode()).hexdigest()[:16]}"
+        if send(division, key, text, notify):
+            item = replace(item, body="", owed="")
     clean_stale_store.put(
         state_dir,
         item.dispatch,
-        item if item.retry or clean_stale_store.owing(item) else None,
+        item if item.retry or item.closing or clean_stale_store.owing(item) else None,
     )
     return item
 
@@ -85,7 +90,8 @@ def keep(
         f"{why}. {saved} Repository: {rec.repo}. {after}"
     )
     # A second pane of an already reported, still retrying tree adds no news.
-    item = replace(item, retry=retry, body="" if retry and item.told else body)
+    body = "" if retry and item.told else body
+    item = replace(item, retry=retry, closing=False, body=body)
     _ = _settle(state_dir, item, rec.division, notify)
 
 
@@ -105,7 +111,7 @@ def report_removed(
     item = replace(
         item,
         retry=False,
-        key=f"clean-reap:{rec.dispatch_id}",
+        closing=False,
         body=body if item.ref else "",
     )
     _ = _settle(state_dir, item, rec.division, notify)
@@ -138,8 +144,7 @@ def _retry_one(
             report_removed(sweep.state_dir, rec, item, how=how, notify=sweep.notify)
         if not why or why.endswith(clean_stale_guard.RETRYABLE):
             return why
-    key = f"clean-reap-kept:{rec.dispatch_id}:{item.ref}"
-    keep(sweep.state_dir, rec, replace(item, key=key), why=why, notify=sweep.notify)
+    keep(sweep.state_dir, rec, item, why=why, notify=sweep.notify)
     return why
 
 
@@ -149,19 +154,16 @@ def _retry_item(
     """Send what is pending, then retry if the record still describes this tree."""
     division = "" if rec is None else rec.division
     item = _settle(sweep.state_dir, item, division, sweep.notify)
+    if not (item.retry or item.closing):
+        return ""
+    if rec is None or clean_stale_guard.moved(rec, item.worktree, item.branch):
+        item = replace(item, retry=False, closing=False)
+        _ = _settle(sweep.state_dir, item, division, sweep.notify)
+        return ""
     if not item.retry:
         return ""
     # A notice still unsent is owed; this retry may write a new one.
     item = replace(item, owed=clean_stale_store.owing(item), body="")
-    if (
-        rec is None
-        or rec.status != "active"
-        or (rec.worktree, rec.branch) != (item.worktree, item.branch)
-        or not Path(rec.worktree).is_dir()
-    ):
-        item = replace(item, retry=False)
-        _ = _settle(sweep.state_dir, item, division, sweep.notify)
-        return ""
     return _retry_one(sweep, rec, item)
 
 

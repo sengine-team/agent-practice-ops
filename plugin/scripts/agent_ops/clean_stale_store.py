@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass
+import time
+from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING
 
 from agent_ops import clean_archive, divisions
@@ -32,9 +33,9 @@ class Kept:
     branch: str
     retry: bool = False
     told: bool = False
-    key: str = ""
     body: str = ""
     owed: str = ""  # earlier notices that never sent
+    closing: bool = False  # the close failed; a later attempt reuses the ref
 
 
 def _text(row: JsonObject, key: str) -> str:
@@ -54,9 +55,9 @@ def _decode(row: JsonObject) -> Kept:
         _text(row, "branch"),
         row.get("retry") is True,
         row.get("told") is True,
-        _text(row, "key"),
         _text(row, "body"),
         _text(row, "owed"),
+        row.get("closing") is True,
     )
 
 
@@ -87,17 +88,7 @@ def put(state_dir: Path, dispatch: str, item: Kept | None) -> None:
         else:
             items[dispatch] = item
         rows = [
-            {
-                "dispatch": k.dispatch,
-                "ref": k.ref,
-                "worktree": k.worktree,
-                "branch": k.branch,
-                "retry": k.retry,
-                "told": k.told,
-                "key": k.key,
-                "body": k.body,
-                "owed": k.owed,
-            }
+            {name: value for name, value in asdict(k).items() if name != "saved"}
             | ({} if k.saved is None else asdict(k.saved))
             for k in items.values()
         ]
@@ -112,7 +103,8 @@ def alert_once(
     now = {
         key
         for key, body in found.items()
-        if key in told or notify(FALLBACK, key, body) is not False
+        # The queue drops a repeated key; a later recurrence needs its own.
+        if key in told or notify(FALLBACK, f"{key}:{time.time_ns()}", body) is not False
     }
     if now != told:
         with divisions.file_lock(marker):
@@ -133,6 +125,10 @@ def begin(
     """Record the tree before its pane closes, so an interruption still reports it."""
     note = f"Work saved at {ref}." if ref else "Nothing needed saving."
     old = load(state_dir).get(rec.dispatch_id)
+    if old is not None and (old.ref, old.saved) == (ref, saved):
+        # Nothing changed: keep any retry, and carry only what is still unsent.
+        told = old.told or (old.retry and not owing(old))
+        return replace(old, body="", owed=owing(old), told=told)
     item = Kept(
         rec.dispatch_id,
         ref,
@@ -141,7 +137,6 @@ def begin(
         rec.branch,
         told=old is not None and old.retry and not owing(old),
         owed="" if old is None else owing(old),
-        key=f"clean-reap-kept:{rec.dispatch_id}",
         body=(
             f"agent-ops clean did not finish closing and removing the stale worker "
             f"for {rec.dispatch_id}. Check {rec.worktree}. {note} "
@@ -150,6 +145,16 @@ def begin(
     )
     put(state_dir, item.dispatch, item)
     return item
+
+
+def prior(item: Kept | None) -> tuple[str, clean_archive.WorkState | None]:
+    return ("", None) if item is None else (item.ref, item.saved)
+
+
+def unclosed(item: Kept, old: Kept | None, *, timed_out: bool) -> Kept | None:
+    """What to store after a failed close, which may have acted or saved a new ref."""
+    known = {""} if old is None else {"", old.ref}
+    return replace(item, closing=True) if timed_out or item.ref not in known else old
 
 
 class Watched:

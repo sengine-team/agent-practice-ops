@@ -32,13 +32,24 @@ def preview(git: Runner, rec: DispatchWorktree) -> str:
     return "would archive under refs/archive/"
 
 
-def save(git: Runner, rec: DispatchWorktree, now: float) -> Saved | None:
-    """Archive work not already landed; None when it could not be saved."""
+def save(
+    git: Runner,
+    rec: DispatchWorktree,
+    now: float,
+    prior: tuple[str, clean_archive.WorkState | None] = ("", None),
+) -> Saved | None:
+    """Archive work not already landed; None when it could not be saved.
+
+    ``prior`` is an earlier ref and the state it saved, reused while both hold.
+    """
     # Read before saving, so any later edit differs from what was saved.
     state = clean_archive.work_state(rec)
     dirty, landed = _landed(git, rec)
     if landed:
         return Saved(state, "", "branch patch-equivalent to the integration branch")
+    ref, saved = prior
+    if state == saved and clean_archive.holds(rec, ref, saved, dirty=dirty):
+        return Saved(state, ref, f"work already saved at {ref}")
     ref = clean_archive.archive(rec, dirty=dirty, now=now)
     if not ref:
         return None

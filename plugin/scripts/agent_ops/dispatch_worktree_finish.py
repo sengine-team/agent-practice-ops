@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import stat
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -49,6 +51,61 @@ def push_target(
     return (
         rec.result("merged") if ok else rec.result("merged", detail, brief_id=brief_id)
     )
+
+
+def _unreadable(error: OSError) -> None:
+    # A folder that vanished during the walk holds nothing left to lose.
+    if not isinstance(error, FileNotFoundError):
+        raise error
+
+
+def _marks_repo(entry: Path) -> bool:
+    """False for no ``.git`` or the empty marker file that uv writes."""
+    try:
+        info = entry.lstat()
+    except FileNotFoundError:
+        return False
+    return not (stat.S_ISREG(info.st_mode) and info.st_size == 0)
+
+
+def holds_nested_repo(tree: Path) -> bool:
+    """True when a folder below ``tree`` has its own ``.git``, or cannot be read.
+
+    Git archives such a folder as a bare commit pointer, and removal deletes its
+    files and history. This covers nested clones, ignored or not, and submodules.
+    An empty ``.git`` file names no repository and does not count.
+    """
+    try:
+        return any(
+            _marks_repo(Path(root) / ".git")
+            for root, _, _ in os.walk(tree, onerror=_unreadable)
+            if Path(root) != tree
+        )
+    except OSError:
+        return True
+
+
+def keeps_nested_tree(rec: DispatchWorktree, state_dir: Path | None) -> bool:
+    """True when the finished tree must stay for a nested repository; report once."""
+    tree = Path(rec.worktree)
+    if not (tree.is_dir() and holds_nested_repo(tree)):
+        return False
+    title = f"Worktree kept for a nested repository ({rec.dispatch_id})"
+    filed = briefs.list_briefs(
+        include_resolved=True, include_archived=True, state_dir=state_dir
+    )
+    if not any(item.title == title for item in filed):
+        summary = f"Dispatch {rec.dispatch_id} is merged, but `{tree}` holds a nested repository, or a folder that cannot be read. Its worktree and branch are kept. Move that work out, then remove them."
+        item = briefs.BriefInput(
+            rec.division,
+            title,
+            summary,
+            "info",
+            Path(rec.repo).name,
+            rec.dispatch_id,
+        )
+        _ = briefs.add_brief(item, state_dir=state_dir)
+    return True
 
 
 def _worktree_removed(rec: DispatchWorktree, ref: str, git_run: Runner) -> bool:
@@ -102,7 +159,7 @@ def finalize_clean_merge(
         )
     _store.finish_records(rec.dispatch_id, "merged", state_dir, landed=landed)
     ref = f"refs/heads/{rec.branch}"
-    if _worktree_removed(rec, ref, git_run):
+    if not keeps_nested_tree(rec, state_dir) and _worktree_removed(rec, ref, git_run):
         _ = git_run(["-C", rec.repo, "update-ref", "-d", ref, oid])
     for brief in briefs.list_briefs(rec.division, state_dir=state_dir):
         if brief.run_id == rec.dispatch_id and _store.is_integration_blocker(brief):

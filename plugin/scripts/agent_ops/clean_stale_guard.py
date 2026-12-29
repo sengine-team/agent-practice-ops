@@ -35,6 +35,14 @@ LOCKED = "dispatch lock busy"
 RETRYABLE = (BUSY, LOCKED)
 
 
+def moved(rec: DispatchWorktree | None, worktree: str, branch: str) -> bool:
+    """True when the dispatch record no longer describes this tree."""
+    want = ("active", worktree, branch)
+    if rec is None or (rec.status, rec.worktree, rec.branch) != want:
+        return True
+    return not Path(rec.worktree).is_dir()
+
+
 def batched(rec: DispatchWorktree, git: Runner) -> bool:
     """True when the dispatch is, or may be, in a pending verification batch."""
     members = cleanup_guard.batch_members(Path(rec.repo), git)
@@ -102,7 +110,7 @@ def _changed(rec: DispatchWorktree, ev: Evidence) -> str:
         return "it holds a nested repository or submodule"
     now = clean_archive.work_state(rec)
     if now is None or ev.saved is None:
-        return "worktree state unreadable"
+        return f"worktree state unreadable{clean_archive.unsaved_note(rec.worktree)}"
     if now.head_ref != f"refs/heads/{rec.branch}":
         return "worktree is not on its branch"
     return "" if now == ev.saved else "worktree changed since it was saved"

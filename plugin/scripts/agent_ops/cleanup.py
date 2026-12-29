@@ -3,12 +3,13 @@ from __future__ import annotations
 import json
 import os
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import (
     cleanup_events,
+    cleanup_git,
     cleanup_gone,
     cleanup_live,
     cleanup_reaper,
@@ -160,6 +161,38 @@ def _resolve_live_herdr(cfg: CleanupOptions) -> cleanup_live.LiveHerdr | None:
     return cleanup_live.live_herdr(herdr, cfg.closed_panes)
 
 
+def _late_refusal(
+    cfg: CleanupOptions,
+    state: Path,
+    moment: float,
+    superseded: frozenset[str],
+) -> cleanup_worktrees.cleanup_worktree_eval.LateRefusal:
+    """Read Herdr, then the briefs, again just before one worktree is removed."""
+    fresh = replace(cfg, herdr_snapshot=None)
+
+    def why(ident: str, worktree: Path, branch: str) -> str:
+        live = _resolve_live_herdr(fresh)
+        if live is None:
+            return "herdr unavailable"
+        if not cleanup_events.briefs_readable(state):
+            return "briefs unreadable"
+        if not _store_ok(state / "dispatch-worktrees.json"):
+            return "store unreadable"
+        if {ident, branch} & (cleanup_events.waiting_dispatch_ids(state) - superseded):
+            return "open brief"
+        active = cleanup_live.active_dispatch_ids(
+            dispatch_worktree.load_worktrees(state),
+            state,
+            live,
+            moment,
+            superseded_merged_ids=superseded,
+        )
+        busy = ident in active or cleanup_git.path_busy(worktree, live.cwds)
+        return "live pane or agent" if busy else ""
+
+    return why
+
+
 def auto_reap_checker(
     state: Path,
     git: Runner,
@@ -225,6 +258,7 @@ def _reap_worktrees_pass(
         state_dir=state,
         now=moment,
         allow_force_prune=True,
+        late_refusal=_late_refusal(cfg, state, moment, frozenset(proofs.superseded)),
     )
     trees = cleanup_worktrees.reap_worktrees(
         _repos(host, records, include_host_projects=include_host), git, scope

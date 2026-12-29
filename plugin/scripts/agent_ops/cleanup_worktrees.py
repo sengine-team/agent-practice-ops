@@ -60,6 +60,7 @@ class ReapScope:
     state_dir: Path | None = None
     now: float | None = None
     allow_force_prune: bool = False
+    late_refusal: cleanup_worktree_eval.LateRefusal | None = None
 
 
 def _reap_repo(
@@ -220,6 +221,7 @@ def reap_worktrees(
         cfg.state_dir,
         time.time() if cfg.now is None else cfg.now,
         cfg.allow_force_prune,
+        cfg.late_refusal,
     )
     acc = cleanup_worktree_eval.SweepAcc()
     incomplete = busy is None

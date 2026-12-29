@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from agent_ops import (
     cleanup_git,
+    cleanup_nested,
     cleanup_prune,
     dispatch_context,
     dispatch_worktree_store,
@@ -69,6 +70,9 @@ def _check_pre_delete(
         tools.git, state, sub, cleanup_prune.ReapDecision()
     ):
         raise checks.Refused("recheck", why)
+    # ``git status`` hides an ignored nested repository that removal would delete.
+    if cleanup_nested.holds_nested_repo(sub.worktree):
+        raise checks.Refused("nested", f"{sub.worktree} holds a nested repository")
 
 
 def _apply(
