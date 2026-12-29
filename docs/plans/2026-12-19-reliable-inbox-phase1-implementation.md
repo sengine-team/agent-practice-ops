@@ -113,9 +113,10 @@ Allowed transitions:
 | `offered` or `accepted` | `unknown` | The lease expired with no acknowledgment |
 | `unknown` | `offered` | A later hook retried with the same ID |
 | any open state | `acknowledged` | The receiver ran `agent-ops handoff ack <id>` |
+| `failed` | `acknowledged` | The currently bound session ran `agent-ops handoff ack <id>` |
 | any open state | `failed` | Generation mismatch, missing record, or retry budget spent |
 
-Only `acknowledged` retires a message. `failed` keeps the record and shows it as undelivered with its reason. An unknown `schema_version` makes the ledger refuse to write and report the file, rather than guess.
+Only `acknowledged` retires a message. `failed` keeps the record and shows it as undelivered with its reason, until the currently bound session acknowledges it. Each bind also closes any handoff still open for a `session-generation-mismatch` record. An unknown `schema_version` makes the ledger refuse to write and report the file, rather than guess.
 
 ## Claude Code adapter behavior
 

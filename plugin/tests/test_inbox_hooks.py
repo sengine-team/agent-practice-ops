@@ -5,10 +5,16 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import threading
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from agent_ops import cli, handoffs, hook, inbox_delivery, inbox_hooks, wake
+from agent_ops import handoff_store as handoffs_store
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 QUEUE = "example"
 SID = "claude-receiver"
@@ -115,3 +121,137 @@ def test_rotation_fences_old_session(receiver: Path, state: str) -> None:
     new = _queue("fresh")
     assert inbox_delivery.offer(QUEUE, SID, now=6) is None
     assert new in inbox_hooks.reply("replacement", "Stop", 7)
+
+
+def _spend_budget(ident: str) -> None:
+    """Offer until the retry budget fails the notice."""
+    lease = inbox_delivery.Lease(seconds=1)
+    for attempt in range(inbox_delivery.MAX_ATTEMPTS + 1):
+        _ = inbox_delivery.offer(QUEUE, SID, now=2 + 2 * attempt, lease=lease)
+    assert inbox_delivery.load(QUEUE).messages[ident].state == "failed"
+
+
+def _handoff(ident: str) -> handoffs.Handoff:
+    item = handoffs.find_handoff(ident)
+    assert item is not None
+    return item
+
+
+def _race(*calls: Callable[[], object]) -> list[Exception]:
+    barrier = threading.Barrier(len(calls))
+    errors: list[Exception] = []
+
+    def run(call: Callable[[], object]) -> None:
+        _ = barrier.wait()
+        try:
+            _ = call()
+        except inbox_delivery.LedgerError as error:
+            errors.append(error)
+
+    threads = [threading.Thread(target=run, args=(call,)) for call in calls]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    return errors
+
+
+@pytest.mark.usefixtures("receiver")
+def test_bound_session_acks_failed_notice(monkeypatch: pytest.MonkeyPatch) -> None:
+    ident = _queue()
+    _spend_budget(ident)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "different")
+    assert cli.main(["handoff", "ack", ident], now=20) == 1
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "")
+    assert cli.main(["handoff", "ack", ident], now=20) == 1
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", SID)
+    monkeypatch.setenv("AGENT_OPS_DIVISION", "other")
+    assert cli.main(["handoff", "ack", ident], now=20) == 1
+    assert _handoff(ident).delivered is None
+    monkeypatch.setenv("AGENT_OPS_DIVISION", QUEUE)
+    assert cli.main(["handoff", "ack", ident], now=21) == 0
+    assert _handoff(ident).delivered == 21
+    assert inbox_delivery.load(QUEUE).messages[ident].state == "acknowledged"
+
+
+@pytest.mark.usefixtures("receiver")
+def test_successor_acks_failed_notice_and_predecessor_cannot() -> None:
+    ident = _queue()
+    _spend_budget(ident)
+    _ = inbox_delivery.bind_session(QUEUE, "claude", "successor", enrolled=True)
+    item = _handoff(ident)
+    assert item.done is None
+    with pytest.raises(inbox_delivery.LedgerError):
+        _ = inbox_delivery.receive(item, SID, now=20)
+    assert inbox_delivery.receive(item, "successor", now=21) is not None
+    assert inbox_delivery.load(QUEUE).messages[ident].state == "acknowledged"
+
+
+@pytest.mark.usefixtures("receiver")
+def test_repeat_bind_closes_notice_left_open_by_crash(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ident = _queue()
+
+    def crash(_ident: str, **_: object) -> None:
+        raise OSError("interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(handoffs_store, "mark_done", crash)
+        with pytest.raises(OSError, match="interrupted"):
+            _ = inbox_delivery.bind_session(QUEUE, "claude", "successor")
+    assert _handoff(ident).done is None
+    _ = inbox_delivery.bind_session(QUEUE, "claude", "successor")
+    closed = _handoff(ident)
+    assert closed.done is not None
+    _ = inbox_delivery.bind_session(QUEUE, "claude", "successor")
+    assert _handoff(ident) == closed
+
+
+@pytest.mark.usefixtures("receiver")
+def test_late_delivery_does_not_reopen_acknowledged_notice() -> None:
+    ident = _queue()
+    _spend_budget(ident)
+    assert cli.main(["handoff", "ack", ident], now=20) == 0
+    with pytest.raises(inbox_delivery.TransitionError):
+        _ = inbox_delivery.accept(QUEUE, ident, now=21)
+    with pytest.raises(inbox_delivery.TransitionError):
+        _ = inbox_delivery.fail(QUEUE, ident, "late", now=21)
+    assert inbox_delivery.offer(QUEUE, SID, now=400) is None
+    assert cli.main(["handoff", "ack", ident], now=401) == 0
+    assert _handoff(ident).delivered == 20
+    assert inbox_delivery.load(QUEUE).messages[ident].state == "acknowledged"
+
+
+@pytest.mark.parametrize("round_", range(5))
+def test_retry_late_delivery_and_ack_race(receiver: Path, round_: int) -> None:
+    ident = _queue(f"message {round_}")
+    lease = inbox_delivery.Lease(seconds=1)
+    for attempt in range(inbox_delivery.MAX_ATTEMPTS):
+        _ = inbox_delivery.offer(QUEUE, SID, now=2 + 2 * attempt, lease=lease)
+    item = _handoff(ident)
+    errors = _race(
+        lambda: inbox_delivery.offer(QUEUE, SID, now=100, lease=lease),
+        lambda: inbox_delivery.accept(QUEUE, ident, now=100),
+        lambda: inbox_delivery.receive(item, SID, now=100),
+    )
+    assert all(isinstance(e, inbox_delivery.TransitionError) for e in errors)
+    final = inbox_delivery.load(QUEUE, receiver)
+    assert final.messages[ident].state == "acknowledged"
+    assert final.sessions[SID].lease == ""
+    assert _handoff(ident).delivered == 100
+
+
+@pytest.mark.parametrize("round_", range(5))
+@pytest.mark.usefixtures("receiver")
+def test_rebind_and_old_session_ack_race(round_: int) -> None:
+    ident = _queue(f"message {round_}")
+    _spend_budget(ident)
+    item = _handoff(ident)
+    errors = _race(
+        lambda: inbox_delivery.bind_session(QUEUE, "claude", "successor"),
+        lambda: inbox_delivery.receive(item, SID, now=100),
+    )
+    state = inbox_delivery.load(QUEUE).messages[ident].state
+    assert state == ("failed" if errors else "acknowledged")
+    assert (_handoff(ident).delivered is None) == bool(errors)
