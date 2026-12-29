@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from agent_ops.guards_evidence import NO_EVIDENCE as NO_EVIDENCE
 from agent_ops.guards_evidence import AckEvidence as AckEvidence
 from agent_ops.guards_evidence import evidence_from as evidence_from
 from agent_ops.guards_question import UNCOVERED_HOSTS as UNCOVERED_HOSTS
