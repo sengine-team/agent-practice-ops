@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,11 +10,11 @@ from typing import TYPE_CHECKING
 
 from agent_ops import (
     clean_archive,
-    clean_receipt,
     cleanup_events,
     cleanup_git,
     cleanup_guard,
     cleanup_live,
+    cleanup_nested,
     dispatch_worktree,
     merge_holds,
 )
@@ -25,44 +26,15 @@ if TYPE_CHECKING:
     from agent_ops.dispatch_worktree import DispatchWorktree
 
 
-@dataclass(frozen=True)
-class Saved:
-    """What was archived, under which ref, and the note that says so."""
-
-    state: clean_archive.WorkState | None
-    ref: str
-    note: str
+# How long to let the closed pane's shell and its children exit.
+EXIT_WAIT_SECONDS = 5.0
+_POLL_SECONDS = 0.1
 
 
 def batched(rec: DispatchWorktree, git: Runner) -> bool:
     """True when the dispatch is, or may be, in a pending verification batch."""
     members = cleanup_guard.batch_members(Path(rec.repo), git)
     return members is None or rec.dispatch_id in members
-
-
-def _landed(git: Runner, rec: DispatchWorktree) -> tuple[bool, bool]:
-    dirty = clean_receipt.worktree_is_dirty(git, rec.worktree)
-    return dirty, not dirty and clean_archive.patch_equivalent(git, rec)
-
-
-def preview(git: Runner, rec: DispatchWorktree) -> str:
-    if _landed(git, rec)[1]:
-        return "branch patch-equivalent to the integration branch"
-    return "would archive under refs/archive/"
-
-
-def save(git: Runner, rec: DispatchWorktree, now: float) -> Saved | None:
-    """Archive work not already landed; None when it could not be saved."""
-    # Read before saving, so any later edit differs from what was saved.
-    state = clean_archive.work_state(rec)
-    dirty, landed = _landed(git, rec)
-    if landed:
-        return Saved(state, "", "branch patch-equivalent to the integration branch")
-    ref = clean_archive.archive(rec, dirty=dirty, now=now)
-    if not ref:
-        return None
-    what = "uncommitted changes" if dirty else "unmerged branch tip"
-    return Saved(state, ref, f"{what} saved at {ref}")
 
 
 @dataclass(frozen=True)
@@ -122,12 +94,41 @@ def _in_use(rec: DispatchWorktree, ev: Evidence) -> str:
 
 
 def _changed(rec: DispatchWorktree, ev: Evidence) -> str:
+    if cleanup_nested.holds_nested_repo(Path(rec.worktree)):
+        return "it holds a nested repository or submodule"
     now = clean_archive.work_state(rec)
     if now is None or ev.saved is None:
         return "worktree state unreadable"
     if now.head_ref != f"refs/heads/{rec.branch}":
         return "worktree is not on its branch"
     return "" if now == ev.saved else "worktree changed since it was saved"
+
+
+def wait_for_exit(tree: Path) -> None:
+    """Give processes in ``tree`` a bounded time to leave; holds no lock."""
+    deadline = time.monotonic() + EXIT_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        cwds = cleanup_git.proc_cwds()
+        if cwds is None or not cleanup_git.path_busy(tree, cwds):
+            return
+        time.sleep(_POLL_SECONDS)
+
+
+def _claims(rec: DispatchWorktree, ev: Evidence) -> tuple[object, ...]:
+    """A cheap reading of everything another writer can change about the claim."""
+    keys = (rec.dispatch_id, rec.branch)
+    try:
+        holds = merge_holds.load_holds(ev.state_dir)
+    except (merge_holds.HoldStoreError, OSError, UnicodeError):
+        return (None,)
+    return (
+        rec in dispatch_worktree.load_worktrees(ev.state_dir),
+        batched(rec, ev.git),
+        merge_holds.fenced(rec.dispatch_id),
+        cleanup_events.briefs_readable(ev.state_dir),
+        rec.dispatch_id in cleanup_events.waiting_dispatch_ids(ev.state_dir),
+        tuple(h.id for h in holds if h.released is None and h.key in keys),
+    )
 
 
 def remove(rec: DispatchWorktree, ev: Evidence) -> str:
@@ -140,11 +141,15 @@ def remove(rec: DispatchWorktree, ev: Evidence) -> str:
             )
         except BlockingIOError:
             return f"kept {rec.worktree}: dispatch lock busy"
-        store = merge_holds.store_path(ev.state_dir)
-        locks.enter_context(merge_holds.hold_lock(store))
+        # The slow reads run first; the merge-hold lock only covers a recheck.
+        seen = _claims(rec, ev)
         why = _blocked(rec, ev) or _claimed(rec, ev)
         if why := why or _in_use(rec, ev) or _changed(rec, ev):
             return f"kept {rec.worktree}: {why}"
+        store = merge_holds.store_path(ev.state_dir)
+        locks.enter_context(merge_holds.hold_lock(store))
+        if _claims(rec, ev) != seen:
+            return f"kept {rec.worktree}: a record, hold or brief changed"
         args = ["worktree", "remove", "--force", rec.worktree]
         if clean_archive.run_git(args, rec.repo) is None:
             return f"could not remove {rec.worktree}"

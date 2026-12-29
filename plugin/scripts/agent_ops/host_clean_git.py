@@ -6,7 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import cleanup_branches, cleanup_git
+from agent_ops import cleanup_branches, cleanup_git, cleanup_nested
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -52,8 +52,8 @@ def workspace_hold(
     status = git_out(git, workspace, "status", "--porcelain")
     if status is None:
         return "git status failed"
-    if status:
-        return "dirty"
+    if status or cleanup_nested.holds_nested_repo(workspace):
+        return "dirty" if status else "holds a nested repository"
     head = git_out(git, workspace, "rev-parse", "--abbrev-ref", "HEAD")
     if head != branch_for(workspace):
         return f"on {head or 'an unknown HEAD'}, not {branch_for(workspace)}"

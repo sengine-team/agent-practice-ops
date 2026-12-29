@@ -883,6 +883,7 @@ consumers = [
     "agent_ops.workshop_health",
     "agent_ops.workspace_layout",
     "agent_ops.worktree_records",
+    "agent_ops.clean_stale_kept",
 ]
 
 [[module]]
@@ -925,6 +926,7 @@ paths = [
 tests = [
     "plugin/tests/test_host_clean.py",
     "plugin/tests/test_cleanup_guard.py",
+    "plugin/tests/test_cleanup_locks.py",
 ]
 # new module for d-20261213-2307-f028 (owner: cleanups run on every machine, never offloaded); measured 423 plus 15%
 budget_lines = 487
@@ -1073,6 +1075,7 @@ paths = [
     "plugin/scripts/agent_ops/cleanup_worktree_parse.py",
     "plugin/scripts/agent_ops/cleanup_worktrees.py",
     "plugin/scripts/agent_ops/host_config.py",
+    "plugin/scripts/agent_ops/cleanup_nested.py",
 ]
 tests = [
     "plugin/tests/test_cleanup.py",
@@ -1083,6 +1086,7 @@ tests = [
     "plugin/tests/test_cleanup_guard.py",
     "plugin/tests/test_clean_stale_guard.py",
     "plugin/tests/test_clean_pane_refusals.py",
+    "plugin/tests/test_cleanup_locks.py",
 ]
 # Lead decision b-20261214-1035-2142 (expert b-20261214-1034-0a17) grants 1559 for garden-comms-chat Neon units.
 # Lead grant b-20261215-1713-53f1 (expert b-20261215-1713-a6f5) raises budget_lines 1559 -> 1602 for per-sweep tmp-guard evidence caching and waiting-worktree protection (h-20261215-1623-1591).
@@ -1488,6 +1492,7 @@ tests = [
     "plugin/tests/test_cleanup_guard.py",
     "plugin/tests/test_clean_stale_guard.py",
     "plugin/tests/test_clean_pane_refusals.py",
+    "plugin/tests/test_cleanup_locks.py",
 ]
 budget_lines = 980
 reason = "Git worktree isolation for dispatch --mode build, deterministic clean merge and worktree removal, and conflict escalation via briefs and garden. Lead decision b-20261214-0045-e36d grants 780 for fork integration branches, with a redesign due by 2027-01-13."
@@ -1537,6 +1542,7 @@ consumers = [
     "agent_ops.clean_pane_retirement",
     "agent_ops.cleanup_guard",
     "agent_ops.clean_stale_guard",
+    "agent_ops.clean_stale_kept",
 ]
 public = [
     "plugin/scripts/agent_ops/dispatch_worktree.py",
@@ -4108,6 +4114,7 @@ tests = [
     "plugin/tests/test_merge_holds.py",
     "plugin/tests/test_cleanup_guard.py",
     "plugin/tests/test_clean_stale_guard.py",
+    "plugin/tests/test_cleanup_locks.py",
 ]
 # measured 461 source plus tests, plus 15%
 # Raised to the measured 544 in lead grant b-20261214-0141-51fb.
@@ -5470,6 +5477,7 @@ tests = [
     "plugin/tests/test_verification_batch_recovery.py",
     "plugin/tests/test_cleanup_guard.py",
     "plugin/tests/test_clean_stale_guard.py",
+    "plugin/tests/test_cleanup_locks.py",
 ]
 budget_lines = 1175
 reason = "Separate 1060 nonblank lines by responsibility so changes can be checked independently."
@@ -6793,6 +6801,8 @@ tests = [
     "plugin/tests/test_cleanup_guard.py",
     "plugin/tests/test_clean_stale_guard.py",
     "plugin/tests/test_clean_pane_refusals.py",
+    "plugin/tests/test_cleanup_locks.py",
+    "plugin/tests/test_clean_stale_kept.py",
 ]
 budget_lines = 410
 reason = "Keep state snapshots and liveness evidence separate from removal policy."
@@ -6813,6 +6823,7 @@ consumers = [
     "agent_ops.dispatch_retirement",
     "agent_ops.cleanup_guard",
     "agent_ops.clean_stale_guard",
+    "agent_ops.clean_stale_kept",
 ]
 public = [
     "plugin/scripts/agent_ops/cleanup_events.py",
@@ -7010,8 +7021,9 @@ paths = ["plugin/scripts/agent_ops/cleanup_guard.py"]
 tests = [
     "plugin/tests/test_cleanup_guard.py",
     "plugin/tests/test_clean_stale_guard.py",
+    "plugin/tests/test_cleanup_locks.py",
 ]
-budget_lines = 105
+budget_lines = 120
 reason = "Every sweep needs the same locked reads, and agent_ops.cleanup and agent_ops.host_clean must share them. Budget is the measured size plus about 15%."
 owns = "Reading what a repository must keep while a sweep holds its locks, and marking removed dispatches reaped."
 capabilities = []
@@ -7030,12 +7042,16 @@ consumers = [
 
 [[module]]
 name = "agent_ops.clean_stale_guard"
-paths = ["plugin/scripts/agent_ops/clean_stale_guard.py"]
+paths = [
+    "plugin/scripts/agent_ops/clean_stale_guard.py",
+    "plugin/scripts/agent_ops/clean_stale_save.py",
+]
 tests = [
     "plugin/tests/test_clean_stale_guard.py",
-    "plugin/tests/test_clean_stale_reap.py",
+    "plugin/tests/test_clean_stale_kept.py",
+    "plugin/tests/test_cleanup_locks.py",
 ]
-budget_lines = 145
+budget_lines = 190
 reason = "Saving a stale worker's work and rechecking it before removal is separate from deciding which panes are stale. Budget is the measured size plus about 15%."
 owns = "Saving a stale worker's work and removing its worktree only while nothing has changed."
 capabilities = []
@@ -7048,7 +7064,9 @@ may_import = [
     "agent_ops.dispatch_worktree",
     "agent_ops.merge_holds",
 ]
-consumers = []
+consumers = [
+    "agent_ops.clean_stale_kept",
+]
 
 [[module]]
 name = "tests.cleanup-guard"
@@ -7061,6 +7079,38 @@ tests = [
 budget_lines = 420
 reason = "Account separately for cleanup race regressions; the existing cleanup test charters have no room. Budget is the measured size plus about 15%."
 owns = "Regression coverage that sweeps keep batch members and changed or claimed work."
+capabilities = []
+may_import = []
+consumers = []
+
+[[module]]
+name = "agent_ops.clean_stale_kept"
+paths = ["plugin/scripts/agent_ops/clean_stale_kept.py"]
+tests = ["plugin/tests/test_clean_stale_kept.py"]
+budget_lines = 175
+reason = "Remembering and retrying kept worktrees is separate from the removal checks. Budget is the measured size plus about 15%."
+owns = "Retrying worktrees kept after their pane closed, telling the lead once, and alerting on damaged brief files."
+capabilities = []
+may_import = [
+    "agent_ops.clean_stale_guard",
+    "agent_ops.cleanup_state",
+    "agent_ops.commands",
+    "agent_ops.dispatch_worktree",
+    "agent_ops.divisions",
+    "agent_ops.tools",
+]
+consumers = []
+
+[[module]]
+name = "tests.cleanup-kept"
+paths = []
+tests = [
+    "plugin/tests/test_clean_stale_kept.py",
+    "plugin/tests/test_cleanup_locks.py",
+]
+budget_lines = 440
+reason = "Account separately for retry, nested repository and lock regressions; tests.cleanup-guard has no room. Budget is the measured size plus about 15%."
+owns = "Regression coverage for kept worktree retries, nested repositories, run batch members and removal locks."
 capabilities = []
 may_import = []
 consumers = []
@@ -8392,6 +8442,8 @@ tests = [
     "plugin/tests/test_clean_pane_retirement.py",
     "plugin/tests/test_clean_stale_guard.py",
     "plugin/tests/test_clean_pane_refusals.py",
+    "plugin/tests/test_cleanup_locks.py",
+    "plugin/tests/test_clean_stale_kept.py",
 ]
 # lowered 2026-12-11 from 1740 to 1271 under decision b-20261211-2111-7066 when clean tests moved to tests.clean (measured 1105 plus 15%)
 # raised 1271 -> 1364, the measured size, by practice:ovr lead decision b-20261214-0416-6cb1 (expert b-20261214-0422-8a61) so clean keeps panes waiting on the lead or a merge (bug b-20261214-0351-55e1)

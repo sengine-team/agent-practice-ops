@@ -41,6 +41,21 @@ def batch_members(repo: Path, git: Runner) -> frozenset[str] | None:
     return dispatch_worktree.pending_batch_dispatch_ids(repo, git)
 
 
+def member_names(members: frozenset[str], state: Path | None) -> frozenset[str]:
+    """Every ID, folder name and branch under which a batch member's work sits.
+
+    A run member is a run ID, while its worktree and branch are named after the run.
+    """
+    names = set(members)
+    for member in members:
+        names |= {f"run-{member}-integration", f"run/{member}/integration"}
+    if members and state is not None:
+        for rec in dispatch_worktree.load_worktrees(state):
+            if rec.dispatch_id in members:
+                names |= {Path(rec.worktree).name, rec.branch}
+    return frozenset(names)
+
+
 def batch_refusals(
     git: Runner, records: Sequence[dispatch_worktree.DispatchWorktree]
 ) -> dict[str, str]:

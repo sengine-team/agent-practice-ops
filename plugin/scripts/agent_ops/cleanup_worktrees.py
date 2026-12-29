@@ -128,8 +128,9 @@ def _reap_members_kept(
     if members is None:
         acc.refused.append(f"{repo.name}: batch ledger unreadable")
         return False
-    active = cfg.active_ids | members
-    pending = cfg.pending_integration_ids | members
+    names = cleanup_guard.member_names(members, cfg.state_dir)
+    active = cfg.active_ids | names
+    pending = cfg.pending_integration_ids | names
     return _reap_repo(
         repo,
         replace(cfg, active_ids=active, pending_integration_ids=pending),

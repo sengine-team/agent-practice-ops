@@ -83,17 +83,22 @@ def _decodes(row: object) -> bool:
     return isinstance(row, JsonObject) and brief_from_json(row) is not None
 
 
+def _damaged(path: Path) -> bool:
+    try:
+        text = path.read_text(encoding="utf-8")
+        rows: object = json.loads(text, object_pairs_hook=JsonObject)
+    except (OSError, ValueError):
+        return True
+    return not (is_list(rows) and all(map(_decodes, rows)))
+
+
+def damaged_briefs(state: Path) -> tuple[Path, ...]:
+    """Brief files with a part that does not decode, so open briefs are unknown."""
+    return tuple(filter(_damaged, sorted((state / "briefs").glob("*.json"))))
+
+
 def briefs_readable(state: Path) -> bool:
-    """False when a brief file or entry does not decode, so open briefs are unknown."""
-    for path in (state / "briefs").glob("*.json"):
-        try:
-            text = path.read_text(encoding="utf-8")
-            rows: object = json.loads(text, object_pairs_hook=JsonObject)
-        except (OSError, ValueError):
-            return False
-        if not (is_list(rows) and all(map(_decodes, rows))):
-            return False
-    return True
+    return not damaged_briefs(state)
 
 
 def waiting_dispatch_ids(state: Path) -> frozenset[str]:

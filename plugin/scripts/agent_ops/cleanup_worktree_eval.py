@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from agent_ops import (
     cleanup_branches,
     cleanup_git,
+    cleanup_nested,
     cleanup_prune,
     cleanup_recheck,
     dirty_report,
@@ -50,7 +51,7 @@ def _is_active(ident: str, worktree: Path, branch: str, ctx: EvalContext) -> boo
     busy = cleanup_git.path_busy(worktree, ctx.busy_cwds)
     return (
         busy
-        or ident in ctx.active_ids
+        or not ctx.active_ids.isdisjoint((ident, branch))
         or cleanup_branches.matches_live_run(names, ctx.live_run_ids)
     )
 
@@ -64,6 +65,9 @@ def _do_reap(
     info: cleanup_git.RepoInfo, target: _ReapTarget, ctx: EvalContext, acc: SweepAcc
 ) -> None:
     sub = target.sub
+    if cleanup_nested.holds_nested_repo(sub.worktree):
+        acc.refused.append(f"{sub.ident}: holds a nested repository")
+        return
     if ctx.apply:
         if refusal := cleanup_prune.pre_delete_refusal(
             ctx.git, ctx.state_dir, sub, target.decision

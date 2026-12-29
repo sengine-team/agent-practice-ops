@@ -23,6 +23,8 @@ from agent_ops import (
     clean_orphans,
     clean_receipt,
     clean_stale_guard,
+    clean_stale_kept,
+    clean_stale_save,
     cleanup,
     cleanup_events,
 )
@@ -111,9 +113,9 @@ def _save_work(sweep: Sweep, plan: _Plan) -> tuple[bool, str]:
     if rec is None:
         return True, ""
     if sweep.opts.dry_run:
-        plan.notes.append(clean_stale_guard.preview(git, rec))
+        plan.notes.append(clean_stale_save.preview(git, rec))
         return True, ""
-    found = clean_stale_guard.save(git, rec, sweep.env.moment)
+    found = clean_stale_save.save(git, rec, sweep.env.moment)
     if found is None:
         sweep.acc.errors.append(f"{plan.pid}: could not archive {rec.dispatch_id}")
         return False, ""
@@ -135,8 +137,11 @@ def _finish(sweep: Sweep, plan: _Plan, ref: str, hooks: ReapHooks) -> None:
         plan.saved,
         partial(_reapable, sweep, rec),
     )
+    clean_stale_guard.wait_for_exit(Path(rec.worktree))
     if why := clean_stale_guard.remove(rec, evidence):
         sweep.acc.errors.append(f"{plan.pid}: {why}")
+        kept = clean_stale_kept.Kept(rec.dispatch_id, ref, plan.saved)
+        clean_stale_kept.keep(hold.state_dir, rec, kept, why=why, notify=hooks.notify)
         return
     if ref and rec.division:
         body = (
@@ -168,6 +173,21 @@ def _act(sweep: Sweep, plan: _Plan, hooks: ReapHooks) -> None:
         _finish(sweep, plan, ref, hooks)
 
 
+def _follow_up(sweep: Sweep, hooks: ReapHooks) -> None:
+    """Alert on unreadable briefs and retry worktrees an earlier sweep kept."""
+    hold = sweep.env.hold
+    clean_stale_kept.alert_damaged_briefs(hold.state_dir, hooks.notify)
+    sweeper = clean_stale_kept.Sweeper(
+        hold.state_dir,
+        hold.git,
+        sweep.herdr,
+        sweep.env.moment,
+        partial(_reapable, sweep),
+        hooks.notify,
+    )
+    sweep.acc.errors.extend(clean_stale_kept.retry(sweeper))
+
+
 def reap_stale(
     sweep: Sweep, pane_rows: list[JsonObject], hooks: ReapHooks | None = None
 ) -> None:
@@ -178,6 +198,8 @@ def reap_stale(
     sd, now = sweep.env.hold.state_dir, sweep.env.moment
     rows = {clean_idle_store.field(r, "pane_id"): r for r in pane_rows}
     seen, nxt = clean_orphans.load_tracker(sd), dict[str, float]()
+    if not sweep.opts.dry_run:
+        _follow_up(sweep, hooks)
     for pid, reason in list(sweep.acc.hold.reasons.items()):
         row = rows.get(pid)
         if row is None or pid in sweep.acc.closed or not is_stale_reason(reason):

@@ -88,6 +88,7 @@ def _is_protected(
         or not info.base
         or branch in info.checked_out
         or branch in {info.base, info.current_branch}
+        or branch in scope.active_ids
     ):
         return True
     if branch.startswith(cleanup_git.DISPATCH_BRANCH):
