@@ -229,10 +229,6 @@ def _reap_worktrees_pass(
     trees = cleanup_worktrees.reap_worktrees(
         _repos(host, records, include_host_projects=include_host), git, scope
     )
-    if apply_wt:
-        dispatch_worktree.finish_records(
-            frozenset(trees.reaped_dispatch_ids), "reaped", state
-        )
     sweep = cleanup_gone.Sweep(
         state,
         git,

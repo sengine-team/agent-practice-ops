@@ -8,7 +8,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import dispatch_worktree, runs
-from agent_ops.jsontypes import is_list, loads_object
+from agent_ops.brief_records import brief_from_json
+from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -78,13 +79,19 @@ def prune_events(path: Path, cutoff: float, *, apply: bool) -> StateCleanup:
             return StateCleanup(removed)
 
 
+def _decodes(row: object) -> bool:
+    return isinstance(row, JsonObject) and brief_from_json(row) is not None
+
+
 def briefs_readable(state: Path) -> bool:
-    """False when any brief file is not a JSON list, so open briefs are unknown."""
+    """False when a brief file or entry does not decode, so open briefs are unknown."""
     for path in (state / "briefs").glob("*.json"):
         try:
-            if not is_list(json.loads(path.read_text(encoding="utf-8"))):
-                return False
+            text = path.read_text(encoding="utf-8")
+            rows: object = json.loads(text, object_pairs_hook=JsonObject)
         except (OSError, ValueError):
+            return False
+        if not (is_list(rows) and all(map(_decodes, rows))):
             return False
     return True
 

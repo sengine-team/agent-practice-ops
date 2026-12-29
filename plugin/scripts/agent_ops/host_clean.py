@@ -9,9 +9,10 @@ It never removes a dirty tree, an unmerged branch, or a tree a process uses.
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from agent_ops import cleanup_branches, cleanup_git
+from agent_ops import cleanup_branches, cleanup_git, cleanup_guard
 from agent_ops.host_clean_config import HostCleanConfig as HostCleanConfig
 from agent_ops.host_clean_config import HostCleanReport
 from agent_ops.host_clean_config import HostCleanRunners as HostCleanRunners
@@ -72,6 +73,40 @@ def _ready_workspaces(
     return ready
 
 
+def _remove_idle(
+    run: HostCleanRunners,
+    *,
+    targets: tuple[dict[Path, Path], set[Path]],
+    scope: cleanup_branches.BranchPruneScope,
+    ages: tuple[float, float],
+    rep: HostCleanReport,
+) -> None:
+    """Check each removal again under its repository's lock, then prune."""
+    ready, clones = targets
+    state, lock = scope.state_dir, not rep.dry_run
+    if state is None:
+        rep.errors.append("no state directory; nothing removed")
+        return
+    for ws, clone in sorted(ready.items()):
+        with cleanup_guard.removal(clone, state, run.git, lock=lock) as kept:
+            ident = branch_for(ws).removeprefix(cleanup_git.DISPATCH_BRANCH)
+            why = kept.why(ident) or workspace_hold(run.git, ws, clone, ages)
+            if not why and cleanup_git.path_busy(ws, run.cwds()):
+                why = "in use by a process"
+            if why:
+                rep.kept.append(f"{ws}: {why}")
+            else:
+                remove_workspace(run, clone, ws, rep)
+    for clone in sorted(clones):
+        prune_records(run, clone, rep)
+        with cleanup_guard.removal(clone, state, run.git, lock=lock) as kept:
+            if kept.refusal:
+                rep.kept.append(f"{clone}: {kept.refusal}")
+                continue
+            active = scope.active_ids | kept.ids
+            prune_leftovers(run, clone, rep, replace(scope, active_ids=active))
+
+
 def run_host_clean(
     cfg: HostCleanConfig,
     run: HostCleanRunners,
@@ -108,13 +143,7 @@ def run_host_clean(
         run, owned, scope.active_ids, (moment, cfg.retention_hours), rep
     )
     close_panes(run, cfg, ready, rep)
-    busy = run.cwds()
-    for ws in sorted(ready):
-        if cleanup_git.path_busy(ws, busy):
-            rep.kept.append(f"{ws}: in use by a process")
-        else:
-            remove_workspace(run, owned[ws], ws, rep)
-    for clone in sorted({*owned.values(), *clones}):
-        prune_records(run, clone, rep)
-        prune_leftovers(run, clone, rep, scope)
+    ages = (moment, cfg.retention_hours)
+    targets = ({ws: owned[ws] for ws in ready}, {*owned.values(), *clones})
+    _remove_idle(run, targets=targets, scope=scope, ages=ages, rep=rep)
     return rep

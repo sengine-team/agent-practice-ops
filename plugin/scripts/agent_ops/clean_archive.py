@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -43,17 +44,47 @@ def patch_equivalent(git: Runner, rec: DispatchWorktree) -> bool:
     return res.returncode == 0 and all(ln.startswith("-") for ln in lines)
 
 
-def _snapshot(worktree: str, did: str) -> str | None:
-    """Commit the worktree's tracked and untracked changes without touching it."""
-    head = run_git(["rev-parse", "--verify", "HEAD"], worktree)
-    if not head:
-        return None
+def _tree(worktree: str, head: str) -> str | None:
+    """Write the tree of tracked and untracked files without touching the index."""
     with tempfile.TemporaryDirectory(prefix="agent-ops-archive-") as tmp:
         env = {**os.environ, "GIT_INDEX_FILE": str(Path(tmp) / "index")}
         steps = (["read-tree", head], ["add", "-A", "--", "."])
         if any(run_git(step, worktree, env) is None for step in steps):
             return None
-        tree = run_git(["write-tree"], worktree, env)
+        return run_git(["write-tree"], worktree, env)
+
+
+@dataclass(frozen=True)
+class WorkState:
+    """Everything a later removal would lose or orphan if it changed."""
+
+    head_ref: str
+    head: str
+    tip: str
+    tree: str
+    status: str
+
+
+def work_state(rec: DispatchWorktree) -> WorkState | None:
+    """Read the worktree's commit, branch tip and files; None when unreadable."""
+    if not Path(rec.worktree).is_dir():
+        return None
+    head = run_git(["rev-parse", "--verify", "HEAD"], rec.worktree)
+    ref = run_git(["rev-parse", "--symbolic-full-name", "HEAD"], rec.worktree)
+    tip = run_git(["rev-parse", "--verify", f"refs/heads/{rec.branch}"], rec.repo)
+    status = run_git(["status", "--porcelain"], rec.worktree)
+    tree = _tree(rec.worktree, head) if head else None
+    if not (head and ref and tip and tree) or status is None:
+        return None
+    return WorkState(ref, head, tip, tree, status)
+
+
+def _snapshot(worktree: str, did: str) -> str | None:
+    """Commit the worktree's tracked and untracked changes without touching it."""
+    head = run_git(["rev-parse", "--verify", "HEAD"], worktree)
+    if not head:
+        return None
+    tree = _tree(worktree, head)
     if not tree:
         return None
     msg = f"agent-ops clean: uncommitted work of {did}"

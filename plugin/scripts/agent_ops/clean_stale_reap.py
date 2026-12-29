@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -21,8 +22,9 @@ from agent_ops import (
     clean_idle_store,
     clean_orphans,
     clean_receipt,
+    clean_stale_guard,
+    cleanup,
     cleanup_events,
-    dispatch_worktree_store,
 )
 
 if TYPE_CHECKING:
@@ -63,6 +65,7 @@ class _Plan:
     reason: str
     groups: tuple[int, ...]
     rec: DispatchWorktree | None = None
+    saved: clean_archive.WorkState | None = None
     notes: list[str] = field(default_factory=list)
 
 
@@ -79,6 +82,8 @@ def _plan(sweep: Sweep, pid: str, reason: str, row: JsonObject) -> _Plan | None:
     rec = clean_idle.dispatch_record_for_pane(ctx, row, agent, launch_id=did)
     if rec is None or not rec.repo or not Path(rec.worktree).is_dir():
         return None
+    if clean_stale_guard.batched(rec, sweep.env.hold.git):
+        return None
     # Read the briefs again: one filed after the sweep began still protects work.
     state = sweep.env.hold.state_dir
     if not cleanup_events.briefs_readable(state):
@@ -93,38 +98,46 @@ def _plan(sweep: Sweep, pid: str, reason: str, row: JsonObject) -> _Plan | None:
     return plan
 
 
+def _reapable(sweep: Sweep, rec: DispatchWorktree) -> bool:
+    """Ask the auto-reap rule again, from holds, records and briefs read now."""
+    state, git = sweep.env.hold.state_dir, sweep.env.hold.git
+    _, check = cleanup.auto_reap_checker(state, git, now=sweep.env.moment)
+    return check(rec, rec.dispatch_id, clean_receipt.waiting_briefs(state))
+
+
 def _save_work(sweep: Sweep, plan: _Plan) -> tuple[bool, str]:
     """Return ``(ok, archive ref)``; an empty ref means nothing needed saving."""
     rec, git = plan.rec, sweep.env.hold.git
     if rec is None:
         return True, ""
-    dirty = clean_receipt.worktree_is_dirty(git, rec.worktree)
-    if not dirty and clean_archive.patch_equivalent(git, rec):
-        plan.notes.append("branch patch-equivalent to the integration branch")
-        return True, ""
     if sweep.opts.dry_run:
-        plan.notes.append("would archive under refs/archive/")
+        plan.notes.append(clean_stale_guard.preview(git, rec))
         return True, ""
-    ref = clean_archive.archive(rec, dirty=dirty, now=sweep.env.moment)
-    if not ref:
+    found = clean_stale_guard.save(git, rec, sweep.env.moment)
+    if found is None:
         sweep.acc.errors.append(f"{plan.pid}: could not archive {rec.dispatch_id}")
         return False, ""
-    what = "uncommitted changes" if dirty else "unmerged branch tip"
-    plan.notes.append(f"{what} saved at {ref}")
-    return True, ref
+    plan.saved = found.state
+    plan.notes.append(found.note)
+    return True, found.ref
 
 
 def _finish(sweep: Sweep, plan: _Plan, ref: str, hooks: ReapHooks) -> None:
     rec = plan.rec
     if rec is None or sweep.opts.dry_run:
         return
-    sd = sweep.env.hold.state_dir
-    gone = clean_archive.run_git(
-        ["worktree", "remove", "--force", rec.worktree], rec.repo
+    hold = sweep.env.hold
+    evidence = clean_stale_guard.Evidence(
+        hold.state_dir,
+        hold.git,
+        sweep.herdr,
+        plan.pid,
+        plan.saved,
+        partial(_reapable, sweep, rec),
     )
-    if gone is None:
-        sweep.acc.errors.append(f"{plan.pid}: could not remove {rec.worktree}")
-    dispatch_worktree_store.finish_records(rec.dispatch_id, "reaped", sd)
+    if why := clean_stale_guard.remove(rec, evidence):
+        sweep.acc.errors.append(f"{plan.pid}: {why}")
+        return
     if ref and rec.division:
         body = (
             f"agent-ops clean closed stale worker pane {plan.pid} for {rec.dispatch_id} "

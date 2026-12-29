@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from agent_ops import (
     cleanup_branches,
     cleanup_git,
+    cleanup_guard,
     cleanup_state,
     cleanup_supersession,
     cleanup_worktree_eval,
@@ -116,6 +117,27 @@ def _reap_repo(
     return True
 
 
+def _reap_members_kept(
+    repo: Path,
+    cfg: ReapScope,
+    ctx: cleanup_worktree_eval.EvalContext,
+    acc: cleanup_worktree_eval.SweepAcc,
+) -> bool:
+    """Reap with pending verification batch members counted as in use."""
+    members = cleanup_guard.batch_members(repo, ctx.git)
+    if members is None:
+        acc.refused.append(f"{repo.name}: batch ledger unreadable")
+        return False
+    active = cfg.active_ids | members
+    pending = cfg.pending_integration_ids | members
+    return _reap_repo(
+        repo,
+        replace(cfg, active_ids=active, pending_integration_ids=pending),
+        replace(ctx, active_ids=active, pending_integration_ids=pending),
+        acc,
+    )
+
+
 def _reap_repo_guarded(
     repo: Path,
     cfg: ReapScope,
@@ -124,8 +146,10 @@ def _reap_repo_guarded(
     snapshot: cleanup_state.DispatchSnapshot,
 ) -> bool:
     state = cfg.state_dir
+    if not (repo / ".git").exists():
+        return True
     if not cfg.apply or state is None:
-        return _reap_repo(repo, cfg, ctx, acc)
+        return _reap_members_kept(repo, cfg, ctx, acc)
     try:
         with dispatch_worktree_store.dispatch_lock(repo, state, fail_fast=True):
             tracked = cleanup_state.protected_dispatch_ids(state, snapshot)
@@ -134,12 +158,16 @@ def _reap_repo_guarded(
                 return False
             # These dispatches were absent when the sweep checked live activity.
             active = cfg.active_ids | (tracked - cfg.dispatch_snapshot_ids)
-            return _reap_repo(
+            start = len(acc.reaped_dispatch_ids)
+            ok = _reap_members_kept(
                 repo,
                 replace(cfg, active_ids=active),
                 replace(ctx, active_ids=active),
                 acc,
             )
+            removed = frozenset(acc.reaped_dispatch_ids[start:])
+            cleanup_guard.finish_reaped(removed, repo, state)
+            return ok
     except BlockingIOError:
         acc.refused.append(f"{repo.name}: dispatch lock busy")
         return False

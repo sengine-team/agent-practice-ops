@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import (
     cleanup_gone_checks,
+    cleanup_guard,
     cleanup_live,
     cleanup_prune,
     dispatch_worktree,
@@ -182,6 +183,7 @@ def _decide(
     refusals = {rec.dispatch_id: why for rec in gone if (why := guards.refusal(rec))}
     landed = [rec for rec in gone if rec.dispatch_id not in refusals]
     refusals |= cleanup_gone_checks.branch_refusals(sweep.git, landed)
+    refusals |= cleanup_guard.batch_refusals(sweep.git, gone)
     return GoneRecords(
         tuple(sorted(set(idents).difference(refusals))),
         tuple(sorted(map(": ".join, refusals.items()))),
