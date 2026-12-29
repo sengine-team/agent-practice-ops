@@ -7091,7 +7091,7 @@ name = "agent_ops.clean_stale_kept"
 paths = ["plugin/scripts/agent_ops/clean_stale_kept.py"]
 tests = ["plugin/tests/test_clean_stale_kept.py"]
 budget_lines = 180
-reason = "Remembering and retrying kept worktrees is separate from the removal checks. Budget is at the measured size, with no spare room."
+reason = "Remembering and retrying kept worktrees is separate from the removal checks. Budget is near the measured size, with little spare room."
 owns = "Retrying worktrees kept after their pane closed, telling the lead once, and alerting on damaged brief files."
 capabilities = [
 ]
