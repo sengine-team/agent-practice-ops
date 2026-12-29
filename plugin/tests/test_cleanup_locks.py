@@ -10,7 +10,7 @@ import pytest
 from agent_ops import (
     clean_archive,
     clean_orphans,
-    clean_stale_reap,
+    clean_stale_panes,
     dispatch_worktree,
     dispatch_worktree_store,
     host_clean,
@@ -171,7 +171,7 @@ def _reap(rig: Rig, during: Callable[[], object], herdr: Herdr | None = None) ->
     herdr = herdr or Herdr(on_close=during)
     for at in (1000.0, 1000.0 + clean_orphans.STALE_AGENT_SECONDS):
         found = sweep_at(rig.state, herdr, "uncommitted worktree changes", at)
-        clean_stale_reap.reap_stale(found, row(rig.tmp), Hooks().build())
+        clean_stale_panes.reap(found, row(rig.tmp), Hooks().build())
 
 
 def _bad(path: Path) -> None:

@@ -33,6 +33,7 @@ def _default_cwds(rec: _DWT | None, _d: str, cwds: tuple[str, ...]) -> tuple[str
 
 
 DEFAULT_NUDGE_GRACE, _NUDGED_FILE = "30m", "clean-held.json"
+LIVE_CHILD = "live background task or child process"
 
 
 @dataclass(frozen=True)
@@ -65,7 +66,6 @@ def is_auto_reapable(hold: HoldContext, rec: _DWT | None, did: str) -> bool:
 
 
 shows_background_work = stop_defer.shows_background_work
-pane_shows_background_work = stop_defer.pane_shows_background_work
 
 
 def nudge_message(record: dispatch_worktree.DispatchWorktree) -> str:
@@ -109,7 +109,7 @@ class HoldVerdict:
 
 def has_live_work(herdr: Runner, pane_id: str) -> bool:
     """True when the pane's footer shows background work or it has a live child."""
-    bg = pane_shows_background_work(herdr, pane_id)
+    bg = stop_defer.pane_shows_background_work(herdr, pane_id)
     return bg or clean_receipt.pane_has_live_children(herdr, pane_id)
 
 

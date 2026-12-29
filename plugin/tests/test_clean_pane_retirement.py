@@ -16,6 +16,7 @@ from agent_ops import (
     clean_idle_store,
     clean_orphans,
     clean_pane_retirement,
+    clean_stale_panes,
     clean_stale_reap,
     clean_sweep,
     cleanup,
@@ -478,7 +479,7 @@ def _reap(w: World, reason: str, waiting: dict[str, str] | None = None) -> Sweep
         acc.hold.hold_pane("w:2", reason)
         typed = cast("clean_sweep.PaneEnv", env)
         sweep = clean_sweep.Sweep(typed, clean_sweep.CleanOptions(), herdr, acc)
-        clean_stale_reap.reap_stale(sweep, rows, hooks)
+        clean_stale_panes.reap(sweep, rows, hooks)
     return sweep
 
 
@@ -501,7 +502,7 @@ def test_stale_reap_removes_nothing_when_briefs_are_unreadable(world: World) -> 
     _write(world.state / "briefs" / "other.json", "{")
     assert _reap(world, "unmerged commits").acc.closed == {}
     assert world.wt.is_dir()
-    assert "w:2" in _reap(world, clean_stale_reap.LIVE_CHILD).acc.closed
+    assert "w:2" in _reap(world, clean_hold.LIVE_CHILD).acc.closed
     assert world.wt.is_dir()
 
 

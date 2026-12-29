@@ -159,7 +159,7 @@ def _held(sweep: Sweep, row: JsonObject, agent: JsonObject | None, status: str) 
     pid, env, ctx = _field(row, "pane_id"), sweep.env, sweep.env.idle_ctx
     key = clean_idle_store.pane_key(env.machine, pid)
     if clean_hold.has_live_work(sweep.herdr, pid):
-        sweep.acc.hold.hold_pane(key, "live background task or child process")
+        sweep.acc.hold.hold_pane(key, clean_hold.LIVE_CHILD)
         return True
     if reason := live_run_hold_reason(ctx, env.hold.git, row, agent, env.run_panes):
         sweep.acc.hold.hold_pane(key, reason)

@@ -11,8 +11,9 @@ import pytest
 from agent_ops import (
     briefs,
     clean_archive,
+    clean_hold,
     clean_orphans,
-    clean_stale_reap,
+    clean_stale_panes,
     clean_stale_save,
     clean_stale_store,
     dispatch_worktree,
@@ -57,7 +58,7 @@ class Rig:
         errors: list[str] = []
         for _ in range(2):
             sweep = sweep_at(self.state, herdr, "uncommitted worktree changes", self.at)
-            clean_stale_reap.reap_stale(sweep, row(self.tmp), self.hooks.build())
+            clean_stale_panes.reap(sweep, row(self.tmp), self.hooks.build())
             errors.extend(sweep.acc.errors)
             self.at += STEP
         assert herdr.closed
@@ -65,7 +66,7 @@ class Rig:
 
     def again(self) -> None:
         sweep = sweep_at(self.state, Herdr(), "held", self.at)
-        clean_stale_reap.reap_stale(sweep, [], self.hooks.build())
+        clean_stale_panes.reap(sweep, [], self.hooks.build())
         self.at += STEP
 
     def status(self) -> str:
@@ -311,7 +312,7 @@ def _refused(rig: Rig, code: int) -> None:
     herdr = Closing(code)
     for _ in range(2):
         sweep = sweep_at(rig.state, herdr, "uncommitted worktree changes", rig.at)
-        clean_stale_reap.reap_stale(sweep, row(rig.tmp), rig.hooks.build())
+        clean_stale_panes.reap(sweep, row(rig.tmp), rig.hooks.build())
         rig.at += STEP
     assert herdr.closed
 
@@ -352,7 +353,7 @@ def test_a_sweep_that_overlaps_another_leaves_the_stale_panes(rig: Rig) -> None:
 
     def overlap() -> None:
         sweep = sweep_at(rig.state, Herdr(), "held", rig.at)
-        clean_stale_reap.reap_stale(sweep, [], rig.hooks.build())
+        clean_stale_panes.reap(sweep, [], rig.hooks.build())
         lines.extend(sweep.acc.dirty_lines)
 
     assert rig.close(overlap) == []
@@ -407,7 +408,7 @@ def test_unreadable_store_skips_retries_until_repaired(
     saved = (rig.state / STORE).read_text(encoding="utf-8")
     _ = (rig.state / STORE).write_text("{bad", encoding="utf-8")
     sweep = sweep_at(rig.state, Herdr(), "held", rig.at)
-    clean_stale_reap.reap_stale(sweep, [], rig.hooks.build())
+    clean_stale_panes.reap(sweep, [], rig.hooks.build())
     assert any("unreadable" in error for error in sweep.acc.errors)
     assert rig.wt.is_dir()
     assert "recorded dispatch worktree" in rig.hooks.notices[-1][2]
@@ -502,7 +503,7 @@ def test_removal_after_a_timeout_leaves_no_entry(rig: Rig) -> None:
     _refused(rig, TIMED_OUT)
     # One sweep: a second one would drop a left-over entry and hide it.
     sweep = sweep_at(rig.state, Herdr(), "uncommitted worktree changes", rig.at)
-    clean_stale_reap.reap_stale(sweep, row(rig.tmp), rig.hooks.build())
+    clean_stale_panes.reap(sweep, row(rig.tmp), rig.hooks.build())
     assert not rig.wt.exists()
     assert DID not in (rig.state / STORE).read_text(encoding="utf-8")
 
@@ -651,7 +652,7 @@ def test_a_force_added_path_that_cannot_be_archived_keeps_the_tree(
     herdr = Herdr()
     for _ in range(4):
         sweep = sweep_at(rig.state, herdr, "uncommitted worktree changes", rig.at)
-        clean_stale_reap.reap_stale(sweep, row(rig.tmp), rig.hooks.build())
+        clean_stale_panes.reap(sweep, row(rig.tmp), rig.hooks.build())
         rig.at += STEP
     assert herdr.closed == []
     assert survivor.read_text(encoding="utf-8") == "only copy\n"
@@ -680,7 +681,7 @@ def test_a_notice_that_raises_does_not_stop_the_sweep(
     hooks = replace(rig.hooks.build(), notify=broken)
     for _ in range(2):
         sweep = sweep_at(rig.state, Herdr(), "uncommitted worktree changes", rig.at)
-        clean_stale_reap.reap_stale(sweep, row(rig.tmp), hooks)
+        clean_stale_panes.reap(sweep, row(rig.tmp), hooks)
         rig.at += STEP
     assert "w:1" in clean_orphans.load_tracker(rig.state)
 
@@ -697,8 +698,8 @@ def test_a_tree_that_fails_to_archive_does_not_stop_the_sweep(
     rows = [*row(rig.tmp), {**row(rig.tmp)[0], "pane_id": "w:2"}]
     for _ in range(2):
         sweep = sweep_at(rig.state, herdr, "uncommitted worktree changes", rig.at)
-        sweep.acc.hold.hold_pane("w:2", clean_stale_reap.LIVE_CHILD)
-        clean_stale_reap.reap_stale(sweep, rows, rig.hooks.build())
+        sweep.acc.hold.hold_pane("w:2", clean_hold.LIVE_CHILD)
+        clean_stale_panes.reap(sweep, rows, rig.hooks.build())
         rig.at += STEP
     assert herdr.closed == ["w:2"]
     assert any(error.startswith("w:1:") for error in sweep.acc.errors)
@@ -724,7 +725,7 @@ def _sweep(rig: Rig, *, dry_run: bool = False) -> None:
     sweep = sweep_at(
         rig.state, Herdr(), "uncommitted worktree changes", rig.at, dry_run=dry_run
     )
-    clean_stale_reap.reap_stale(sweep, row(rig.tmp), rig.hooks.build())
+    clean_stale_panes.reap(sweep, row(rig.tmp), rig.hooks.build())
     rig.at += STEP
 
 
@@ -777,7 +778,7 @@ def test_a_new_error_and_a_recurrence_after_success_are_sent(
     _sweep(rig, dry_run=True)
     herdr = Closing(1)  # saves the work and leaves the pane: the failure is over
     sweep = sweep_at(rig.state, herdr, "uncommitted worktree changes", rig.at)
-    clean_stale_reap.reap_stale(sweep, row(rig.tmp), rig.hooks.build())
+    clean_stale_panes.reap(sweep, row(rig.tmp), rig.hooks.build())
     rig.at += STEP
     _ = (rig.wt / "more.txt").write_text("more", encoding="utf-8")
     _failing(monkeypatch, RuntimeError("second"))

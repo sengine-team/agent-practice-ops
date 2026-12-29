@@ -201,6 +201,7 @@ consumers = [
     "agent_ops.clean_evidence",
     "agent_ops.clean_idle",
     "agent_ops.clean_pane_retirement",
+    "agent_ops.clean_stale",
     "agent_ops.clean_stale_store",
     "agent_ops.cleanup",
     "agent_ops.cleanup_gone",
@@ -916,6 +917,7 @@ tests = [
     "plugin/tests/test_clean.py",
     "plugin/tests/test_clean_hold.py",
     "plugin/tests/test_clean_receipt.py",
+    "plugin/tests/test_clean_stale_reap.py",
 ]
 # raised 1221 -> 1314, the measured size, by practice:ovr lead decision b-20261214-0416-6cb1 (expert b-20261214-0422-8a61) for the real-Git waiting-worker regressions
 # Lead grant b-20261214-0728-89e4 (expert b-20261214-0728-e3ae) for active-worker regressions.
@@ -1134,6 +1136,7 @@ consumers = [
     "agent_ops.clean",
     "agent_ops.clean_cli",
     "agent_ops.clean_evidence",
+    "agent_ops.clean_stale",
     "agent_ops.clean_stale_guard",
     "agent_ops.dispatch_cleanup",
     "agent_ops.garden",
@@ -1541,6 +1544,7 @@ consumers = [
     "agent_ops.clean_evidence",
     "agent_ops.clean_idle",
     "agent_ops.clean_pane_retirement",
+    "agent_ops.clean_stale",
     "agent_ops.clean_stale_guard",
     "agent_ops.clean_stale_kept",
     "agent_ops.clean_stale_store",
@@ -1923,7 +1927,7 @@ may_import = [
     "agent_ops.worker_admission",
 ]
 consumers = [
-    "agent_ops.clean",
+    "agent_ops.clean_stale",
     "agent_ops.parallel_cli",
     "agent_ops.worker_spawn",
     "agent_ops.workers",
@@ -4295,7 +4299,7 @@ may_import = [
     "agent_ops.wake",
 ]
 consumers = [
-    "agent_ops.clean",
+    "agent_ops.clean_stale",
     "agent_ops.cli",
     "agent_ops.guards",
     "agent_ops.parallel_cli",
@@ -6871,7 +6875,7 @@ may_import = [
     "agent_ops.tools",
 ]
 consumers = [
-    "agent_ops.clean",
+    "agent_ops.clean_stale",
     "agent_ops.clean_stale_guard",
     "agent_ops.clean_stale_kept",
     "agent_ops.cleanup",
@@ -6942,6 +6946,7 @@ consumers = [
     "agent_ops.clean",
     "agent_ops.clean_evidence",
     "agent_ops.clean_pane_retirement",
+    "agent_ops.clean_stale",
     "agent_ops.clean_stale_guard",
     "agent_ops.clean_stale_kept",
     "agent_ops.clean_stale_store",
@@ -7126,7 +7131,7 @@ may_import = [
     "agent_ops.merge_holds",
 ]
 consumers = [
-    "agent_ops.clean",
+    "agent_ops.clean_stale",
     "agent_ops.clean_stale_kept",
     "agent_ops.clean_stale_store",
 ]
@@ -7147,7 +7152,7 @@ may_import = [
     "agent_ops.commands",
     "agent_ops.dispatch_worktree",
 ]
-consumers = ["agent_ops.clean"]
+consumers = ["agent_ops.clean_stale"]
 
 [[module]]
 name = "agent_ops.clean_stale_store"
@@ -7169,7 +7174,7 @@ may_import = [
     "agent_ops.tools",
 ]
 consumers = [
-    "agent_ops.clean",
+    "agent_ops.clean_stale",
     "agent_ops.clean_stale_kept",
 ]
 
@@ -7196,8 +7201,9 @@ may_import = [
     "agent_ops.tools",
 ]
 consumers = [
-  "agent_ops.clean",
-  "agent_ops.clean_pane_retirement",
+    "agent_ops.clean",
+    "agent_ops.clean_pane_retirement",
+    "agent_ops.clean_stale",
 ]
 public = [
     "plugin/scripts/agent_ops/clean_idle.py",
@@ -8486,10 +8492,9 @@ paths = [
     "plugin/scripts/agent_ops/clean.py",
     "plugin/scripts/agent_ops/clean_dirty.py",
     "plugin/scripts/agent_ops/clean_hold.py",
-    "plugin/scripts/agent_ops/clean_orphans.py",
     "plugin/scripts/agent_ops/clean_run_units.py",
     "plugin/scripts/agent_ops/clean_safety.py",
-    "plugin/scripts/agent_ops/clean_stale_reap.py",
+    "plugin/scripts/agent_ops/clean_stale_panes.py",
     "plugin/scripts/agent_ops/clean_sweep.py",
     "plugin/scripts/agent_ops/clean_synthetic.py",
     "plugin/scripts/agent_ops/clean_wait.py",
@@ -8514,7 +8519,7 @@ tests = [
 # Lead grant b-20261215-0316-ab4d (expert b-20261215-1142-3779, sprawl-within-remit) covers merged run-unit pane cleanup (h-20261215-0245-fa7a).
 # Lead grant b-20261215-1713-53f1 (expert b-20261215-1713-a6f5) raises budget_lines 1559 -> 1731 for clean hang fix and clean finished pane close (h-20261215-1623-1591).
 # Lead grant b-20261216-2022-097b (expert b-20261216-2025-900d) raises the budget to 1805 and permits the executor recovery import for stale worker cleanup.
-budget_lines = 1614
+budget_lines = 1299
 reason = "Deterministic worker pane cleaner with completion-receipt verification, live child checks, and --force; tests moved to tests.clean under decision b-20261211-2111-7066."
 owns = "Closing eligible worker panes with deterministic completion receipts and reporting skipped reasons, holding live run worktrees, unreported or active dispatch panes, and panes waiting on an open lead brief or an unmerged branch (closing those after 24h with a brief) unless forced, reporting dirty pane cwds through agent_ops.dirty_report before closing, prompting idle workers with uncommitted edits once, and pruning stale session files."
 capabilities = ["subprocess"]
@@ -8523,6 +8528,43 @@ may_import = [
     "agent_ops.clean_evidence",
     "agent_ops.clean_idle",
     "agent_ops.clean_pane_retirement",
+    "agent_ops.clean_stale",
+    "agent_ops.cleanup",
+    "agent_ops.commands",
+    "agent_ops.dirty_report",
+    "agent_ops.dispatch_worktree",
+    "agent_ops.divisions",
+    "agent_ops.executor_recovery",
+    "agent_ops.garden_report",
+    "agent_ops.interactive",
+    "agent_ops.merge_holds",
+    "agent_ops.pane_tmp",
+    "agent_ops.stop_defer",
+    "agent_ops.tools",
+    "agent_ops.wake",
+]
+consumers = ["agent_ops.clean_cli"]
+
+[[module]]
+name = "agent_ops.clean_stale"
+paths = [
+    "plugin/scripts/agent_ops/clean_orphans.py",
+    "plugin/scripts/agent_ops/clean_stale_reap.py",
+]
+tests = [
+    "plugin/tests/test_clean_pane_retirement.py",
+    "plugin/tests/test_clean_stale_guard.py",
+    "plugin/tests/test_clean_stale_kept.py",
+    "plugin/tests/test_clean_stale_reap.py",
+    "plugin/tests/test_cleanup_locks.py",
+]
+budget_lines = 315
+reason = "Closing panes whose agent has exited is separate from judging which panes to hold, and agent_ops.clean was over the decision limit. Its 315 lines come out of the 1614 of agent_ops.clean, whose budget drops to 1299."
+owns = "Closing a held worker pane once its agent has been gone for 5 minutes: ending the processes left behind, saving the work first, and removing the worktree through agent_ops.clean_stale_guard."
+capabilities = []
+may_import = [
+    "agent_ops.clean_evidence",
+    "agent_ops.clean_idle",
     "agent_ops.clean_stale_guard",
     "agent_ops.clean_stale_kept",
     "agent_ops.clean_stale_report",
@@ -8531,20 +8573,12 @@ may_import = [
     "agent_ops.cleanup_state",
     "agent_ops.commands",
     "agent_ops.desks",
-    "agent_ops.dirty_report",
     "agent_ops.dispatch_worktree",
-    "agent_ops.divisions",
-    "agent_ops.executor_recovery",
-    "agent_ops.garden_report",
-    "agent_ops.interactive",
     "agent_ops.landing",
-    "agent_ops.merge_holds",
-    "agent_ops.pane_tmp",
-    "agent_ops.stop_defer",
     "agent_ops.tools",
-    "agent_ops.wake",
 ]
-consumers = ["agent_ops.clean_cli"]
+consumers = ["agent_ops.clean"]
+public = ["plugin/scripts/agent_ops/clean_stale_reap.py"]
 
 [[module]]
 name = "agent_ops.handoffs"
@@ -8741,6 +8775,7 @@ consumers = [
     "agent_ops.clean",
     "agent_ops.clean_idle",
     "agent_ops.clean_pane_retirement",
+    "agent_ops.clean_stale",
     "agent_ops.clean_stale_guard",
     "agent_ops.dispatch_retirement",
     "agent_ops.parallel_cli",
@@ -8838,4 +8873,4 @@ reason = "Failure notices do not fit the stale sweep or the kept-tree retries. T
 owns = "Telling a lead once about a pane that cannot be closed or archived."
 capabilities = []
 may_import = []
-consumers = ["agent_ops.clean"]
+consumers = ["agent_ops.clean_stale"]

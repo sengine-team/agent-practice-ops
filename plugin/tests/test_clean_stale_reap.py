@@ -12,6 +12,7 @@ from agent_ops import (
     clean_hold,
     clean_idle_store,
     clean_orphans,
+    clean_stale_panes,
     clean_stale_reap,
     clean_sweep,
     dispatch_worktree_store,
@@ -138,10 +139,10 @@ def _two_sweeps(
 ) -> clean_sweep.Sweep:
     sd, herdr = tmp_path / "state", herdr or Herdr()
     first = sweep_at(sd, herdr, reason, 1000.0)
-    clean_stale_reap.reap_stale(first, row(tmp_path), hooks.build())
+    clean_stale_panes.reap(first, row(tmp_path), hooks.build())
     assert not herdr.closed, "a pane must stay open until its agent is gone 5 minutes"
     second = sweep_at(sd, herdr, reason, 1000.0 + clean_orphans.STALE_AGENT_SECONDS)
-    clean_stale_reap.reap_stale(second, row(tmp_path), hooks.build())
+    clean_stale_panes.reap(second, row(tmp_path), hooks.build())
     return second
 
 
@@ -196,7 +197,7 @@ def test_live_agent_keeps_pane_open(tmp_path: Path) -> None:
     sd = tmp_path / "state"
     for now in (1000.0, 2000.0):
         sweep = sweep_at(sd, herdr, "uncommitted worktree changes", now)
-        clean_stale_reap.reap_stale(sweep, row(tmp_path), hooks.build())
+        clean_stale_panes.reap(sweep, row(tmp_path), hooks.build())
     assert not herdr.closed
     assert (tmp_path / "wt").is_dir()
 
@@ -206,7 +207,7 @@ def test_orphaned_children_are_terminated_and_pane_reaped(tmp_path: Path) -> Non
         procs=[(SHELL, SHELL, "bash"), (5001, 5000, "node"), (5002, 5000, "sleep")]
     )
     herdr = Herdr()
-    sweep = _two_sweeps(tmp_path, clean_stale_reap.LIVE_CHILD, hooks, herdr)
+    sweep = _two_sweeps(tmp_path, clean_hold.LIVE_CHILD, hooks, herdr)
     assert hooks.killed == [5000]
     assert herdr.closed == ["w:1"]
     assert "orphaned" in sweep.acc.closed["w:1"]
@@ -215,7 +216,7 @@ def test_orphaned_children_are_terminated_and_pane_reaped(tmp_path: Path) -> Non
 def test_agent_in_session_is_not_orphaned(tmp_path: Path) -> None:
     hooks = Hooks(procs=[(5001, 5000, "claude")])
     herdr = Herdr()
-    _ = _two_sweeps(tmp_path, clean_stale_reap.LIVE_CHILD, hooks, herdr)
+    _ = _two_sweeps(tmp_path, clean_hold.LIVE_CHILD, hooks, herdr)
     assert not hooks.killed
     assert not herdr.closed
 

@@ -10,7 +10,7 @@ from agent_ops import (
     briefs,
     clean_archive,
     clean_orphans,
-    clean_stale_reap,
+    clean_stale_panes,
     clean_stale_store,
     dispatch_worktree,
     merge_holds,
@@ -49,7 +49,7 @@ def _reap(
     herdr = Herdr(on_close=during_close)
     for at in (1000.0, LATE):
         sweep = sweep_at(_state(tmp_path), herdr, "uncommitted worktree changes", at)
-        clean_stale_reap.reap_stale(sweep, row(tmp_path), Hooks().build())
+        clean_stale_panes.reap(sweep, row(tmp_path), Hooks().build())
     return sweep, herdr
 
 
@@ -155,7 +155,7 @@ def test_live_work_keeps_the_worktree(
     herdr = Herdr(live=herdr_rows.get(who, []), listing=who != "no herdr")
     for at in (1000.0, LATE):
         sweep = sweep_at(_state(tmp_path), herdr, "uncommitted worktree changes", at)
-        clean_stale_reap.reap_stale(sweep, row(tmp_path), Hooks().build())
+        clean_stale_panes.reap(sweep, row(tmp_path), Hooks().build())
     assert herdr.closed
     _kept(tmp_path)
 
@@ -226,7 +226,7 @@ def test_corrupt_store_is_preserved_and_alerted_once(tmp_path: Path) -> None:
     herdr = Herdr()
     for _ in range(3):
         found = sweep_at(rig.state, herdr, "uncommitted worktree changes", rig.at)
-        clean_stale_reap.reap_stale(found, row(rig.tmp), rig.hooks.build())
+        clean_stale_panes.reap(found, row(rig.tmp), rig.hooks.build())
         rig.at += clean_orphans.STALE_AGENT_SECONDS
     assert herdr.closed == []
     clean_stale_store.put(rig.state, DID, None)

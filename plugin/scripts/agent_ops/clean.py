@@ -18,7 +18,7 @@ from agent_ops import (
     clean_run_unit_state,
     clean_run_units,
     clean_sessions,
-    clean_stale_reap,
+    clean_stale_panes,
     clean_sweep,
     clean_synthetic,
     clean_wait,
@@ -153,7 +153,7 @@ def _sweep_machine(
     clean_dirty.close_pending(sweep, inputs.root)
     if not (remote[1] or opts.shutdown_all):
         clean_pane_retirement.retire(sweep, pane_rows)
-        clean_stale_reap.reap_stale(sweep, pane_rows)
+        clean_stale_panes.reap(sweep, pane_rows)
         stale = clean_sessions.stale_oversee_pane_ids(
             pane_rows,
             env.oversee_ws,
