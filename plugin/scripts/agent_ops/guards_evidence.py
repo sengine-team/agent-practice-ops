@@ -30,9 +30,6 @@ class AckEvidence:
     holds: tuple[str, ...] = ()
 
 
-NO_EVIDENCE = AckEvidence()
-
-
 def add_ack_flags(cmd: argparse.ArgumentParser) -> None:
     """Add the repeatable ``--dispatched`` and ``--hold`` flags to ``handoff ack``."""
     for flag in ("--dispatched", "--hold"):
