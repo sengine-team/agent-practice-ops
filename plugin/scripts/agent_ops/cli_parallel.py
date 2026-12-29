@@ -138,7 +138,7 @@ def cmd_units_init(
             err(f"Run {run.id} got units in {saved.units_repo} meanwhile.")
             return 1
         saved.units_repo = str(repo)
-    _announce_plan(repo, found, environ)
+    _announce_plan(repo, found, environ, first=run.units_repo is None)
     return 0
 
 
@@ -162,12 +162,15 @@ def _expect_approval(sha: str, run_id: str, environ: Mapping[str, str]) -> None:
             session.pending_plan_sha = sha
 
 
-def _announce_plan(repo: Path, found: units.Units, environ: Mapping[str, str]) -> None:
+def _announce_plan(
+    repo: Path, found: units.Units, environ: Mapping[str, str], *, first: bool = True
+) -> None:
     # Bind here so the next prompt reaches the plan gate even without a hook.
     session_ids = calling_sessions(environ)
     for session_id in session_ids:
         _ = bind_session(session_id, found.run)
-    _ = units.recover_initial_approval(repo, found.run, time.time())
+    if first:  # an earlier init stopped before it recorded the approval
+        _ = units.recover_initial_approval(repo, found.run, time.time())
     log_event("units-init", run=found.run, repo=str(repo), plan=found.plan)
     out(f"Run {found.run}: {len(found.units)} units from {found.plan}.")
     state = units.plan_state(repo, found.run)
@@ -464,7 +467,6 @@ def cmd_claim(
     if (found := _worker(environ)) is None:
         return 1
     run, repo, session = found
-    _ = units.recover_initial_approval(repo, run.id, now)
     if run.status == "draining":
         err(f"Run {run.id} is draining. Nothing new is claimed; wind down instead.")
         return 1
@@ -580,7 +582,6 @@ def cmd_spawn(
     if run.status == "draining":
         err(f"Run {run.id} is draining. No new workers are started.")
         return 1
-    _ = units.recover_initial_approval(repo, run.id, now)
     if resumed:
         try:
             sent = resume((repo, run.id, unit), make_runner("herdr"), now=now)

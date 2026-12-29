@@ -1451,3 +1451,122 @@ def test_a_cut_short_event_line_counts_as_an_approval(repo: Path, run_id: str) -
     )
     assert not units.recover_initial_approval(repo, run_id, NOW)
     assert not path.exists()
+
+
+LOST_LOGS = ["cut", "empty", "garbage", "missing", "units.json", "claims"]
+
+
+def _damage_the_evidence(repo: Path, run: str, how: str) -> None:
+    folder = units.units_dir(repo, run)
+    assert folder is not None
+    log = ledger.ledger_path(folder)
+    if how == "units.json":
+        log.unlink(missing_ok=True)
+        _ = units_file(repo, run).write_text("{", encoding="utf-8")
+    elif how == "claims":
+        log.unlink(missing_ok=True)
+        (folder / "claims").mkdir(exist_ok=True)
+        (folder / "claims").chmod(0)
+    elif how == "missing":
+        log.unlink(missing_ok=True)
+    else:
+        texts = {"cut": '{"time": 1, "kind": "plan-a', "empty": "", "garbage": "x"}
+        _ = log.write_text(texts[how], encoding="utf-8")
+
+
+@pytest.mark.parametrize("command", [["units", "init", "docs/plans/x.md"], ["claim"]])
+@pytest.mark.parametrize("how", LOST_LOGS)
+def test_a_started_run_with_unreadable_evidence_needs_the_owner(
+    *,
+    repo: Path,
+    run_id: str,
+    how: str,
+    command: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "worker")
+    drop_history(repo, run_id)
+    path = forget(run_id)
+    _damage_the_evidence(repo, run_id, how)
+    _ = cli.main(command, now=NOW + 5, cwd=str(repo))
+    assert not path.exists()
+
+
+@pytest.mark.parametrize("how", ["cut", "empty", "claims", "units.json"])
+def test_first_approval_is_refused_over_leftover_evidence(
+    repo: Path, run_id: str, how: str
+) -> None:
+    expected = loaded(repo, run_id)
+    drop_history(repo, run_id)
+    path = forget(run_id)
+    _damage_the_evidence(repo, run_id, how)
+    assert not units.record_initial_approval(repo, run_id, expected, NOW)
+    assert not path.exists()
+
+
+def test_a_repeat_init_finishes_one_that_stopped_after_the_approval(
+    repo: Path, run_id: str
+) -> None:
+    record = load_run(run_id)
+    assert record is not None
+    record.units_repo = None
+    create_run(record)
+    assert init_again(repo) == 0
+    after = load_run(run_id)
+    assert after is not None
+    assert after.units_repo == str(repo)
+
+
+def test_approve_that_would_record_nothing_is_not_offered_and_says_why(
+    repo: Path, run_id: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    forget(run_id)
+    edited = loaded(repo, run_id)
+    edited.units[0].check = ["false"]
+    _ = units_file(repo, run_id).write_text(
+        units_codec.units_json(edited), encoding="utf-8"
+    )
+    held = write(repo, run_id, str(repo / "a.txt"))
+    assert "units.json differs" in held
+    assert "confirmation: approve" not in held
+    assert "units.json differs" in prompt(repo, run_id, "approve")
+
+
+def test_a_damaged_session_with_no_run_is_paused_told_and_resumable(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    told: list[str] = []
+    monkeypatch.setattr(hook, "send_line", lambda line: told.append(line) is None)
+    path = paths.session_file("00000000-0000-4000-8000-000000000001")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _ = path.write_text("{", encoding="utf-8")
+    assert str(path) in write(repo, "r-none", str(repo / "a.txt"))
+    assert str(path) in write(repo, "r-none", str(repo / "b.txt"))
+    assert [str(path) in line for line in told] == [True]
+    # One pass to write what is left undone, then the pane may stop.
+    assert '"block"' in send("claude-stop.json", repo, "r-none")
+    assert '"continue": false' in send("claude-stop.json", repo, "r-none")
+    _ = prompt(repo, "r-none", "carry on")
+    assert write(repo, "r-none", str(repo / "a.txt")) == ""
+
+
+@pytest.mark.parametrize("status", ["running", "paused"])
+def test_a_damaged_session_of_a_run_is_held_by_the_run_alone(
+    repo: Path, run_id: str, status: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    told: list[str] = []
+    monkeypatch.setattr(hook, "send_line", lambda line: told.append(line) is None)
+    record = load_run(run_id)
+    assert record is not None
+    session = "00000000-0000-4000-8000-000000000001"
+    record.status, record.sessions = status, [session]
+    create_run(record)
+    path = paths.session_file(session)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _ = path.write_text("{", encoding="utf-8")
+    reply = write(repo, run_id, str(repo / "docs" / "note.txt"))
+    assert ("could not be read" in reply) is (status == "paused")
+    found = load_session(session)
+    assert found is not None
+    assert found.run_id == run_id
+    assert not told

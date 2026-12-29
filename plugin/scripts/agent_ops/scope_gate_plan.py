@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shlex
@@ -25,7 +26,8 @@ from agent_ops.hosts import (
     write_paths,
 )
 from agent_ops.runs import log_event
-from agent_ops.units import record_approval, store_dir
+from agent_ops.units import approval_blocker, record_approval, store_dir
+from agent_ops.units_codec import approve_phrase
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -126,20 +128,28 @@ def _owner_plan_prompt(
     state: PlanState,
     run: Run,
     now: float,
-) -> None:
-    """Record an owner's confirmation of a revised plan."""
-    if (
-        not state.confirmable
-        or state.units is None
-        or session.pending_plan_sha != state.units.plan_sha
-    ):
-        return
+) -> str:
+    """Record an owner's confirmation of a revised plan; say why when it cannot."""
+    typed = (call.prompt or "").strip()
+    if state.units is None or typed != approve_phrase(state.units):
+        return ""
+    if not state.confirmable:
+        return _prompt_note(state.held)
+    if session.pending_plan_sha != state.units.plan_sha:
+        return ""
     repo = Path(run.units_repo or "")
-    approved = record_approval(
-        repo, run.id, call.prompt or "", now, expected=state.units
-    )
-    if approved:
+    if record_approval(repo, run.id, typed, now, expected=state.units):
         session.pending_plan_sha = ""
+        return ""
+    why = approval_blocker(repo, run.id, state.units)
+    return _prompt_note(f"The approval was not recorded. {why}".strip())
+
+
+def _prompt_note(text: str) -> str:
+    if not text:
+        return ""
+    note = {"hookEventName": "UserPromptSubmit", "additionalContext": text}
+    return json.dumps({"hookSpecificOutput": note})
 
 
 def plan_step(
@@ -155,7 +165,7 @@ def plan_step(
         return ""
     if call.name == "UserPromptSubmit":
         if is_owner_prompt(call.host, call, session.cron_prompts):
-            _owner_plan_prompt(call, session, state, run, now)
+            return _owner_plan_prompt(call, session, state, run, now)
         return ""
     if call.name != "PreToolUse":
         return ""

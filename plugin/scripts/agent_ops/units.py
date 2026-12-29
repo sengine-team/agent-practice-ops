@@ -199,12 +199,16 @@ def run_started(repo: Path, run_id: str) -> bool:
     if approval_recorded(repo, run_id) or os.path.lexists(done_path(run_id)):
         return True
     folder = units_dir(repo, run_id)
-    if folder is not None:
-        claimed = any((folder / "claims").glob("*.json"))
-        if claimed or ledger.read(folder):
-            return True
-    current = load_units(repo, run_id)
-    return current is not None and any(u.status != "todo" for u in current.units)
+    # Damaged, unreadable or emptied, these still show the run got this far.
+    if folder is not None and any(
+        map(os.path.lexists, (folder / "claims", ledger.ledger_path(folder)))
+    ):
+        return True
+    path = units_path(repo, run_id)
+    current = _st.units_at(path)
+    if current is None:  # a file that cannot be read may show a start
+        return path is not None and os.path.lexists(path)
+    return any(u.status != "todo" for u in current.units)
 
 
 def _note_lost_approval(repo: Path, run_id: str) -> None:
@@ -214,6 +218,20 @@ def _note_lost_approval(repo: Path, run_id: str) -> None:
     folder = units_dir(repo, run_id)
     if folder is not None:
         ledger.append_durable(folder, LOST, time.time())
+
+
+def _accept_repeat(repo: Path, units: Units, *, first: bool) -> None:
+    """Refuse a repeat of an approved plan, unless it finishes an ``init`` that
+    stopped before the run record was updated."""
+    previous = _st.units_at(units_path(repo, units.run))
+    if first and previous is not None and previous.plan_sha == units.plan_sha:
+        return
+    run_id = units.run
+    raise InitRefused(
+        f"Run {run_id}: the plan is approved and unchanged, so units init "
+        "would only reset its progress. To repair units.json, run "
+        "`agent-ops units restore`."
+    )
 
 
 def _secure_approval_evidence(repo: Path, run_id: str) -> None:
@@ -249,7 +267,7 @@ def init_units(
     outside git, its table is malformed or it names unknown modules.
     """
     repo, plan = prepare_units(plan_file, run_id, units_repo=units_repo)
-    install_units(repo, plan, now=now)
+    install_units(repo, plan, now=now, first=units_repo is None)
     return repo, plan
 
 
@@ -287,16 +305,15 @@ def prepare_units(
     return repo, units
 
 
-def install_units(repo: Path, units: Units, *, now: float | None = None) -> None:
+def install_units(
+    repo: Path, units: Units, *, now: float | None = None, first: bool = True
+) -> None:
     """Install the validated plan for a declared run, preserving approved progress."""
     run_id = units.run
     approval = load_approval(run_id)
     if approval is not None and approval.plan_sha == units.plan_sha:
-        raise InitRefused(
-            f"Run {run_id}: the plan is approved and unchanged, so units init "
-            "would only reset its progress. To repair units.json, run "
-            "`agent-ops units restore`."
-        )
+        _accept_repeat(repo, units, first=first)
+        return
     path = units_path(repo, run_id)
     if path is None:
         raise ValueError(f"{repo} is not a git repo")
@@ -316,7 +333,7 @@ def install_units(repo: Path, units: Units, *, now: float | None = None) -> None
         atomic_write(path, units_codec.units_json(units))
     _keep_done(run_id, kept)
     stamp = now if now is not None else time.time()
-    if previous is None and approval is None:
+    if first and previous is None and approval is None:
         _ = record_initial_approval(repo, run_id, units, stamp)
     elif approval is not None:
         _try_run_policy_approval(repo, run_id, approval, units, stamp)
@@ -579,15 +596,32 @@ def record_initial_approval(
     )
 
 
+def approval_blocker(repo: Path, run_id: str, current: Units) -> str:
+    """Why a typed ``approve`` would record nothing for these units, or ``""``."""
+    try:
+        _check_logs(repo, run_id)
+    except ValueError as exc:
+        return str(exc)
+    planned = _planned(repo, run_id, current)
+    if planned is None:
+        return f"{current.plan} cannot be read as the plan units init took."
+    if drift := diff_units(planned[0], current):
+        return f"units.json differs from the plan: {'; '.join(drift)}. Run units init."
+    started = [unit.id for unit in current.units if unit.status != "todo"]
+    if started and not approval_recorded(repo, run_id):
+        return (
+            f"units {', '.join(started)} are past todo with no record of an "
+            "approval. End this run and start a new one."
+        )
+    return ""
+
+
 def approvable_plan(repo: Path, run_id: str, given: Path) -> Units | None:
     """What a typed ``approve`` would record after a refused init of ``given``."""
     state = plan_state(repo, run_id)
     if state.units is None or not state.confirmable:
         return None
     if _plan_bytes(given) is None or file_sha(given) != state.units.plan_sha:
-        return None
-    planned = _planned(repo, run_id, state.units)
-    if planned is None or diff_units(planned[0], state.units):
         return None
     return state.units
 
@@ -806,6 +840,17 @@ def _revision_state(
 
 
 def plan_state(repo: Path, run_id: str) -> PlanState:
+    """The plan's state for the hook, offering ``approve`` only where it records."""
+    state = _compared_state(repo, run_id)
+    if not state.confirmable or state.units is None:
+        return state
+    if why := approval_blocker(repo, run_id, state.units):
+        held = f"Run {run_id}: the owner's confirmation cannot be recorded. {why}"
+        return replace(state, held=held, confirmable=False)
+    return state
+
+
+def _compared_state(repo: Path, run_id: str) -> PlanState:
     """Compare the plan and ``units.json`` with the approval, for the hook.
 
     A pure read: it never deletes or writes anything. A plan file that is
