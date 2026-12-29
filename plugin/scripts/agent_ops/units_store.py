@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -93,7 +94,7 @@ def done_path(run_id: str) -> Path:
 def load_object(path: Path) -> JsonObject | None:
     try:
         text = path.read_text()
-    except OSError:
+    except (OSError, UnicodeError):
         return None
     from agent_ops.jsontypes import loads_object
 
@@ -125,6 +126,11 @@ def save_units(repo: Path, run_id: str, units: Units) -> None:
 
 def _optional_str(value: object) -> str | None:
     return value if isinstance(value, str) else None
+
+
+def approval_exists(run_id: str) -> bool:
+    """Whether anything is at the approval path, usable or not."""
+    return os.path.lexists(approval_path(run_id))
 
 
 def load_approval(run_id: str) -> Approval | None:

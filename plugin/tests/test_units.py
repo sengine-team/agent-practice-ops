@@ -3,13 +3,24 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from agent_ops import cli, handoffs, hook, ledger, paths, units
+from agent_ops import (
+    cli,
+    divisions,
+    handoffs,
+    hook,
+    ledger,
+    paths,
+    units,
+    units_codec,
+    units_store,
+)
 from agent_ops.commands import make_runner
 from agent_ops.declare import parse_short
 from agent_ops.integration import ensure_integration, merged_units
@@ -1053,3 +1064,114 @@ def test_only_a_program_that_never_started_reports_not_found() -> None:
     assert make_runner("no-such-program-here")([]).returncode == 127
     ran = make_runner("printf")(["\\377"])
     assert ran.returncode not in (0, 127)
+
+
+# ------------------------------------------------- a damaged approval or proof
+
+DAMAGE = ("utf8", "json", "shape", "sha", "mode", "link")
+
+
+def damage(path: Path, kind: str) -> None:
+    saved = path.read_text(encoding="utf-8") if path.exists() else "{}"
+    path.unlink(missing_ok=True)
+    if kind == "link":
+        path.symlink_to(path.with_name("nowhere"))
+        return
+    if kind == "sha":
+        saved = json.dumps({**json.loads(saved), "units_sha": "0" * 64})
+    body = {"utf8": b"\xff\xfe{", "json": b'{"a"', "shape": b"[1]"}
+    _ = path.write_bytes(body.get(kind, saved.encode()))
+    if kind == "mode":
+        path.chmod(0)
+        if os.access(path, os.R_OK):
+            pytest.skip("permissions are not enforced for this user")
+
+
+def contents(path: Path) -> object:
+    if path.is_symlink():
+        return path.readlink()
+    if not path.exists():
+        return None
+    mode = path.stat().st_mode
+    path.chmod(0o600)
+    found = path.read_bytes()
+    path.chmod(mode)
+    return found
+
+
+def init_again(repo: Path) -> int:
+    return cli.main(["units", "init", "docs/plans/x.md"], now=NOW + 5, cwd=str(repo))
+
+
+@pytest.mark.parametrize("kind", DAMAGE)
+@pytest.mark.parametrize("state_of_units", ["present", "missing", "damaged"])
+def test_units_init_never_replaces_a_damaged_approval(
+    *,
+    repo: Path,
+    run_id: str,
+    state_of_units: str,
+    kind: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    units.record_done(run_id, "u1", ["true"], NOW)
+    current = units_file(repo, run_id)
+    if state_of_units == "missing":
+        current.unlink()
+    elif state_of_units == "damaged":
+        _ = current.write_text("{", encoding="utf-8")
+    _ = (repo / "docs" / "plans" / "x.md").write_text(
+        PLAN + "\nRevised.\n", encoding="utf-8"
+    )
+    approval = units_store.approval_path(run_id)
+    damage(approval, kind)
+    files = (approval, current, units_store.done_path(run_id))
+    before = [contents(path) for path in files]
+    _ = capsys.readouterr()
+    assert init_again(repo) == 2
+    assert str(approval) in capsys.readouterr().err
+    assert [contents(path) for path in files] == before
+
+
+@pytest.mark.parametrize("kind", DAMAGE)
+def test_first_approval_is_not_recorded_over_any_file(
+    repo: Path, run_id: str, kind: str
+) -> None:
+    approval = units_store.approval_path(run_id)
+    damage(approval, kind)
+    before = contents(approval)
+    expected = loaded(repo, run_id)
+    assert not units.record_initial_approval(repo, run_id, expected, NOW)
+    assert not units.recover_initial_approval(repo, run_id, NOW)
+    assert contents(approval) == before
+
+
+@pytest.mark.parametrize("kind", [k for k in DAMAGE if k != "sha"])
+def test_units_done_keeps_a_damaged_proof_file(run_id: str, kind: str) -> None:
+    path = units_store.done_path(run_id)
+    damage(path, kind)
+    before = contents(path)
+    with pytest.raises(divisions.StateReadError):
+        units.record_done(run_id, "u1", ["true"], NOW)
+    assert contents(path) == before
+
+
+@pytest.mark.parametrize("kind", DAMAGE)
+def test_typed_approve_recovers_a_damaged_approval_mid_run(
+    repo: Path, run_id: str, kind: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "owner")
+    change = loaded(repo, run_id)
+    change.units[0].status = "claimed"
+    _ = units_file(repo, run_id).write_text(
+        units_codec.units_json(change), encoding="utf-8"
+    )
+    damage(units_store.approval_path(run_id), kind)
+    assert init_again(repo) == 2
+    session = load_session("owner")
+    assert session is not None
+    assert session.pending_plan_sha == change.plan_sha
+    assert units.record_approval(repo, run_id, "approve", NOW)
+    approval = units.load_approval(run_id)
+    assert approval is not None
+    assert approval.prompt == "approve"
+    assert loaded(repo, run_id).units[0].status == "claimed"

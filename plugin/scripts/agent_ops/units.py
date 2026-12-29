@@ -118,6 +118,10 @@ class InitRefused(ValueError):
     """``units init`` would throw away a run's progress or move its units."""
 
 
+class ApprovalUnusable(ValueError):
+    """The run has an approval file that cannot be read as an approval."""
+
+
 def init_units(
     plan_file: Path,
     run_id: str,
@@ -189,6 +193,13 @@ def install_units(repo: Path, units: Units, *, now: float | None = None) -> None
     path = units_path(repo, run_id)
     if path is None:
         raise ValueError(f"{repo} is not a git repo")
+    if approval is None and _st.approval_exists(run_id):
+        raise ApprovalUnusable(
+            f"Run {run_id}: {approval_path(run_id)} is there but cannot be used "
+            "as an approval, so units init changed nothing. Restore that file from "
+            "a copy, or type `approve` to replace it with the plan units.json "
+            "holds, which works only while the plan file still matches it."
+        )
     with file_lock(path):
         previous = _st.units_at(path)
         kept = _keep_progress(units, previous, approval)
@@ -409,7 +420,7 @@ def _may_record(
     request: _ApprovalRequest, prior: Approval | None, planned: Units, source: str
 ) -> bool:
     if request.require_missing:
-        return prior is None
+        return not _st.approval_exists(request.run_id)
     if request.previous_sha is None:
         return True
     return (
@@ -460,10 +471,9 @@ def record_initial_approval(
 
 def recover_initial_approval(repo: Path, run_id: str, now: float) -> bool:
     """Recover an old untouched initial plan, without replacing approval state."""
-    path = approval_path(run_id)
     current = load_units(repo, run_id)
     folder = units_dir(repo, run_id)
-    if current is None or path.exists() or folder is None:
+    if current is None or _st.approval_exists(run_id) or folder is None:
         return False
     from agent_ops import ledger
 
@@ -521,8 +531,10 @@ def _approval_outcome(
         held = load_approval(request.run_id)
         if not _may_record(request, held, planned, source):
             return None
+        # A damaged file means the run was approved, so its progress is expected.
+        unapproved = not _st.approval_exists(request.run_id)
         early = [
-            unit.id for unit in current.units if unit.status != "todo" and held is None
+            unit.id for unit in current.units if unit.status != "todo" and unapproved
         ]
         drift = diff_units(planned, current)
         if drift or early:

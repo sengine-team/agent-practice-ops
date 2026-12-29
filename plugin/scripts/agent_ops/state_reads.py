@@ -30,7 +30,9 @@ def read_state(path: Path, empty: str) -> object:
     """Parse a state file; only a missing file reads as ``empty``."""
     try:
         text = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
+    except FileNotFoundError as exc:
+        if path.is_symlink():  # its target is gone, which is not "never written"
+            raise StateReadError(path, exc) from exc
         text = empty
     except (OSError, UnicodeError) as exc:
         raise StateReadError(path, exc) from exc
