@@ -42,6 +42,7 @@ from agent_ops import (
     garden,
     handoffs,
     handoffs_cli,
+    hook_change_cli,
     host_clean_cli,
     merge_holds_cli,
     offload,
@@ -323,6 +324,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     dispatch_queue.register(sub)
     merge_holds_cli.register(sub)
+    hook_change_cli.register(sub)
     report = sub.add_parser("scope", help="record a lead verdict on a scope report")
     verdict = report.add_subparsers(required=True).add_parser("verdict")
     _ = verdict.add_argument("scope_dispatch")
@@ -643,6 +645,7 @@ _COMMANDS: Mapping[str, _Handler] = {
     "dispatch-queue": lambda a, _m, _c: dispatch_queue.cmd_args(a, par.perm_spec),
     "scope": lambda a, m, _c: _scope_verdict(a, m),
     "hold": lambda a, _m, _c: merge_holds_cli.cmd_args(a),
+    "hook-change": lambda a, _m, _c: hook_change_cli.cmd_args(a),
     "chat": lambda a, _m, _c: chat_cli.cmd_args(a, par.perm_spec),
     "message": lambda a, m, _c: desk_cli.message(msg.cmd_message, a, m),
     "maintenance": lambda a, _m, _c: _maintenance(a),
@@ -693,7 +696,7 @@ def _must_keep_agent_binding(args: _Args) -> bool:
         return True  # The record names the session, and run bindings must show.
     if args.command == "hold":
         return args.hold_cmd in {"release", "retier"}
-    return args.command in {"build-progress", "scope"} or (
+    return args.command in {"build-progress", "hook-change", "scope"} or (
         args.command == "integrator" and args.integrator_command == "reset"
     )
 

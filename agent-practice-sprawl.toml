@@ -309,6 +309,8 @@ consumers = [
     "agent_ops.workers",
     "agent_ops.workspace_layout",
     "agent_ops.worktree_records",
+    "agent_ops.hook_change",
+    "agent_ops.hook_change_cli",
 ]
 public = ["plugin/scripts/agent_ops/jsontypes.py"]
 
@@ -906,6 +908,8 @@ consumers = [
     "agent_ops.workshop_health",
     "agent_ops.workspace_layout",
     "agent_ops.worktree_records",
+    "agent_ops.hook_change",
+    "agent_ops.hook_change_cli",
 ]
 public = ["plugin/scripts/agent_ops/divisions.py"]
 
@@ -2248,6 +2252,7 @@ may_import = [
     "agent_ops.tools",
     "agent_ops.wake",
     "agent_ops.worker_models",
+    "agent_ops.hook_change",
 ]
 consumers = [
     "agent_ops.chat",
@@ -2313,6 +2318,7 @@ may_import = [
     "agent_ops.herdr_launch",
     "agent_ops.verification_batch",
     "agent_ops.worktree_records",
+    "agent_ops.hook_change",
 ]
 consumers = [
     "agent_ops.cli",
@@ -3309,6 +3315,7 @@ may_import = [
     "agent_ops.worker_spawn",
     "agent_ops.workshop_health",
     "agent_ops.worktree_records",
+    "agent_ops.hook_change_cli",
 ]
 consumers = ["agent_ops.message"]
 public = []
@@ -4132,6 +4139,7 @@ may_import = [
     "agent_ops.divisions",
     "agent_ops.merge_holds",
     "agent_ops.ready_evidence",
+    "agent_ops.hook_change",
 ]
 consumers = [
     "agent_ops.cli",
@@ -5735,6 +5743,7 @@ consumers = [
     "agent_ops.verification",
     "agent_ops.worktree_gate",
     "agent_ops.worktree_merge",
+    "agent_ops.hook_change_cli",
 ]
 public = [
     "plugin/scripts/agent_ops/dispatch_worktree_finish.py",
@@ -5785,6 +5794,7 @@ may_import = [
     "agent_ops.verification_batch",
     "agent_ops.worktree_gate",
     "agent_ops.worktree_records",
+    "agent_ops.hook_change",
 ]
 consumers = [
     "agent_ops.dispatch_worktree",
@@ -7036,6 +7046,8 @@ consumers = [
     "agent_ops.worktree_gate",
     "agent_ops.worktree_merge",
     "agent_ops.worktree_records",
+    "agent_ops.hook_change",
+    "agent_ops.hook_change_cli",
 ]
 public = ["plugin/scripts/agent_ops/commands.py"]
 
@@ -7852,6 +7864,7 @@ consumers = [
     "agent_ops.unit_integration",
     "agent_ops.workspace_layout",
     "agent_ops.worktree_records",
+    "agent_ops.hook_change",
 ]
 public = ["plugin/scripts/agent_ops/divisions_match.py"]
 
@@ -7995,6 +8008,7 @@ consumers = [
     "agent_ops.unit_integration",
     "agent_ops.worktree_gate",
     "agent_ops.worktree_records",
+    "agent_ops.hook_change",
 ]
 public = ["plugin/scripts/agent_ops/briefs.py"]
 
@@ -8880,3 +8894,35 @@ owns = "Telling a lead once about a pane that cannot be closed or archived."
 capabilities = []
 may_import = []
 consumers = ["agent_ops.clean_stale"]
+
+[[module]]
+name = "agent_ops.hook_change"
+paths = ["plugin/scripts/agent_ops/hook_change.py", "plugin/scripts/agent_ops/hook_change_files.py", "plugin/scripts/agent_ops/hook_change_judge.py", "plugin/scripts/agent_ops/hook_change_profile.py", "plugin/scripts/agent_ops/hook_change_review.py"]
+tests = []
+budget_lines = 476
+reason = "New code for the reviewed hook change route, kept out of the full grant and merge modules. None of it is moved from another charter."
+owns = "Judging, granting and using up one reviewed project hook change."
+capabilities = []
+may_import = ["agent_ops.briefs", "agent_ops.commands", "agent_ops.division_matching", "agent_ops.divisions", "agent_ops.tools"]
+consumers = ["agent_ops.dispatch", "agent_ops.hook_change_cli", "agent_ops.merge_hold_gate", "agent_ops.pipeline", "agent_ops.worktree_merge"]
+public = ["plugin/scripts/agent_ops/hook_change.py", "plugin/scripts/agent_ops/hook_change_files.py", "plugin/scripts/agent_ops/hook_change_judge.py", "plugin/scripts/agent_ops/hook_change_profile.py", "plugin/scripts/agent_ops/hook_change_review.py"]
+
+[[module]]
+name = "agent_ops.hook_change_cli"
+paths = ["plugin/scripts/agent_ops/hook_change_cli.py"]
+tests = []
+budget_lines = 235
+reason = "New code for the reviewed hook change route, kept out of the full grant and merge modules. None of it is moved from another charter."
+owns = "The hook-change stage, show and grant commands."
+capabilities = []
+may_import = ["agent_ops.commands", "agent_ops.divisions", "agent_ops.hook_change", "agent_ops.tools", "agent_ops.worktree_records"]
+consumers = ["agent_ops.cli"]
+public = ["plugin/scripts/agent_ops/hook_change_cli.py"]
+
+[[module]]
+name = "tests.hook_change"
+paths = []
+tests = ["plugin/tests/test_hook_change.py"]
+budget_lines = 388
+reason = "Real Git tests of the route's refusals."
+owns = "Regression coverage for the reviewed hook change route."

@@ -33,6 +33,7 @@ from agent_ops.dispatch_release import add_release_flags as add_release_flags
 from agent_ops.dispatch_release import perm_role as perm_role
 from agent_ops.herdr_verify import prompt_dispatch as prompt_dispatch
 from agent_ops.herdr_verify import start_agent_verified as start_agent_verified
+from agent_ops.hook_change_files import GRANTABLE
 from agent_ops.jsontypes import JsonObject, loads_object
 from agent_ops.offload import gpu_need
 from agent_ops.projects_root import projects_root
@@ -286,7 +287,10 @@ def options_from_args(args: argparse.Namespace, perm_fn: PermFn) -> DispatchOpti
         codex_config=tuple(getattr(args, "codex_config", ())),
         plan=tuple(getattr(args, "plan", ())),
         unit=tuple(getattr(args, "unit", ())),
-        write_paths=tuple(getattr(args, "write_path", ())),
+        write_paths=(
+            *getattr(args, "write_path", ()),
+            *(GRANTABLE if getattr(args, "hook_change", False) else ()),
+        ),
         oversee_scope=oversee_scope,
     )
 

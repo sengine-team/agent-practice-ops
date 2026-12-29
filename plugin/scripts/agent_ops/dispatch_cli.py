@@ -65,6 +65,9 @@ def configure_dispatch_parser(
     _ = cmd.add_argument(
         "--receipt", action="store_true", help="print a tagged dispatch receipt"
     )
+    _ = cmd.add_argument(
+        "--hook-change", action="store_true", help="may stage reviewed hook files"
+    )
     dispatch_worker.add_offload_flags(cmd)
     dispatch_gate.add_flags(cmd)
 
