@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 import signal
 import sys
+import time
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -15,7 +17,6 @@ forks = pytest.mark.skipif(host_os.DARWIN, reason="only Linux preloads and forks
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
-    from pathlib import Path
     from typing import NoReturn
 
 
@@ -58,6 +59,15 @@ def test_division_report_remains_the_only_suppressed_step() -> None:
     assert hidden == ["divisions"]
 
 
+def _await_one_thread() -> None:
+    """Give a just-joined thread time to leave /proc, which ``main`` counts."""
+    deadline = time.monotonic() + 1.0
+    while len(list(Path("/proc/self/task").iterdir())) > 1:
+        if time.monotonic() > deadline:
+            return  # ``main`` then refuses to fork, and the test says so
+        time.sleep(0.01)
+
+
 @forks
 def test_preload_once_and_preserve_schedule(tmp_path: Path) -> None:
     record = tmp_path / "schedule"
@@ -72,6 +82,7 @@ def test_preload_once_and_preserve_schedule(tmp_path: Path) -> None:
         loads.append(1)
         return command
 
+    _await_one_thread()
     assert tick_runner.main(load) == 0
     assert loads == [1]
     assert record.read_text(encoding="utf-8").splitlines() == [
