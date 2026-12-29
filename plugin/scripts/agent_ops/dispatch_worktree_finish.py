@@ -104,7 +104,13 @@ def keeps_nested_tree(rec: DispatchWorktree, state_dir: Path | None) -> bool:
             Path(rec.repo).name,
             rec.dispatch_id,
         )
-        _ = briefs.add_brief(item, state_dir=state_dir)
+        # The record is already merged, so no later pass would file this again.
+        _ = briefs.file_or_escalate(
+            rec.division,
+            title,
+            lambda: briefs.add_brief(item, state_dir=state_dir),
+            summary,
+        )
     return True
 
 

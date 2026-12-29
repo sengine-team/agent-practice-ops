@@ -168,6 +168,7 @@ def _land(
     detail = ""
     remote = opts.remote if opts.push else "origin"
     with dispatch_worktree.dispatch_lock(Path(rec.repo), opts.state_dir):
+        dispatch_worktree.require_launch_state(rec.division, opts.state_dir)
         # Read before the merge moves the target.
         span = f"refs/heads/{opts.target_branch}..{opts.commit}"
         own = git_run(["-C", rec.repo, "rev-list", "--no-merges", "-n", "1", span])

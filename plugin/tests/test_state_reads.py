@@ -27,6 +27,7 @@ from agent_ops import (
     dispatch_queue_release,
     dispatch_queue_store,
     dispatch_worker,
+    dispatch_worktree_finish,
     dispatch_worktree_integration,
     dispatch_worktree_run,
     dispatch_worktree_store,
@@ -40,6 +41,7 @@ from agent_ops import (
     offload_return_collect,
     oversee_sessions,
     pane_tmp,
+    pipeline_git,
     preempt,
     preempt_resume,
     preempt_store,
@@ -51,6 +53,7 @@ from agent_ops import (
 )
 from agent_ops.commands import CommandResult
 from agent_ops.jsontypes import JsonObject
+from test_removal_guards import _commit, _git, _nest, _record, _repo
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -827,3 +830,25 @@ def test_more_writers_refuse_a_corrupt_file(
     with pytest.raises(divisions.StateReadError):
         write()
     assert bad.read_text(encoding="utf-8") == BAD
+
+
+def test_kept_tree_is_reported_even_when_its_division_file_is_bad(
+    tmp_path: Path,
+) -> None:
+    repo, tree = _repo(tmp_path)
+    rec = _record(repo, tree, _root())
+    _ = _nest(tree)
+    _ = _bad_brief_file()
+    assert dispatch_worktree_finish.keeps_nested_tree(rec, None)
+    assert any(title.startswith("Worktree kept") for title in _titles())
+
+
+def test_pipeline_land_reads_every_file_before_it_merges(tmp_path: Path) -> None:
+    repo, tree = _repo(tmp_path)
+    rec = _record(repo, tree, _root())
+    oid = _commit(tree)
+    _ = _bad_brief_file()
+    opts = pipeline_git.LandOptions(oid, "master", local_only=True)
+    with pytest.raises(divisions.StateReadError):
+        _ = pipeline_git.fast_forward_land(rec, opts)
+    assert _git(repo, "rev-parse", "master") != oid
