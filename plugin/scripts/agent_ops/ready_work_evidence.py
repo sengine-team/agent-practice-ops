@@ -66,8 +66,8 @@ def deferrals(division: str, root: Path, *, moment: float = 0.0) -> Deferrals:
     evidence = _sources(records, reasons, root, division)
     kinds = ("handoff ", "blocker ", "brief ", "plan ", "garden fixes for ")
     lines = [(b, f) for b, f in lines if f[3].startswith(kinds)]
-    newest, confirmed = ready_work_receipts.replacements(division, root, lines)
-    tally = ready_work_receipts.Tally(evidence, confirmed, moment)
+    newest, readable = ready_work_receipts.replacements(division, root, lines)
+    tally = ready_work_receipts.Tally(evidence, moment)
     for brief, fields in lines:
         item = fields[3]
         if not ready_work_receipts.replaced(brief, item, newest):
@@ -75,7 +75,9 @@ def deferrals(division: str, root: Path, *, moment: float = 0.0) -> Deferrals:
         elif brief.resolved is None:
             tally.ended[brief.id].append((item, newest[item], True))
     retry, resolved = tally.retry, tally.resolved
-    _retire_dispositions(records, tally.ended, root, moment, (retry, resolved))
+    # An unreadable archive leaves every ready-work receipt open.
+    closable = records if readable else [b for b in records if not b.is_ready_work]
+    _retire_dispositions(closable, tally.ended, root, moment, (retry, resolved))
     cyclic = _propagate(tally.edges, tally.waiting, tally.dependents)
     for item in tally.waiting:
         retry.pop(item, None)

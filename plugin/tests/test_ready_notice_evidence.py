@@ -3,6 +3,7 @@
 import json
 from dataclasses import replace
 from pathlib import Path
+from threading import Thread
 from unittest.mock import Mock
 
 import pytest
@@ -341,7 +342,7 @@ def test_archived_receipt_never_defers_by_itself(tmp_path):
 
 
 @pytest.mark.parametrize("damage", [b"{", b"[]\n", b"\xff\n", None])
-def test_unreadable_archive_holds_nothing_and_closes_nothing(tmp_path, damage):
+def test_unreadable_archive_keeps_holds_and_closes_nothing(tmp_path, damage):
     root = tmp_path / "state"
     older, archive = _replaced_then_archived(root)
     if damage is None:
@@ -352,9 +353,127 @@ def test_unreadable_archive_holds_nothing_and_closes_nothing(tmp_path, damage):
 
     evidence = ready.deferrals(DIV, root, moment=NOW + 4)
 
-    assert evidence.waiting == frozenset()
-    assert evidence.reconsider == dict.fromkeys((ITEM_I, ITEM_J), NOW)
+    # The replaced wait on I comes back until the archive is repaired.
+    assert evidence.waiting == {ITEM_I, ITEM_J}
+    assert evidence.reconsider == {}
     assert _row(root, older).resolved is None
+
+
+def _damaged_archive(root):
+    path = root / "archive" / "briefs" / f"{DIV}.jsonl"
+    divisions.atomic_write(path, "{\n")
+
+
+@pytest.mark.parametrize("newer_resolved", [False, True])
+def test_unreadable_archive_closes_no_replaced_receipt(tmp_path, newer_resolved):
+    root = tmp_path / "state"
+    blocker = _blocker(root, "one")
+    older = _keyed(root, "a" * 12, _defer(blocker, ITEM_I), NOW)
+    newer = _keyed(root, "b" * 12, _defer(blocker, ITEM_I), NOW + 1)
+    if newer_resolved:
+        assert briefs.resolve_brief(newer.id, now=NOW + 2, state_dir=root)
+    _damaged_archive(root)
+    ready.deferrals(DIV, root, moment=NOW + 4)
+    assert _row(root, older).resolved is None
+
+
+def test_unreadable_archive_closes_only_other_decisions(tmp_path):
+    root = tmp_path / "state"
+    line = "defer capacity q-gone handoff h-c"
+    receipt = _keyed(root, "a" * 12, line, NOW)
+    other = _file(root, line.replace("h-c", "h-d"), NOW, title="Owner hold")
+    _damaged_archive(root)
+
+    evidence = ready.deferrals(DIV, root, moment=NOW + 9)
+
+    assert _row(root, receipt).resolved is None
+    assert _row(root, other).resolved == NOW + 9
+    assert evidence.reconsider == {"handoff h-c": NOW, "handoff h-d": NOW + 9}
+
+
+def test_unreadable_archive_leaves_dependency_edges_alone(tmp_path):
+    _, root, configured = _setup(tmp_path)
+    division = next(iter(configured))
+    briefs.add_brief(
+        briefs.BriefInput(
+            division,
+            "Ready-work check edges",
+            f"defer dependency {H_FREE} handoff downstream",
+            "decision",
+        ),
+        now=NOW,
+        state_dir=root,
+    )
+    readable = ready.deferrals(division, root)
+    divisions.atomic_write(root / "archive" / "briefs" / f"{division}.jsonl", "{\n")
+    assert ready.deferrals(division, root) == readable
+    assert readable.waiting == {"handoff downstream"}
+
+
+def test_archive_read_waits_for_an_append_in_progress(tmp_path):
+    root = tmp_path / "state"
+    _, archive = _replaced_then_archived(root)
+    record = archive.read_text(encoding="utf-8")
+    found = []
+    reader = Thread(target=lambda: found.append(briefs.archived_briefs(DIV, root)))
+    with divisions.file_lock(archive), archive.open("a", encoding="utf-8") as handle:
+        _ = handle.write(record[:20])
+        handle.flush()
+        reader.start()
+        reader.join(0.3)
+        assert reader.is_alive()
+        _ = handle.write(record[20:])
+    reader.join(5)
+    assert [len(rows) for rows in found if rows is not None] == [2]
+
+
+@pytest.mark.parametrize(
+    ("fingerprint", "valid"),
+    [
+        ("0123456789ab", True),
+        ("0123456789a", False),
+        ("0123456789abc", False),
+        ("0123456789AB", False),
+        ("0123456789ag", False),
+    ],
+)
+def test_ready_work_key_needs_twelve_lowercase_hex(fingerprint, valid):
+    key = f"ready-work:{DIV}:{fingerprint}"
+    brief = briefs.Brief("b-1", DIV, "Ready-work check t", key, "decision", NOW)
+    assert brief.ready_work_key == (key if valid else None)
+
+
+def test_newer_receipt_does_not_replace_another_decisions_hold(tmp_path):
+    root = tmp_path / "state"
+    held, done = _blocker(root, "held"), _blocker(root, "done")
+    _file(root, _defer(held, ITEM_I), NOW, title="Owner hold")
+    _keyed(root, "a" * 12, _defer(done, ITEM_I), NOW + 1)
+    assert briefs.resolve_brief(done.id, now=NOW + 2, state_dir=root)
+    assert ready.deferrals(DIV, root).waiting == {ITEM_I}
+
+
+def test_another_divisions_archived_receipt_replaces_nothing(tmp_path):
+    root = tmp_path / "state"
+    _, archive = _replaced_then_archived(root)
+    row = json.loads(archive.read_text(encoding="utf-8"))
+    row["division"] = "other"
+    archive.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    assert ready.deferrals(DIV, root).waiting == {ITEM_I, ITEM_J}
+
+
+def test_replaced_lines_add_no_epoch_when_a_receipt_closes(tmp_path):
+    root = tmp_path / "state"
+    blocker = _blocker(root, "one")
+    older = _keyed(root, "a" * 12, _defer(blocker, ITEM_I), NOW)
+    newer = _keyed(root, "b" * 12, _defer(blocker, ITEM_I), NOW + 1)
+    assert briefs.resolve_brief(newer.id, now=NOW + 2, state_dir=root)
+    assert garden_prune.run_upkeep(root, now=NOW + 3).briefs_archived == 1
+
+    evidence = ready.deferrals(DIV, root, moment=NOW + 4)
+
+    assert _row(root, older).resolved == NOW + 1
+    assert evidence.reconsider == {}
+    assert evidence.resolved == {}
 
 
 def test_archive_is_not_read_without_a_replaceable_line(tmp_path, monkeypatch):

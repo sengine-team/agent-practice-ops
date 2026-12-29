@@ -41,15 +41,13 @@ def replaced(brief: briefs.Brief, item: str, newest: dict[str, float]) -> bool:
 def replacements(
     division: str, root: Path, lines: list[tuple[briefs.Brief, list[str]]]
 ) -> tuple[dict[str, float], bool]:
-    """Newest receipt per item, and whether the archive could confirm it.
+    """Newest receipt per item, and False when the archive cannot be read.
 
     Archived receipts only replace older lines. They never defer anything.
+    Any open receipt needs the read, because it may close only if this is True.
     """
     newest = _newest_receipts(lines)
-    if not any(
-        b.resolved is None and b.is_ready_work and not replaced(b, f[3], newest)
-        for b, f in lines
-    ):
+    if not any(b.resolved is None and b.is_ready_work for b, _ in lines):
         return newest, True
     archived = briefs.archived_briefs(division, root)
     if archived is None:
@@ -85,7 +83,6 @@ class Tally:
     """What the defer lines of one division add up to."""
 
     evidence: ReadySources
-    confirmed: bool
     moment: float
     waiting: set[str] = field(default_factory=set[str])
     edges: dict[str, list[str]] = field(
@@ -104,10 +101,6 @@ class Tally:
     def add(self, brief: briefs.Brief, fields: list[str]) -> None:
         item = fields[3]
         kind, src, ts = _classify_deferral(brief, fields, self.evidence)
-        if not self.confirmed and brief.is_ready_work and kind != "retry":
-            # Like other unreadable evidence, it neither holds work nor closes.
-            self.retry_at(item, brief.created)
-            return
         if kind == "wait":
             self.waiting.add(item)
             return

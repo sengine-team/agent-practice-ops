@@ -901,3 +901,21 @@ def test_upkeep_reports_consolidation(tmp_path: Path) -> None:
     assert summary.consolidation[0] == "exact: 1 group(s)"
     assert "b-copy" in "\n".join(summary.consolidation)
     assert path.read_bytes() == before
+
+
+def test_upkeep_reports_each_unreadable_brief_archive(tmp_path: Path) -> None:
+    folder = tmp_path / "archive" / "briefs"
+    folder.mkdir(parents=True)
+    _ = (folder / "alpha.jsonl").write_text("{\n", encoding="utf-8")
+    _ = (folder / "beta.jsonl").write_text("", encoding="utf-8")
+
+    summary = garden_prune.run_upkeep(tmp_path, now=1.0)
+
+    ((division, line),) = summary.stale_by_division
+    assert division == "alpha"
+    assert "alpha.jsonl" in line
+    assert summary.stale_findings == (line,)
+    limited = garden_prune.run_upkeep(
+        tmp_path, now=1.0, allowed_divisions=frozenset({"beta"})
+    )
+    assert limited.stale_by_division == ()

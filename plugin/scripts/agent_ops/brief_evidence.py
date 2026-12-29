@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
 
 from agent_ops.brief_store import briefs_dir, division_file
+from agent_ops.divisions import file_lock
 
 
 def pending_handoff(row: JsonObject) -> bool:
@@ -97,11 +98,18 @@ def work_evidence(state_dir: Path | None = None) -> WorkEvidence:
 
 
 def archived_briefs(division: str, state_dir: Path) -> list[Brief] | None:
-    """The division's archived briefs, or None unless every record can be read."""
+    """The division's archived briefs, or None unless every record can be read.
+
+    The read takes the archive's lock, so it never sees half of an append. Lock
+    order is ledger, then archive: take no other lock while holding this one.
+    """
     name = f"{division_file(division, state_dir).stem}.jsonl"
     path = briefs_dir(state_dir).parent / "archive" / "briefs" / name
     try:
-        text = path.read_text(encoding="utf-8")
+        if not path.exists():
+            return []
+        with file_lock(path):
+            text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return []
     except (OSError, UnicodeError):
