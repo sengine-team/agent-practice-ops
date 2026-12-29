@@ -44,11 +44,14 @@ def _identity(git: Runner, path: str) -> tuple[int, int] | None:
 def _entries(account: Path) -> list[str]:
     path = list_path()
     try:
-        repos = tomllib.loads(path.read_text(encoding="utf-8")).get("repos", [])
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return []
     except (OSError, ValueError) as exc:
         raise ListError(f"{path} cannot be read as TOML") from exc
+    if unknown := sorted(set(data) - {"repos"}):
+        raise ListError(f"{path}: unknown key {', '.join(unknown)}; only repos is read")
+    repos = data.get("repos", [])
     if not is_list(repos) or not all(isinstance(r, str) for r in repos):
         raise ListError(f"{path}: repos must be a list of paths")
     return [str(account / str(r).removeprefix("~/")) for r in repos]

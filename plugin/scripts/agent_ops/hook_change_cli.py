@@ -13,7 +13,7 @@ from agent_ops import divisions, hook_change
 from agent_ops import hook_change_files as files
 from agent_ops.commands import make_runner
 from agent_ops.dispatch_worktree_store import load_worktrees, state_root
-from agent_ops.hook_change_caller import in_pane
+from agent_ops.hook_change_caller import identity_herdr, in_pane
 from agent_ops.hook_change_files import HookChangeError
 from agent_ops.hook_change_judge import Change, change_for, judge
 from agent_ops.hook_change_review import (
@@ -265,11 +265,10 @@ def cmd_args(args: argparse.Namespace) -> int:
         elif values["hook_cmd"] == "show":
             text = show(values["dispatch"])
         elif values["hook_cmd"] == "review":
-            herdr = make_runner("herdr")
-            text = review(values["dispatch"], values["verdict"], herdr)
+            text = review(values["dispatch"], values["verdict"], identity_herdr())
         else:
             pair = values["decision"], values["expert"]
-            text = grant(values["target"], pair, make_runner("herdr"))
+            text = grant(values["target"], pair, identity_herdr())
     except (HookChangeError, OSError, ValueError) as exc:
         print(f"refused: {exc}")
         return 1

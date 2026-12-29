@@ -6,12 +6,29 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from agent_ops.commands import make_runner
+from agent_ops.hook_change_files import HookChangeError
+from agent_ops.hook_change_list import account_home
 from agent_ops.jsontypes import JsonObject, loads_object
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from agent_ops.commands import Runner
+
+
+def identity_herdr() -> Runner:
+    """The account's installed herdr, asked who the caller is.
+
+    Neither ``PATH`` nor any variable of the caller chooses the program or its
+    server: it gets the account's home and a system ``PATH``, nothing else.
+    """
+    home = account_home()
+    program = home / ".local" / "bin" / "herdr"
+    if not os.access(program, os.X_OK):
+        raise HookChangeError(f"herdr is not installed at {program}")
+    env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
+    return make_runner(str(program), env=env, inherit_env=False)
 
 
 def _ancestors() -> Iterator[int]:

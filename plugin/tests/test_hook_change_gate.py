@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import pwd
 from pathlib import Path
 from types import SimpleNamespace
@@ -300,6 +301,62 @@ def test_a_protected_path_no_grant_covers_is_refused(repo: Repo) -> None:
         _ = repo.judge(change)
 
 
+def test_an_unknown_key_in_the_list_is_named(repo: Repo) -> None:
+    change = repo.branch(NEW)
+    _ = allow_list().write_text(f'repo = ["{repo.path}"]\n', encoding="utf-8")
+    refused = repo.merge_refusal(change)
+    assert f"{allow_list()}: unknown key repo" in refused
+
+
+def fake_herdr(path: Path, pane: str, shell: int, seen: Path) -> None:
+    """A herdr program that records its environment and places ``pane``."""
+    info = {"pane_id": pane, "shell_pid": shell}
+    reply = json.dumps({"result": {"process_info": info}})
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _ = path.write_text(
+        f"#!/bin/sh\n/usr/bin/env > '{seen}'\nprintf '%s\\n' '{reply}'\n",
+        encoding="utf-8",
+    )
+    path.chmod(0o755)
+
+
+def as_reviewer(repo: Repo, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Run ``hook-change review`` as a command would, claiming the review dispatch."""
+    _ = reviewed(repo)
+    records(repo, monkeypatch)
+    monkeypatch.setenv("AGENT_OPS_DISPATCH_ID", REVIEWER)
+    monkeypatch.setenv("HERDR_SOCKET_PATH", "/elsewhere/herdr.sock")
+    monkeypatch.setenv("HERDR_SESSION", "elsewhere")
+    return ["hook-change", "review", AUTHOR, "--approve"]
+
+
+def test_a_herdr_on_path_is_not_asked_who_the_caller_is(
+    repo: Repo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    line = as_reviewer(repo, monkeypatch)
+    asked, theirs = tmp_path / "asked", tmp_path / "theirs"
+    home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+    fake_herdr(home / ".local/bin/herdr", "p-review", 2**30, asked)
+    fake_herdr(tmp_path / "front" / "herdr", "p-review", os.getppid(), theirs)
+    monkeypatch.setenv("PATH", f"{tmp_path / 'front'}:{os.environ['PATH']}")
+    assert hook_change_cli.cmd_args(cli._parser().parse_args(line)) == 1
+    assert not theirs.exists()
+    assert briefs.list_briefs() == []
+    names = {
+        row.partition("=")[0] for row in asked.read_text(encoding="utf-8").splitlines()
+    }
+    assert not {n for n in names if n.startswith(("HERDR_", "XDG_"))}
+    assert f"HOME={home}" in asked.read_text(encoding="utf-8").splitlines()
+
+
+def test_without_the_installed_herdr_no_one_is_identified(
+    repo: Repo, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    line = as_reviewer(repo, monkeypatch)
+    assert hook_change_cli.cmd_args(cli._parser().parse_args(line)) == 1
+    assert "herdr is not installed at" in capsys.readouterr().out
+
+
 # Content rules.
 
 
@@ -437,6 +494,7 @@ def test_a_repo_without_a_checker_needs_no_grant(repo: Repo) -> None:
 @pytest.mark.parametrize(
     ("field", "value", "why"),
     [
+        ("dispatch_id", "d-20260101-0000-ffff", "recorded review dispatch"),
         ("repo", "/other", "recorded review dispatch"),
         ("mode", "build", "recorded review dispatch"),
         ("pane", "", "recorded review dispatch"),
