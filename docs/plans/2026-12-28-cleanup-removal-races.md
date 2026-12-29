@@ -44,8 +44,10 @@ removal is not seen.
 | Stale reaper | Skips batch members. Removes only if the record, holds, briefs, fence, batch, live agents, process directories, branch, commit, files and status still match. The check runs again after the merge-hold lock is taken. A failed removal leaves the record open. |
 | Host cleanup | Each removal and each prune reads the dispatch ledger, batch ledger, briefs and holds under the repository's lock. |
 | `briefs_readable` | An entry that does not decode makes the briefs unreadable. The clean sweep alerts `oversee` once for each damage to a file. |
-| Kept stale worktrees | The reaper stores an entry in `clean-stale-kept.json` before it closes a pane, then waits up to 5 seconds, with no lock held, for processes to leave. A tree is retried only if a lingering process was the sole blocker, the record is still `active` with the same worktree and branch, and the saved state is unchanged. Every other kept tree is reported once and left to the lead. A changed tree is archived once and the notice names the new ref. |
-| Kept-tree notices | A division with no desk sends to `oversee`. A notice that does not send stays in the store, including the archive ref of a removed tree. An unreadable store is left untouched, `oversee` is alerted once and no stale pane is closed. |
+| Kept stale worktrees | The reaper stores an entry in `clean-stale-kept.json` before it closes a pane, then waits up to 5 seconds, with no lock held, for processes to leave. A tree is retried only if a lingering process or a busy dispatch lock was the sole blocker, the record is still `active` with the same worktree and branch, and the saved state is unchanged. Every other kept tree is reported once and left to the lead. A changed tree is archived once and the notice names the new ref. |
+| Kept-tree notices | A division with no desk sends to `oversee`. A notice that does not send stays in the store, including the archive ref of a removed tree. An unreadable store is left untouched, `oversee` is alerted once and stale panes with a recorded dispatch worktree stay open and no kept tree is retried. |
+| Overlapping sweeps | One non-blocking lock covers the retries and the pane loop. A sweep that cannot get it skips that part and says so. |
+| Refused close and failed retry | A refused close restores the earlier entry. A close that timed out keeps the new one. An unsent notice is carried into the next. A retry that raises is logged, alerted once to `oversee` and does not stop the rest. |
 | Nested repositories | The stale reaper, worktree reaper and host cleanup keep a tree with a `.git` below its top folder, including submodules. |
 | Run batch members | A member protects its recorded and conventional run worktree and branch. |
 
@@ -107,8 +109,9 @@ No existing cap, exception, baseline or threshold changes.
   `cleanup_state`, `commands`, `dispatch_worktree` and `merge_holds`.
 - **Edges out of `clean_stale_kept`:** `clean_stale_guard`, `clean_stale_save`,
   `clean_stale_store`, `cleanup_state` and `dispatch_worktree`.
-- **Edges out of `clean_stale_store`:** `clean_archive`, `dispatch_worktree`, `divisions` and
-  `tools`.
+- **Edges out of `clean_stale_store`:** `clean_archive`, `commands`, `dispatch_worktree`,
+  `divisions` and `tools`.
+- **Declared imports:** each new module and test charter has a `may_import` list.
 - **Other new edge:** `cleanup_state` to `brief_records`.
 - **Consumer and test lists:** updated to match those edges and tests.
 

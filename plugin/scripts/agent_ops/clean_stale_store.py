@@ -7,11 +7,13 @@ from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING
 
 from agent_ops import clean_archive, divisions
+from agent_ops.commands import TIMED_OUT
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
     from pathlib import Path
 
+    from agent_ops.commands import CommandResult, Runner
     from agent_ops.dispatch_worktree import DispatchWorktree
     from agent_ops.jsontypes import JsonObject
 
@@ -32,6 +34,7 @@ class Kept:
     told: bool = False
     key: str = ""
     body: str = ""
+    owed: str = ""  # earlier notices that never sent
 
 
 def _text(row: JsonObject, key: str) -> str:
@@ -53,6 +56,7 @@ def _decode(row: JsonObject) -> Kept:
         row.get("told") is True,
         _text(row, "key"),
         _text(row, "body"),
+        _text(row, "owed"),
     )
 
 
@@ -92,6 +96,7 @@ def put(state_dir: Path, dispatch: str, item: Kept | None) -> None:
                 "told": k.told,
                 "key": k.key,
                 "body": k.body,
+                "owed": k.owed,
             }
             | ({} if k.saved is None else asdict(k.saved))
             for k in items.values()
@@ -114,6 +119,11 @@ def alert_once(
             divisions.write_json_list(marker, [{"path": key} for key in sorted(now)])
 
 
+def owing(item: Kept) -> str:
+    """Everything the lead has not yet been told about this tree."""
+    return " ".join(text for text in (item.owed, item.body) if text)
+
+
 def begin(
     state_dir: Path,
     rec: DispatchWorktree,
@@ -129,7 +139,8 @@ def begin(
         saved,
         rec.worktree,
         rec.branch,
-        told=old is not None and old.retry and not old.body,
+        told=old is not None and old.retry and not owing(old),
+        owed="" if old is None else owing(old),
         key=f"clean-reap-kept:{rec.dispatch_id}",
         body=(
             f"agent-ops clean did not finish closing and removing the stale worker "
@@ -141,13 +152,27 @@ def begin(
     return item
 
 
+class Watched:
+    """Pass herdr calls through, noting one that timed out and may have acted."""
+
+    def __init__(self, herdr: Runner) -> None:
+        self._herdr: Runner = herdr
+        self.timed_out: bool = False
+
+    def __call__(self, args: Sequence[str]) -> CommandResult:
+        result = self._herdr(args)
+        self.timed_out = self.timed_out or result.returncode == TIMED_OUT
+        return result
+
+
 def alert_damaged(state_dir: Path, notify: Callable[[str, str, str], object]) -> bool:
     """Alert once while the store is unreadable, and say whether it is."""
     path, broken = state_dir / NAME, dict[str, str]()
     if damaged(state_dir):
         broken[f"kept-store-damaged:{path}"] = (
             f"agent-ops clean cannot read {path} (changed {path.stat().st_mtime_ns}). "
-            "No stale worker pane is closed until it is repaired."
+            "Until it is repaired, stale panes with a recorded dispatch worktree stay "
+            "open and no kept tree is retried; other stale panes still close."
         )
     alert_once(state_dir / "clean-damaged-kept.json", broken, notify)
     return bool(broken)

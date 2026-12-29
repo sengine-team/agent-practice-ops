@@ -6,6 +6,7 @@ process was the sole blocker and nothing else has changed.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
     type Notify = Callable[[str, str, str], object]
 
 _DAMAGED = "clean-damaged-briefs.json"
+_FAILED = "clean-retry-errors.json"
 
 
 @dataclass(frozen=True)
@@ -46,17 +48,18 @@ def _settle(
     state_dir: Path, item: clean_stale_store.Kept, division: str, notify: Notify
 ) -> clean_stale_store.Kept:
     """Send any pending notice; keep the entry only while something is left to do."""
-    if item.body:
+    if text := clean_stale_store.owing(item):
         sent = (
-            notify(division or clean_stale_store.FALLBACK, item.key, item.body)
-            is not False
+            notify(division or clean_stale_store.FALLBACK, item.key, text) is not False
         )
         if not sent and division not in {"", clean_stale_store.FALLBACK}:
-            sent = notify(clean_stale_store.FALLBACK, item.key, item.body) is not False
+            sent = notify(clean_stale_store.FALLBACK, item.key, text) is not False
         if sent:
-            item = replace(item, key="", body="")
+            item = replace(item, key="", body="", owed="")
     clean_stale_store.put(
-        state_dir, item.dispatch, item if item.retry or item.body else None
+        state_dir,
+        item.dispatch,
+        item if item.retry or clean_stale_store.owing(item) else None,
     )
     return item
 
@@ -70,7 +73,7 @@ def keep(
     notify: Notify,
 ) -> None:
     """Report a tree that was not removed; retry only past a lingering process."""
-    retry = why.endswith(clean_stale_guard.BUSY)
+    retry = why.endswith(clean_stale_guard.RETRYABLE)
     saved = f"Work saved at {item.ref}." if item.ref else "Nothing needed saving."
     after = (
         "Later sweeps retry the removal while nothing else changes."
@@ -133,11 +136,33 @@ def _retry_one(
         if not why:
             how = f"removed {rec.worktree} for {rec.dispatch_id} on a retry"
             report_removed(sweep.state_dir, rec, item, how=how, notify=sweep.notify)
-        if not why or why.endswith(clean_stale_guard.BUSY):
+        if not why or why.endswith(clean_stale_guard.RETRYABLE):
             return why
     key = f"clean-reap-kept:{rec.dispatch_id}:{item.ref}"
     keep(sweep.state_dir, rec, replace(item, key=key), why=why, notify=sweep.notify)
     return why
+
+
+def _retry_item(
+    sweep: Sweeper, rec: DispatchWorktree | None, item: clean_stale_store.Kept
+) -> str:
+    """Send what is pending, then retry if the record still describes this tree."""
+    division = "" if rec is None else rec.division
+    item = _settle(sweep.state_dir, item, division, sweep.notify)
+    if not item.retry:
+        return ""
+    # A notice still unsent is owed; this retry may write a new one.
+    item = replace(item, owed=clean_stale_store.owing(item), body="")
+    if (
+        rec is None
+        or rec.status != "active"
+        or (rec.worktree, rec.branch) != (item.worktree, item.branch)
+        or not Path(rec.worktree).is_dir()
+    ):
+        item = replace(item, retry=False)
+        _ = _settle(sweep.state_dir, item, division, sweep.notify)
+        return ""
+    return _retry_one(sweep, rec, item)
 
 
 def retry(sweep: Sweeper) -> list[str]:
@@ -148,23 +173,22 @@ def retry(sweep: Sweeper) -> list[str]:
         r.dispatch_id: r for r in dispatch_worktree.load_worktrees(sweep.state_dir)
     }
     errors: list[str] = []
+    failed: dict[str, str] = {}
     for dispatch, item in clean_stale_store.load(sweep.state_dir).items():
-        rec = records.get(dispatch)
-        division = "" if rec is None else rec.division
-        item = _settle(sweep.state_dir, item, division, sweep.notify)
-        if not item.retry:
-            continue
-        if (
-            rec is None
-            or rec.status != "active"
-            or (rec.worktree, rec.branch) != (item.worktree, item.branch)
-            or not Path(rec.worktree).is_dir()
-        ):
-            _ = _settle(
-                sweep.state_dir, replace(item, retry=False), division, sweep.notify
+        try:
+            why = _retry_item(sweep, records.get(dispatch), item)
+        except Exception:  # one broken tree must not stop the rest of the sweep
+            logging.getLogger(__name__).exception(
+                "retry of kept worktree %s failed", dispatch
             )
-        elif why := _retry_one(sweep, rec, item):
+            why = "retry failed; see the log"
+            failed[f"clean-retry-failed:{dispatch}"] = (
+                f"agent-ops clean could not retry the kept worktree for {dispatch}; "
+                "see the sweep log."
+            )
+        if why:
             errors.append(f"{dispatch}: {why}")
+    clean_stale_store.alert_once(sweep.state_dir / _FAILED, failed, sweep.notify)
     return errors
 
 

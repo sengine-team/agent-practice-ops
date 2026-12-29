@@ -29,8 +29,10 @@ if TYPE_CHECKING:
 # How long to let the closed pane's shell and its children exit.
 EXIT_WAIT_SECONDS = 5.0
 _POLL_SECONDS = 0.1
-# The one blocker that goes away by itself, so a kept tree may be retried.
+# The blockers that go away by themselves, so a kept tree may be retried.
 BUSY = "a process is working in the worktree"
+LOCKED = "dispatch lock busy"
+RETRYABLE = (BUSY, LOCKED)
 
 
 def batched(rec: DispatchWorktree, git: Runner) -> bool:
@@ -136,17 +138,19 @@ def _claims(rec: DispatchWorktree, ev: Evidence) -> tuple[object, ...]:
 def remove(rec: DispatchWorktree, ev: Evidence) -> str:
     """Remove the worktree and mark the record reaped; else say why it was kept."""
     with ExitStack() as locks:
-        repo = Path(rec.repo)
+        repo, locked = Path(rec.repo), False
         try:
             locks.enter_context(
                 dispatch_worktree.dispatch_lock(repo, ev.state_dir, fail_fast=True)
             )
         except BlockingIOError:
-            return f"kept {rec.worktree}: dispatch lock busy"
+            # Check anyway: a lasting claim must not be taken for a busy lock.
+            locked = True
         # The slow reads run first; the merge-hold lock only covers a recheck.
         seen = _claims(rec, ev)
         why = _blocked(rec, ev) or _claimed(rec, ev)
-        if why := why or _in_use(rec, ev) or _changed(rec, ev):
+        why = why or _in_use(rec, ev) or _changed(rec, ev)
+        if why := why or (LOCKED if locked else ""):
             return f"kept {rec.worktree}: {why}"
         store = merge_holds.store_path(ev.state_dir)
         locks.enter_context(merge_holds.hold_lock(store))

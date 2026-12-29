@@ -814,7 +814,6 @@ consumers = [
     "agent_ops.clean_cli",
     "agent_ops.clean_evidence",
     "agent_ops.clean_idle",
-    "agent_ops.clean_stale_kept",
     "agent_ops.clean_stale_store",
     "agent_ops.cli",
     "agent_ops.codex_hook_incidents",
@@ -6891,8 +6890,12 @@ consumers = [
     "agent_ops.clean",
     "agent_ops.clean_evidence",
     "agent_ops.clean_pane_retirement",
+    "agent_ops.clean_stale_guard",
+    "agent_ops.clean_stale_kept",
+    "agent_ops.clean_stale_store",
     "agent_ops.cleanup",
     "agent_ops.cleanup_gone",
+    "agent_ops.cleanup_guard",
     "agent_ops.cleanup_prune",
     "agent_ops.cleanup_state",
     "agent_ops.cli",
@@ -7031,6 +7034,12 @@ reason = "Every sweep needs the same locked reads, and agent_ops.cleanup and age
 owns = "Reading what a repository must keep while a sweep holds its locks, and marking removed dispatches reaped."
 capabilities = [
 ]
+may_import = [
+    "agent_ops.cleanup_state",
+    "agent_ops.commands",
+    "agent_ops.dispatch_worktree",
+    "agent_ops.merge_holds",
+]
 consumers = [
     "agent_ops.clean_stale_guard",
     "agent_ops.cleanup",
@@ -7054,6 +7063,15 @@ reason = "Saving a stale worker's work and rechecking it before removal is separ
 owns = "Saving a stale worker's work and removing its worktree only while nothing has changed."
 capabilities = [
 ]
+may_import = [
+    "agent_ops.clean_evidence",
+    "agent_ops.cleanup",
+    "agent_ops.cleanup_guard",
+    "agent_ops.cleanup_state",
+    "agent_ops.commands",
+    "agent_ops.dispatch_worktree",
+    "agent_ops.merge_holds",
+]
 consumers = ["agent_ops.clean_stale_kept"]
 
 [[module]]
@@ -7065,16 +7083,24 @@ reason = "Account separately for cleanup race regressions; the existing cleanup 
 owns = "Regression coverage that sweeps keep batch members and changed or claimed work."
 capabilities = [
 ]
+may_import = []
 consumers = []
 
 [[module]]
 name = "agent_ops.clean_stale_kept"
 paths = ["plugin/scripts/agent_ops/clean_stale_kept.py"]
 tests = ["plugin/tests/test_clean_stale_kept.py"]
-budget_lines = 175
+budget_lines = 180
 reason = "Remembering and retrying kept worktrees is separate from the removal checks. Budget is the measured size plus about 15%."
 owns = "Retrying worktrees kept after their pane closed, telling the lead once, and alerting on damaged brief files."
 capabilities = [
+]
+may_import = [
+    "agent_ops.clean_stale_guard",
+    "agent_ops.clean_stale_store",
+    "agent_ops.cleanup_state",
+    "agent_ops.commands",
+    "agent_ops.dispatch_worktree",
 ]
 consumers = []
 
@@ -7090,17 +7116,24 @@ reason = "Storing entries and sending alerts once is separate from retrying; age
 owns = "Storing stale worktrees being closed and remembering which alerts were sent."
 capabilities = [
 ]
+may_import = [
+    "agent_ops.commands",
+    "agent_ops.dispatch_worktree",
+    "agent_ops.divisions",
+    "agent_ops.tools",
+]
 consumers = ["agent_ops.clean_stale_kept"]
 
 [[module]]
 name = "tests.cleanup-kept"
 paths = [
 ]
-budget_lines = 440
+budget_lines = 545
 reason = "Account separately for retry, nested repository and lock regressions; tests.cleanup-guard has no room. Budget is the measured size plus about 15%."
 owns = "Regression coverage for kept worktree retries, nested repositories, run batch members and removal locks."
 capabilities = [
 ]
+may_import = []
 consumers = []
 
 [[module]]

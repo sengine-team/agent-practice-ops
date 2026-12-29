@@ -28,6 +28,7 @@ from agent_ops import (
     clean_stale_store,
     cleanup,
     cleanup_events,
+    dispatch_lock,
 )
 
 if TYPE_CHECKING:
@@ -73,7 +74,7 @@ class _Plan:
 
 
 def is_stale_reason(reason: str) -> bool:
-    return reason == LIVE_CHILD or any(r in reason for r in _WORK_REASONS)
+    return any(r in reason for r in (LIVE_CHILD, *_WORK_REASONS))
 
 
 def _plan(sweep: Sweep, pid: str, reason: str, row: JsonObject) -> _Plan | None:
@@ -161,8 +162,9 @@ def _act(sweep: Sweep, plan: _Plan, hooks: ReapHooks) -> None:
     ok, ref = _save_work(sweep, plan)
     if not ok:
         return
-    item, state = None, sweep.env.hold.state_dir
+    item, old, state = None, None, sweep.env.hold.state_dir
     if plan.rec is not None and not sweep.opts.dry_run:
+        old = clean_stale_store.load(state).get(plan.rec.dispatch_id)
         item = clean_stale_store.begin(state, plan.rec, ref, plan.saved)
     if plan.groups:
         if sweep.opts.dry_run:
@@ -174,28 +176,14 @@ def _act(sweep: Sweep, plan: _Plan, hooks: ReapHooks) -> None:
             plan.notes.append(f"terminated orphaned process groups {plan.groups}")
     why = "; ".join([f"stale pane, agent exited: {plan.reason}", *plan.notes])
     hold = sweep.acc.hold
-    if clean_dirty.attempt_close(sweep, plan.pid, why):
+    close = clean_stale_store.Watched(sweep.herdr)
+    if clean_dirty.attempt_close(replace(sweep, herdr=close), plan.pid, why):
         hold.held[:] = [p for p in hold.held if p != plan.pid]
         _ = hold.reasons.pop(plan.pid, None)
         if item is not None:
             _finish(sweep, plan, item, hooks)
-    elif item is not None:
-        clean_stale_store.put(state, item.dispatch, None)
-
-
-def _follow_up(sweep: Sweep, hooks: ReapHooks) -> None:
-    """Alert on unreadable briefs and retry worktrees an earlier sweep kept."""
-    hold = sweep.env.hold
-    clean_stale_kept.alert_damaged_briefs(hold.state_dir, hooks.notify)
-    sweeper = clean_stale_kept.Sweeper(
-        hold.state_dir,
-        hold.git,
-        sweep.herdr,
-        sweep.env.moment,
-        partial(_reapable, sweep),
-        hooks.notify,
-    )
-    sweep.acc.errors.extend(clean_stale_kept.retry(sweeper))
+    elif item is not None and not close.timed_out:  # else it may have closed
+        clean_stale_store.put(state, item.dispatch, old)
 
 
 def reap_stale(
@@ -205,11 +193,33 @@ def reap_stale(
     if sweep.env.machine or sweep.opts.shutdown_all or sweep.opts.force:
         return
     hooks = hooks or ReapHooks()
+    # Ticks, the cleanup service and the garden can sweep at the same time.
+    folder = sweep.env.hold.state_dir / "clean-stale-sweep"
+    with dispatch_lock.tick_lock(folder) as locked:
+        if locked:
+            _reap(sweep, pane_rows, hooks)
+        else:
+            sweep.acc.dirty_lines.append(
+                "stale worker panes left to another sweep that is running"
+            )
+
+
+def _reap(sweep: Sweep, pane_rows: list[JsonObject], hooks: ReapHooks) -> None:
     sd, now = sweep.env.hold.state_dir, sweep.env.moment
     rows = {clean_idle_store.field(r, "pane_id"): r for r in pane_rows}
     seen, nxt = clean_orphans.load_tracker(sd), dict[str, float]()
-    if not sweep.opts.dry_run:
-        _follow_up(sweep, hooks)
+    if not sweep.opts.dry_run:  # retry what an earlier sweep kept
+        hold = sweep.env.hold
+        clean_stale_kept.alert_damaged_briefs(hold.state_dir, hooks.notify)
+        sweeper = clean_stale_kept.Sweeper(
+            hold.state_dir,
+            hold.git,
+            sweep.herdr,
+            sweep.env.moment,
+            partial(_reapable, sweep),
+            hooks.notify,
+        )
+        sweep.acc.errors.extend(clean_stale_kept.retry(sweeper))
     for pid, reason in list(sweep.acc.hold.reasons.items()):
         row = rows.get(pid)
         if row is None or pid in sweep.acc.closed or not is_stale_reason(reason):

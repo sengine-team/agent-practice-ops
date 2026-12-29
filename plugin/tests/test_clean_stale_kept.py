@@ -9,11 +9,13 @@ from typing import TYPE_CHECKING, cast
 import pytest
 from agent_ops import (
     briefs,
+    clean_archive,
     clean_orphans,
     clean_stale_reap,
     dispatch_worktree,
     merge_holds,
 )
+from agent_ops.commands import TIMED_OUT, CommandResult
 from test_clean_stale_reap import (
     DID,
     Herdr,
@@ -26,7 +28,7 @@ from test_clean_stale_reap import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
     from pathlib import Path
 
     from agent_ops.dispatch_worktree import WorktreeStatus
@@ -281,3 +283,132 @@ def test_second_pane_kept_for_the_same_dispatch_adds_no_notice(
     _ = _kept_after_process(rig, monkeypatch)
     assert rig.close()
     assert len(rig.hooks.notices) == 1
+
+
+class Closing(Herdr):
+    """Answers ``pane close`` with a failure."""
+
+    def __init__(self, code: int) -> None:
+        super().__init__()
+        self.code: int = code
+
+    def __call__(self, args: Sequence[str]) -> CommandResult:
+        result = super().__call__(args)
+        closing = list(args[:2]) == ["pane", "close"]
+        return CommandResult(self.code, "", "no") if closing else result
+
+
+def _refused(rig: Rig, code: int) -> None:
+    herdr = Closing(code)
+    for _ in range(2):
+        sweep = sweep_at(rig.state, herdr, "uncommitted worktree changes", rig.at)
+        clean_stale_reap.reap_stale(sweep, row(rig.tmp), rig.hooks.build())
+        rig.at += STEP
+    assert herdr.closed
+
+
+def test_refused_close_leaves_no_entry(rig: Rig) -> None:
+    _refused(rig, 1)
+    assert DID not in (rig.state / STORE).read_text(encoding="utf-8")
+    rig.again()
+    assert rig.hooks.notices == []
+
+
+def test_refused_close_restores_the_tree_awaiting_retry(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    left = _kept_after_process(rig, monkeypatch)
+    _refused(rig, 1)
+    left[0] = 0
+    rig.again()
+    assert not rig.wt.exists()
+
+
+def test_close_that_timed_out_is_still_reported(rig: Rig) -> None:
+    _refused(rig, TIMED_OUT)
+    rig.again()
+    assert rig.refs()[0] in rig.hooks.notices[0][2]
+
+
+def test_an_unsent_notice_outlives_a_later_report(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _ = busy(monkeypatch, rig, [10_000])
+    up: list[str] = []
+    sent = _notify_only(rig, monkeypatch, up)
+    _ = rig.close()
+    first = rig.refs()[0]
+    _ = (rig.wt / "late.txt").write_text("late", encoding="utf-8")
+    _ = rig.close()
+    up.append("oversee")
+    rig.again()
+    assert first in " ".join(body for _, body in sent)
+
+
+def test_a_sweep_that_overlaps_another_leaves_the_stale_panes(rig: Rig) -> None:
+    lines: list[str] = []
+
+    def overlap() -> None:
+        sweep = sweep_at(rig.state, Herdr(), "held", rig.at)
+        clean_stale_reap.reap_stale(sweep, [], rig.hooks.build())
+        lines.extend(sweep.acc.dirty_lines)
+
+    assert rig.close(overlap) == []
+    assert any("another sweep" in line for line in lines)
+    [(_, _, body)] = rig.hooks.notices
+    assert "did not finish" not in body
+
+
+@pytest.mark.parametrize("held", [False, True], ids=["free", "held"])
+def test_busy_dispatch_lock_is_retried_unless_also_claimed(
+    rig: Rig, held: bool
+) -> None:
+    lock = dispatch_worktree.dispatch_lock(rig.repo, rig.state, fail_fast=True)
+
+    def take() -> None:
+        _ = lock.__enter__()
+        if held:
+            hold = merge_holds.new_hold(DID, "wait", "lead")
+            _ = merge_holds.add_hold(hold, state_dir=rig.state)
+
+    assert rig.close(take)
+    _ = lock.__exit__(None, None, None)
+    for hold in merge_holds.load_holds(rig.state):
+        _ = merge_holds.release_hold(hold.id, {}, "done", state_dir=rig.state)
+    rig.again()
+    assert rig.wt.is_dir() == held
+
+
+def test_retry_that_raises_is_alerted_once_and_skipped(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    left = _kept_after_process(rig, monkeypatch)
+    left[0] = 0
+
+    def broken(_record: object) -> None:
+        raise OSError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(clean_archive, "work_state", broken)
+        rig.again()
+        rig.again()
+    assert [d for d, _, _ in rig.hooks.notices] == ["agent-practice", "oversee"]
+    rig.again()
+    assert not rig.wt.exists()
+
+
+def test_unreadable_store_skips_retries_until_repaired(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    left = _kept_after_process(rig, monkeypatch)
+    left[0] = 0
+    saved = (rig.state / STORE).read_text(encoding="utf-8")
+    _ = (rig.state / STORE).write_text("{bad", encoding="utf-8")
+    sweep = sweep_at(rig.state, Herdr(), "held", rig.at)
+    clean_stale_reap.reap_stale(sweep, [], rig.hooks.build())
+    assert any("unreadable" in error for error in sweep.acc.errors)
+    assert rig.wt.is_dir()
+    assert "recorded dispatch worktree" in rig.hooks.notices[-1][2]
+    _ = (rig.state / STORE).write_text(saved, encoding="utf-8")
+    rig.again()
+    assert not rig.wt.exists()
