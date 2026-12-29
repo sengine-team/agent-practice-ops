@@ -1278,7 +1278,7 @@ def test_an_old_untouched_run_is_still_recovered(repo: Path, run_id: str) -> Non
     assert path.exists()
 
 
-def test_moving_a_damaged_approval_aside_still_needs_the_owner(
+def test_a_damaged_then_removed_approval_still_needs_the_owner(
     repo: Path, run_id: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     drop_history(repo, run_id)
@@ -1286,8 +1286,46 @@ def test_moving_a_damaged_approval_aside_still_needs_the_owner(
     damage(path, "json")
     _ = capsys.readouterr()
     assert init_again(repo) == 2
-    assert "move it aside" in capsys.readouterr().err
+    told = capsys.readouterr().err
+    assert "end this run and start a new one" in told
+    assert not any(word in told for word in ("aside", "delete", "remove"))
     path.unlink()
     assert init_again(repo) == 0
     assert not path.exists()
     assert units.record_approval(repo, run_id, "approve", NOW)
+
+
+@pytest.mark.parametrize("evidence", ["done", "status"])
+def test_a_changed_plan_does_not_erase_the_only_proof_of_a_start(
+    repo: Path, run_id: str, evidence: str
+) -> None:
+    drop_history(repo, run_id)
+    path = forget(run_id)
+    if evidence == "done":
+        units.record_done(run_id, "u1", ["true"], NOW)
+    else:
+        change = loaded(repo, run_id)
+        change.units[0].status = "claimed"
+        _ = units_file(repo, run_id).write_text(
+            units_codec.units_json(change), encoding="utf-8"
+        )
+    _ = (repo / "docs" / "plans" / "x.md").write_text(
+        PLAN.replace('["true"]', '["false"]') + "\nRevised.\n", encoding="utf-8"
+    )
+    assert init_again(repo) == 0
+    assert not units.recover_initial_approval(repo, run_id, NOW)
+    assert not path.exists()
+
+
+@pytest.mark.parametrize("record", ["ledger", "events"])
+def test_an_unreadable_record_is_not_taken_as_no_approval(
+    repo: Path, run_id: str, record: str
+) -> None:
+    drop_history(repo, run_id)
+    path = forget(run_id)
+    folder = units.units_dir(repo, run_id)
+    assert folder is not None
+    target = ledger.ledger_path(folder) if record == "ledger" else paths.events_file()
+    target.mkdir(parents=True)
+    assert not units.recover_initial_approval(repo, run_id, NOW)
+    assert not path.exists()

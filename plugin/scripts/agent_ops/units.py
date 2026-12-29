@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -122,13 +123,82 @@ class ApprovalUnusable(ValueError):
     """The run has an approval file that cannot be read as an approval."""
 
 
+# Ledger kinds that mean the run had an approval, whatever is at its path now.
+APPROVED, LOST = "plan-approved", "approval-lost"
+
+
+def approval_recorded(repo: Path, run_id: str) -> bool:
+    """Whether the run was ever approved, by anything that outlives the file."""
+    from agent_ops import ledger
+
+    folder = units_dir(repo, run_id)
+    try:
+        entries = [] if folder is None else ledger.read(folder)
+    except (OSError, UnicodeError):
+        return True  # it may hold the record
+    return (
+        _st.approval_exists(run_id)
+        or any(entry.kind in (APPROVED, LOST) for entry in entries)
+        or _approval_logged(run_id)
+    )
+
+
+def _approval_logged(run_id: str) -> bool:
+    """The event log's record, which is all that older approvals left."""
+    from agent_ops.jsontypes import loads_object
+
+    try:
+        with _st.events_file().open(encoding="utf-8", errors="replace") as log:
+            return any(
+                (row := loads_object(line)) is not None
+                and row.get("kind") == APPROVED
+                and row.get("run") == run_id
+                for line in log
+                if run_id in line
+            )
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True  # it may hold the record, so only the owner may approve
+
+
+def run_started(repo: Path, run_id: str) -> bool:
+    """Whether anything shows the run is past its first ``units init``."""
+    from agent_ops import ledger
+
+    if approval_recorded(repo, run_id) or os.path.lexists(done_path(run_id)):
+        return True
+    folder = units_dir(repo, run_id)
+    if folder is not None:
+        claimed = any((folder / "claims").glob("*.json"))
+        if claimed or ledger.read(folder):
+            return True
+    current = load_units(repo, run_id)
+    return current is not None and any(u.status != "todo" for u in current.units)
+
+
 def _note_lost_approval(repo: Path, run_id: str) -> None:
     """Record that there was an approval, in case its damaged file is removed."""
     from agent_ops import ledger
 
     folder = units_dir(repo, run_id)
     if folder is not None:
-        ledger.append_durable(folder, _st.LOST, time.time())
+        ledger.append_durable(folder, LOST, time.time())
+
+
+def _secure_approval_evidence(repo: Path, run_id: str) -> None:
+    """Before units init changes a run with no usable approval, keep the proof of it."""
+    if _st.approval_exists(run_id):
+        _note_lost_approval(repo, run_id)
+        raise ApprovalUnusable(
+            f"Run {run_id}: {approval_path(run_id)} is there but cannot be used "
+            "as an approval, so units init changed nothing. Put back a good copy "
+            "of that file, or type `approve` to replace it with the plan "
+            "units.json holds, which works while the plan file still matches "
+            "units.json. Otherwise end this run and start a new one."
+        )
+    if run_started(repo, run_id):
+        _note_lost_approval(repo, run_id)  # a changed plan resets the other proof
 
 
 def init_units(
@@ -202,23 +272,15 @@ def install_units(repo: Path, units: Units, *, now: float | None = None) -> None
     path = units_path(repo, run_id)
     if path is None:
         raise ValueError(f"{repo} is not a git repo")
-    if approval is None and _st.approval_exists(run_id):
-        _note_lost_approval(repo, run_id)
-        raise ApprovalUnusable(
-            f"Run {run_id}: {approval_path(run_id)} is there but cannot be used "
-            "as an approval, so units init changed nothing. Restore that file from "
-            "a copy, or type `approve` to replace it with the plan units.json "
-            "holds. `approve` works only while the plan file still matches "
-            "units.json. If it no longer does, move it aside, run units init "
-            "again, then type `approve`; that resets unit progress."
-        )
+    if approval is None:
+        _secure_approval_evidence(repo, run_id)
     with file_lock(path):
         previous = _st.units_at(path)
         if (
             approval is None
             and previous is not None
             and previous.plan_sha == units.plan_sha
-            and _st.approval_recorded(repo, run_id)
+            and approval_recorded(repo, run_id)
         ):
             return  # the approval was removed; keep the progress for `approve`
         kept = _keep_progress(units, previous, approval)
@@ -439,7 +501,7 @@ def _may_record(
     request: _ApprovalRequest, prior: Approval | None, planned: Units, source: str
 ) -> bool:
     if request.require_missing:
-        return not _st.run_started(request.repo, request.run_id)
+        return not run_started(request.repo, request.run_id)
     if request.previous_sha is None:
         return True
     return (
@@ -547,7 +609,7 @@ def _approval_outcome(
         if not _may_record(request, held, planned, source):
             return None
         # An approved run has progress, also when its approval file is lost.
-        unapproved = not _st.approval_recorded(request.repo, request.run_id)
+        unapproved = not approval_recorded(request.repo, request.run_id)
         early = [
             unit.id for unit in current.units if unit.status != "todo" and unapproved
         ]
@@ -591,7 +653,7 @@ def _record_in_ledger(request: _ApprovalRequest, current: Units) -> None:
     if folder is not None:
         ledger.append_durable(
             folder,
-            _st.APPROVED,
+            APPROVED,
             request.now,
             plan_sha=current.plan_sha,
             prompt=request.prompt_text,
