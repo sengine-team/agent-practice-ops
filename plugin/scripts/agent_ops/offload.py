@@ -29,11 +29,13 @@ from agent_ops.offload_policy import load_policy as load_policy_file
 from agent_ops.offload_probe import ProbeResult as ProbeResult
 from agent_ops.offload_probe import probe_host as probe_host
 from agent_ops.offload_select import select_auto as select_auto
+from agent_ops.offload_sync import LaunchRefusedError as LaunchRefusedError
 from agent_ops.offload_sync import prepare_warm as prepare_warm
 from agent_ops.offload_sync import sync_warm as sync_warm
 from agent_ops.offload_toggle import set_enabled as toggle_enabled
 from agent_ops.offload_workspace import cleanup_workspaces as cleanup_workspaces
 from agent_ops.offload_workspace import prepare_workspace as prepare_workspace
+from agent_ops.offload_workspace import require_hook as require_hook
 from agent_ops.worker_limits import AdmissionLimits as AdmissionLimits
 from agent_ops.worker_limits import host_file as host_file
 from agent_ops.worker_limits import load_limits as load_limits

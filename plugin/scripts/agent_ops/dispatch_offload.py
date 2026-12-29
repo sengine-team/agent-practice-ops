@@ -101,7 +101,11 @@ def placed_cwd(
     root = host.workspace_root
     if not root and mode not in {"build", "release"}:
         if host.sync_on_dispatch or host.keep_warm_repos:
-            return Path(_prepare_remote_repo(host, repo))
+            warm = _prepare_remote_repo(host, repo)
+            placed = replace(host, repo_root=warm)
+            offload_local.sync_landed(placed, repo, base_commit or "HEAD")
+            offload.require_hook(placed, warm)
+            return Path(warm)
         return cwd
     commit = base_commit or _dispatch_head(repo)
     remote_repo = _prepare_remote_repo(host, repo)
@@ -114,7 +118,13 @@ def placed_cwd(
         keep_warm_repos=False,
         sync_on_dispatch=False,
     )
-    return Path(offload.prepare_workspace(placed, dispatch_id, commit, local_repo=repo))
+    offload_local.sync_landed(placed, repo, commit)
+    path = offload.prepare_workspace(placed, dispatch_id, commit, local_repo=repo)
+    offload.require_hook(placed, path)
+    return Path(path)
+
+
+LaunchRefusedError = offload.LaunchRefusedError
 
 
 def _dispatch_head(repo: Path) -> str:

@@ -85,6 +85,8 @@ def _stub_workspace(monkeypatch: pytest.MonkeyPatch) -> None:
         "prepare_workspace",
         lambda host, did, *_a, **_k: f"{host.workspace_root}/dispatch-{did}",
     )
+    monkeypatch.setattr(offload, "require_hook", lambda *_a, **_k: None)
+    monkeypatch.setattr("agent_ops.offload_local.sync_landed", lambda *_a: None)
 
 
 def test_policy_defaults_and_workspace_fields(tmp_path: Path) -> None:
@@ -825,7 +827,7 @@ def test_remote_waiting_prompt_does_not_send_brief(
         dispatch_worker, "make_runner", lambda _name: _herdr(_fake_herdr([]))
     )
     argv = ["dispatch", str(repo), "Read logs", "--mode", "investigate"]
-    assert cli.main([*argv, "--machine", "desk-a", "--kind", "claude"]) == 0
-    assert "dispatch inbox" not in capsys.readouterr().out
+    assert cli.main([*argv, "--machine", "desk-a", "--kind", "claude"]) == 1
+    assert "brief not delivered" in capsys.readouterr().err
     assert cli.main([*argv, "--kind", "claude"]) == 0
     assert "dispatch inbox" in capsys.readouterr().out

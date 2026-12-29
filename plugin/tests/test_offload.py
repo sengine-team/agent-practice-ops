@@ -7,6 +7,7 @@ import stat
 import subprocess
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -17,6 +18,8 @@ from agent_ops import (
     cli,
     dispatch_worker,
     dispatch_worktree,
+    divisions,
+    herdr_prompt,
     merge_holds,
     offload,
     offload_guard,
@@ -657,7 +660,15 @@ def test_remote_waiting_brief_does_not_use_local_inbox(
     )
     r = dispatch_worker.dispatch_worker(_inv(tmp_path), runner=herdr)
     assert "local inbox" not in r.error
+    assert "brief not delivered" in r.error
+    assert (r.undelivered, r.receipt()) == (True, "")
     _assert_saved_prompt(r.dispatch_id, r.brief)
+    (rec,) = offload_return.load()
+    assert rec.status == "undelivered"
+    path = divisions.state_path() / "dispatches" / f"{r.dispatch_id}.json"
+    assert json.loads(path.read_text("utf-8"))["agent_kind"] == "failed"
+    (blocker,) = [b for b in briefs.list_briefs() if b.severity == "blocker"]
+    assert (r.dispatch_id in blocker.title, blocker.run_id) == (True, "")
 
 
 def test_offload_sources_have_no_hardcoded_machine_names() -> None:
@@ -676,6 +687,7 @@ def test_waiting_cli_omits_inbox_for_host_named_local_desk(
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setattr(offload, "probe_host", lambda *_a: _probe_ok(10.0, 10.0))
     _patch_waiting_start(monkeypatch)
+    monkeypatch.setenv("AGENT_OPS_BATCH_RESULT", "1")
     monkeypatch.setattr(dispatch_worker, "make_runner", lambda _n: _remote_herdr())
     cmd = ["dispatch", str(tmp_path), "Read logs", "--mode", "investigate"]
     for index, name in enumerate(("local-desk", "local desk")):
@@ -684,8 +696,10 @@ def test_waiting_cli_omits_inbox_for_host_named_local_desk(
         body = _HOST_TOML.replace('name = "desk-a"', f'name = "{name}"')
         _ = _write_host(folder, body)
         monkeypatch.setenv("XDG_CONFIG_HOME", str(folder / "config"))
-        assert cli.main([*cmd, "--machine", name, "--kind", "claude"]) == 0
-        assert "dispatch inbox" not in capsys.readouterr().out
+        assert cli.main([*cmd, "--machine", name, "--kind", "claude"]) == 1
+        out = capsys.readouterr().out
+        assert "dispatch inbox" not in out
+        assert '"status": "undelivered"' in out
 
 
 def _wire_ssh(
@@ -960,6 +974,7 @@ def test_remote_claude_trust_prompt_approves_over_machine_and_delivers_brief(
     assert any(c[:4] == [*m, "agent", "wait"] for c in recorded)
     prompt = next(c for c in recorded if c[:4] == [*m, "agent", "prompt"])
     _assert_saved_prompt(res.dispatch_id, prompt[5])
+    assert [r.status for r in offload_return.load()] == ["active"]
 
 
 @pytest.mark.parametrize(
@@ -1204,3 +1219,110 @@ def test_auto_skips_probing_disabled_and_incompatible_hosts(
     chosen = offload.placement("auto", "build", "build", (tmp_path, True, 0), False)
     assert not chosen.error
     assert not chosen.remote
+
+
+def _listing_herdr(
+    calls: list[list[str]], live: set[str], *, silent: bool
+) -> Callable[[Sequence[str]], CommandResult]:
+    """List started agents as live; ``silent`` never shows a submitted turn."""
+    inner = _fake_herdr([])
+
+    def herdr(argv: Sequence[str]) -> CommandResult:
+        args = list(argv)
+        sub = args[2:] if args[:1] == ["--machine"] else args
+        calls.append(sub)
+        if sub[:2] == ["agent", "start"]:
+            live.add(sub[2])
+        if sub == ["agent", "list"]:
+            rows = [{"name": n, "agent_status": "idle"} for n in live]
+            return CommandResult(0, json.dumps({"result": {"agents": rows}}), "")
+        if silent and sub[:2] == ["agent", "read"]:
+            return CommandResult(0, "──────\n\u276f\n──────", "")
+        return inner(sub)
+
+    return herdr
+
+
+@pytest.mark.parametrize("machine", ["local", "desk-a"])
+@pytest.mark.parametrize("outcome", ["waiting", "unverified"])
+def test_second_dispatch_is_refused_while_the_first_pane_is_live(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machine: str, outcome: str
+) -> None:
+    _ = _remote_setup(tmp_path, monkeypatch)
+    monkeypatch.setattr(herdr_prompt.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(offload_guard, "master_error", lambda *_a: "")
+    monkeypatch.setattr(offload, "prepare_warm", lambda h, *_a, **_k: h.repo_root)
+    monkeypatch.setattr(offload, "prepare_workspace", lambda *_a, **_k: "/srv/ws")
+    monkeypatch.setattr(offload, "require_hook", lambda *_a, **_k: None)
+    monkeypatch.setattr("agent_ops.offload_local.sync_landed", lambda *_a: None)
+    monkeypatch.setattr(
+        "agent_ops.offload_local.preapprove_remote_trust", lambda *_a: False
+    )
+    if outcome == "waiting":
+        _patch_waiting_start(monkeypatch)
+        monkeypatch.setattr(
+            "agent_ops.wake.send_worker_message",
+            lambda *_a: SimpleNamespace(error="wake failed"),
+        )
+    repo, calls, live = init_repo(tmp_path), list[list[str]](), set[str]()
+    herdr = _listing_herdr(calls, live, silent=outcome == "unverified")
+    opts = dispatch_worker.DispatchOptions(
+        str(repo),
+        "Edit the readme",
+        "build",
+        "claude",
+        machine=machine,
+        scope="docs-only",
+        write_paths=("README.md",),
+    )
+
+    first = dispatch_worker.dispatch_worker(opts, runner=herdr)
+    assert (bool(first.error), first.undelivered) == (True, True)
+    path = divisions.state_path() / "dispatches" / f"{first.dispatch_id}.json"
+    row = json.loads(path.read_text("utf-8"))
+    kind = "failed" if outcome == "waiting" else "claude"
+    assert (row["agent"], row["pane"], row["agent_kind"]) == (
+        first.agent,
+        first.pane,
+        kind,
+    )
+    status = "undelivered" if outcome == "waiting" else "active"
+    want = [] if machine == "local" else [status]
+    assert [r.status for r in offload_return.load()] == want
+    (blocker,) = [b for b in briefs.list_briefs() if b.severity == "blocker"]
+    assert (first.dispatch_id in blocker.title, blocker.run_id) == (True, "")
+
+    second = dispatch_worker.dispatch_worker(opts, runner=herdr)
+    assert first.dispatch_id in second.error
+    assert sum(c[:2] == ["agent", "start"] for c in calls) == 1
+    if outcome == "waiting":
+        live.clear()
+        third = dispatch_worker.dispatch_worker(opts, runner=herdr)
+        assert first.dispatch_id not in third.error
+
+
+def test_repository_trust_block_records_failed_and_raises_a_blocker(
+    tmp_path: Path,
+) -> None:
+    dialog = (
+        " Trust this repository?\n\n /r\n Opened from /w\n\n"
+        "   No, continue without its permissions\n \u276f Yes, I trust this repository\n"
+        "\n enter to confirm · esc to cancel\n"
+    )
+    inner = _fake_herdr([])
+
+    def herdr(argv: Sequence[str]) -> CommandResult:
+        if list(argv[:2]) == ["agent", "start"]:
+            return CommandResult(1, '{"error":{"code":"agent_not_ready"}}', "")
+        if list(argv[:2]) == ["agent", "read"]:
+            return CommandResult(0, dialog, "")
+        return inner(argv)
+
+    opts = _inv(init_repo(tmp_path), machine="local")
+    res = dispatch_worker.dispatch_worker(opts, runner=herdr)
+    assert "Trust this repository" in res.error
+    path = divisions.state_path() / "dispatches" / f"{res.dispatch_id}.json"
+    row = json.loads(path.read_text("utf-8"))
+    assert (row["agent"], row["pane"], row["agent_kind"]) == ("", "", "failed")
+    (blocker,) = [b for b in briefs.list_briefs() if b.severity == "blocker"]
+    assert res.dispatch_id in blocker.title

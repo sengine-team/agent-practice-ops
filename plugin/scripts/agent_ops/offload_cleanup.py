@@ -121,6 +121,30 @@ def ssh_ok(
     return done
 
 
+class LaunchRefusedError(Exception):
+    """An offload launch that must stop; it never falls back to another host."""
+
+
+_HOOK_CHECK = (
+    "for ref in $(grep -ohE '[A-Za-z0-9_./-]+:agent_verify/check[.]py' "
+    ".claude/settings.json .claude/settings.local.json .codex/hooks.json "
+    '2>/dev/null | sort -u); do git cat-file -e "$ref" || '
+    '{ echo "$ref"; exit 3; }; done'
+)
+
+
+def require_hook(host: OffloadHost, path: str, *, ssh: Runner | None = None) -> None:
+    """Refuse a workspace whose checker hook names a checker git cannot load."""
+    done = ssh_run(host, ssh, f"cd -- {shlex.quote(path)} && {{ {_HOOK_CHECK}; }}")
+    if done.returncode == 0:
+        return
+    why = done.stdout.strip() if done.returncode == 3 else done.stderr.strip()
+    raise LaunchRefusedError(
+        f"offload launch refused: the checker hook in {path} on {host.name!r} "
+        f"cannot be loaded ({why or done.returncode})"
+    )
+
+
 def cwd_busy(host: OffloadHost, path: str, ssh: Runner | None) -> bool:
     """Return True when any remote process currently has ``path`` as or under its cwd."""
     script = (

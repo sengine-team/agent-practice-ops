@@ -77,7 +77,7 @@ def launch_running(
     if row is None or row.get("division") != division:
         return False
     agent, machine = _text(row, "agent"), _text(row, "machine")
-    if not (agent and machine and _text(row, "agent_kind")):
+    if not (agent and machine) or _text(row, "agent_kind") in ("", "failed"):
         return False
     if dispatch_stale.finished(row, None, False) or _reported(state, ident):
         return False

@@ -8,6 +8,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from agent_ops import offload_cleanup
+from agent_ops.offload_cleanup import require_hook as require_hook
 from agent_ops.offload_cleanup import ssh_fetch, ssh_run
 from agent_ops.offload_host import ship_commit
 from agent_ops.offload_sync import prepare_warm

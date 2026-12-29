@@ -30,3 +30,31 @@ def test_agy_command_deny_rule_is_not_unsafe_marker() -> None:
     assert not screens.is_agy_ready_or_banner(
         f"{echoed}\nAntigravity CLI\nConfirm delete?", "agy"
     )
+
+
+_REPO_TRUST = """\
+────────
+ Trust this repository?
+
+ /home/u/Work/app
+ Opened from /mnt/offload/dispatch-d-1
+
+ An earlier Yes doesn't cover it. Yes lets it pre-approve tools, add folders and run header commands.
+ Files here can run code without asking. Learn more: https://code.claude.com/docs/en/permissions
+
+ \u276f No, continue without its permissions
+   Yes, I trust this repository
+
+ enter to confirm · esc to cancel
+"""
+
+
+def test_repository_trust_dialog_is_declined_only_on_the_default_no() -> None:
+    on_yes = _REPO_TRUST.replace("\u276f No", "  No").replace("   Yes", " \u276f Yes")
+    assert screens.repo_trust_dialog(_REPO_TRUST) == "no"
+    assert screens.repo_trust_dialog(on_yes) == "unsafe"
+    reworded = _REPO_TRUST.replace("without its permissions", "anyway")
+    assert screens.repo_trust_dialog(reworded) == "unsafe"
+    assert screens.repo_trust_dialog(_REPO_TRUST + "\n> next turn") == ""
+    assert screens.repo_trust_dialog("> explain 'Trust this repository?'") == ""
+    assert screens.trust_keys(_REPO_TRUST, "claude") == ()

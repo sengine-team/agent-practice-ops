@@ -5,9 +5,12 @@ from __future__ import annotations
 import shlex
 from typing import TYPE_CHECKING
 
-from agent_ops.offload_cleanup import ssh_fetch, ssh_run
+from agent_ops.offload_cleanup import LaunchRefusedError, ssh_fetch, ssh_run
+from agent_ops.offload_host import ship_commit
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from agent_ops.commands import CommandResult, Runner
     from agent_ops.offload_host import OffloadHost
 
@@ -33,10 +36,52 @@ def sync_warm(host: OffloadHost, ssh: Runner | None = None) -> str:
     if not host.keep_warm_repos:
         raise ValueError(f"offload host {host.name!r} does not keep a warm clone")
     _ = _require_warm(host, ssh)
-    for step in ("fetch --prune origin", "merge --ff-only origin/master"):
-        _require_clean_master(host, ssh)
-        _git(host, ssh, step)
+    require_clean(host, ssh)
+    _ = _git(host, ssh, "fetch --prune origin")
+    require_clean(host, ssh)
+    fast_forward(host, ssh, "origin/master")
     return host.name
+
+
+def fast_forward(host: OffloadHost, ssh: Runner | None, target: str) -> None:
+    """Fast-forward the checked-out branch to ``target``; never reset or discard."""
+    repo, rev = shlex.quote(host.repo_root), shlex.quote(target)
+    check = f"git -C {repo} merge-base --is-ancestor"
+    if ssh_run(host, ssh, f"{check} {rev} HEAD").returncode == 0:
+        return
+    if ssh_run(host, ssh, f"{check} HEAD {rev}").returncode != 0:
+        raise ValueError(
+            f"offload host {host.name!r} warm clone has diverged from {target}"
+        )
+    _ = _git(host, ssh, f"merge --ff-only --no-overwrite-ignore {rev}")
+
+
+def sync_base(
+    host: OffloadHost,
+    landed: tuple[str, str],
+    local_repo: Path,
+    *,
+    ssh: Runner | None = None,
+) -> None:
+    """Fast-forward the warm clone's integration branch to a landed commit.
+
+    ``landed`` is ``(branch, commit)``. The commit is shipped when the clone lacks it.
+    """
+    if not is_warm(host, ssh, host.repo_root):
+        return
+    branch, target = landed
+    repo, rev = shlex.quote(host.repo_root), shlex.quote(target)
+    have = f"git -C {repo} cat-file -e {rev}^{{commit}}"
+    try:
+        require_clean(host, ssh, branch)
+        lacks = ssh_run(host, ssh, have).returncode != 0
+        if lacks and (err := ship_commit(host, target, local_repo)):
+            raise ValueError(f"offload host {host.name!r} lacks {target}: {err}")
+        fast_forward(host, ssh, target)
+    except ValueError as exc:
+        why = f"offload launch refused, warm clone not updated: {exc}"
+        raise LaunchRefusedError(why) from exc
+    _ = ssh_run(host, ssh, f"git -C {repo} update-ref -d refs/offload/{rev}")
 
 
 def _require_warm(
@@ -49,9 +94,9 @@ def _require_warm(
         raise ValueError(f"offload host {host.name!r} has no repo_root")
     base = host.repo_root.rstrip("/") or "/"
     named = f"{base}/{repo_name}" if repo_name else base
-    if _is_warm(host, ssh, named):
+    if is_warm(host, ssh, named):
         return named
-    if named != base and _is_warm(host, ssh, base):
+    if named != base and is_warm(host, ssh, base):
         return base
     if not host.keep_warm_repos:
         return named
@@ -59,7 +104,7 @@ def _require_warm(
     return named
 
 
-def _is_warm(host: OffloadHost, ssh: Runner | None, path: str) -> bool:
+def is_warm(host: OffloadHost, ssh: Runner | None, path: str) -> bool:
     q = shlex.quote(path)
     cmd = f'test -d {q} && cd -- {q} && test "$(pwd -P)" = "$(git rev-parse --show-toplevel 2>/dev/null || :)"'
     done = ssh_run(host, ssh, cmd)
@@ -76,14 +121,17 @@ def _clone_warm(host: OffloadHost, ssh: Runner | None, path: str, url: str) -> N
     _ = _ssh_ok(host, ssh, cmd, f"git clone failed on {host.name!r}")
 
 
-def _require_clean_master(host: OffloadHost, ssh: Runner | None) -> None:
+def require_clean(
+    host: OffloadHost, ssh: Runner | None, branch: str = "master"
+) -> None:
+    """Raise unless the clone is clean and on ``branch``."""
     roots = _ignored_roots(host)
     dirty = _git(host, ssh, "status --porcelain").stdout
     if any(_porcelain_dirty(line, roots) for line in dirty.splitlines()):
         raise ValueError(f"offload host {host.name!r} warm clone is dirty")
-    branch = _git(host, ssh, "rev-parse --abbrev-ref HEAD").stdout.strip()
-    if branch != "master":
-        raise ValueError(f"offload host {host.name!r} warm clone is not on master")
+    head = _git(host, ssh, "rev-parse --abbrev-ref HEAD").stdout.strip()
+    if head != branch:
+        raise ValueError(f"offload host {host.name!r} warm clone is not on {branch}")
 
 
 def _ignored_roots(host: OffloadHost) -> tuple[str, ...]:

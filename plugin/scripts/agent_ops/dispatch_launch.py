@@ -228,13 +228,17 @@ def _launch_placed(
         return dispatch_offload.placement_result(
             repo, opts, "dispatch permanently retired"
         )
-    place, herdr, wt, cwd, fb_note, base = dispatch_offload.prepare_launch_target(
-        place,
-        (herdr, local_herdr),
-        repo,
-        (did, opts.mode, opts.design_base),
-        (div.name, name),
-    )
+    try:
+        target = dispatch_offload.prepare_launch_target(
+            place,
+            (herdr, local_herdr),
+            repo,
+            (did, opts.mode, opts.design_base),
+            (div.name, name),
+        )
+    except dispatch_offload.LaunchRefusedError as exc:
+        return dispatch_offload.placement_result(repo, opts, str(exc))
+    place, herdr, wt, cwd, fb_note, base = target
     wt = dispatch_worktree.record_goal(
         wt,
         opts.task,
