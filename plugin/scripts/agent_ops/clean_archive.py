@@ -5,13 +5,19 @@ from __future__ import annotations
 import os
 import subprocess
 import tempfile
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from agent_ops import clean_receipt
+from agent_ops.clean_ignored import add_ignored, saved_list
+from agent_ops.clean_ignored import unsaved_note as unsaved_note
 from agent_ops.dispatch_worktree import integration_branch
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
+
     from agent_ops.commands import Runner
     from agent_ops.dispatch_worktree import DispatchWorktree
 
@@ -44,77 +50,14 @@ def patch_equivalent(git: Runner, rec: DispatchWorktree) -> bool:
     return res.returncode == 0 and all(ln.startswith("-") for ln in lines)
 
 
-def _forced(worktree: str) -> tuple[list[bytes], list[bytes]] | None:
-    """Ignored files the index names: those to add, and those that cannot be.
-
-    A file behind a symlinked folder that leads out of the tree survives the
-    removal, so it is in neither list. None when git cannot list them.
-    """
-    listed = subprocess.run(
-        ["git", "-C", worktree, "ls-files", "-z", "-c", "-i", "--exclude-standard"],
-        capture_output=True,
-        check=False,
-        timeout=120,
-    )
-    if listed.returncode != 0:
-        return None
-    root = Path(worktree)
-    add, cannot = list[bytes](), list[bytes]()
-    for name in filter(None, listed.stdout.split(b"\0")):
-        path = root / os.fsdecode(name)
-        parents = Path(os.fsdecode(name)).parents[:-1]
-        if not os.path.lexists(path):
-            cannot.append(name)
-        elif any((root / parent).is_symlink() for parent in parents):
-            if path.parent.resolve().is_relative_to(root.resolve()):
-                cannot.append(name)
-        elif path.is_dir() and not path.is_symlink():
-            cannot.append(name)
-        else:
-            add.append(name)
-    return add, cannot
-
-
-def unsaved_note(worktree: str) -> str:
-    """Name the force-added paths that keep this tree from being archived."""
-    found = _forced(worktree)
-    if found is None or not found[1]:
-        return ""
-    names = ", ".join(name.decode("utf-8", "backslashreplace") for name in found[1])
-    return f": cannot archive force-added {names}"
-
-
-def _add_forced(worktree: str, env: dict[str, str]) -> bool:
-    """Add ignored files the index names, which ``add -A`` skips when uncommitted.
-
-    Names are bytes and go to git on stdin: they need not be UTF-8, and a long
-    list does not fit on a command line. False when any cannot be added.
-    """
-    found = _forced(worktree)
-    if found is None or found[1]:
-        return False
-    if not found[0]:
-        return True
-    source = ["--pathspec-from-file=-", "--pathspec-file-nul"]
-    added = subprocess.run(
-        ["git", "-C", worktree, "--literal-pathspecs", "add", "-f", *source],
-        input=b"\0".join(found[0]),
-        capture_output=True,
-        check=False,
-        env=env,
-        timeout=120,
-    )
-    return added.returncode == 0
-
-
-def _tree(worktree: str, head: str) -> str | None:
+def _tree(worktree: str, head: str, extra: dict[str, str]) -> str | None:
     """Write the tree of tracked and untracked files without touching the index."""
     with tempfile.TemporaryDirectory(prefix="agent-ops-archive-") as tmp:
-        env = {**os.environ, "GIT_INDEX_FILE": str(Path(tmp) / "index")}
+        env = {**os.environ, **extra, "GIT_INDEX_FILE": str(Path(tmp) / "index")}
         steps = (["read-tree", head], ["add", "-A", "--", "."])
         if any(run_git(step, worktree, env) is None for step in steps):
             return None
-        if not _add_forced(worktree, env):
+        if not add_ignored(worktree, env):
             return None
         return run_git(["write-tree"], worktree, env)
 
@@ -130,7 +73,9 @@ class WorkState:
     status: str
 
 
-def work_state(rec: DispatchWorktree) -> WorkState | None:
+def work_state(
+    rec: DispatchWorktree, extra: dict[str, str] | None = None
+) -> WorkState | None:
     """Read the worktree's commit, branch tip and files; None when unreadable."""
     if not Path(rec.worktree).is_dir():
         return None
@@ -138,10 +83,46 @@ def work_state(rec: DispatchWorktree) -> WorkState | None:
     ref = run_git(["rev-parse", "--symbolic-full-name", "HEAD"], rec.worktree)
     tip = run_git(["rev-parse", "--verify", f"refs/heads/{rec.branch}"], rec.repo)
     status = run_git(["status", "--porcelain"], rec.worktree)
-    tree = _tree(rec.worktree, head) if head else None
+    tree = _tree(rec.worktree, head, extra or {}) if head else None
     if not (head and ref and tip and tree) or status is None:
         return None
     return WorkState(ref, head, tip, tree, status)
+
+
+@contextmanager
+def scratch_objects(rec: DispatchWorktree) -> Generator[dict[str, str]]:
+    """An environment that keeps new git objects out of the repository."""
+    args = ["rev-parse", "--path-format=absolute", "--git-path", "objects"]
+    real = run_git(args, rec.repo)
+    with tempfile.TemporaryDirectory(prefix="agent-ops-preview-") as tmp:
+        yield {
+            "GIT_OBJECT_DIRECTORY": tmp,
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES": real or "",
+        }
+
+
+def kept_for_folder(worktree: str) -> str:
+    """Why the nested-repository walk kept a tree: it may only be unreadable."""
+    errors = list[OSError]()
+    _ = list(os.walk(worktree, onerror=errors.append))
+    locked = sorted(
+        os.path.relpath(str(error.filename), worktree)
+        for error in errors
+        if not isinstance(error, FileNotFoundError)
+    )
+    if locked:
+        return f"it holds a folder that cannot be read: {', '.join(locked)}"
+    return "it holds a nested repository or submodule"
+
+
+def landed(
+    git: Runner, rec: DispatchWorktree, state: WorkState | None
+) -> tuple[bool, bool]:
+    """Whether the tree holds unsaved work, and whether its branch already landed."""
+    if beyond_head(rec, state):  # ignored files are not in status
+        return True, False
+    dirty = clean_receipt.worktree_is_dirty(git, rec.worktree)
+    return dirty, not dirty and patch_equivalent(git, rec)
 
 
 def _snapshot(worktree: str, did: str) -> str | None:
@@ -149,11 +130,31 @@ def _snapshot(worktree: str, did: str) -> str | None:
     head = run_git(["rev-parse", "--verify", "HEAD"], worktree)
     if not head:
         return None
-    tree = _tree(worktree, head)
+    tree = _tree(worktree, head, {})
     if not tree:
         return None
-    msg = f"agent-ops clean: uncommitted work of {did}"
-    return run_git([*_IDENT, "commit-tree", tree, "-p", head, "-m", msg], worktree)
+    title = f"agent-ops clean: uncommitted work of {did}"
+    args = [*_IDENT, "commit-tree", tree, "-p", head, "-m", title]
+    if listed := saved_list(worktree):
+        args += ["-m", listed]
+    return run_git(args, worktree)
+
+
+def saved_note(repo: str, ref: str) -> str:
+    """The ignored files ``ref`` holds, as a sentence for a notice."""
+    body = run_git(["log", "-1", "--format=%b", ref], repo) if ref else None
+    return (
+        f" {body}."
+        if body and body.startswith(("Including ignored", "Skipped ignored"))
+        else ""
+    )
+
+
+def beyond_head(rec: DispatchWorktree, state: WorkState | None) -> bool:
+    """True when the tree holds more than the commit it is on, ignored files too."""
+    if state is None:
+        return False
+    return run_git(["rev-parse", f"{state.head}^{{tree}}"], rec.repo) != state.tree
 
 
 def holds(

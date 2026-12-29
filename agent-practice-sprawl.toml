@@ -7107,18 +7107,6 @@ may_import = [
 consumers = ["agent_ops.clean_stale_kept"]
 
 [[module]]
-name = "tests.cleanup-guard"
-paths = [
-]
-budget_lines = 420
-reason = "Account separately for cleanup race regressions; the existing cleanup test charters have no room. Budget is the measured size plus about 15%."
-owns = "Regression coverage that sweeps keep batch members and changed or claimed work."
-capabilities = [
-]
-may_import = []
-consumers = []
-
-[[module]]
 name = "agent_ops.clean_stale_kept"
 paths = ["plugin/scripts/agent_ops/clean_stale_kept.py"]
 tests = ["plugin/tests/test_clean_stale_kept.py"]
@@ -7155,18 +7143,6 @@ may_import = [
     "agent_ops.tools",
 ]
 consumers = ["agent_ops.clean_stale_kept"]
-
-[[module]]
-name = "tests.cleanup-kept"
-paths = [
-]
-budget_lines = 545
-reason = "Account separately for retry, nested repository and lock regressions; tests.cleanup-guard has no room. Budget is the measured size plus about 15%."
-owns = "Regression coverage for kept worktree retries, nested repositories, run batch members and removal locks."
-capabilities = [
-]
-may_import = []
-consumers = []
 
 [[module]]
 name = "agent_ops.clean_idle"
@@ -8778,3 +8754,49 @@ consumers = [
     "agent_ops.oversee",
 ]
 public = ["plugin/scripts/agent_ops/workshop_health.py"]
+
+[[module]]
+name = "agent_ops.clean_caches"
+paths = ["plugin/scripts/agent_ops/clean_caches.py"]
+tests = [
+    "plugin/tests/test_clean_stale_kept.py",
+]
+budget_lines = 97
+reason = "The cache rules do not fit clean_ignored under the file-complexity limit. This is new allowance, not moved from another charter: clean_caches 97, clean_ignored 142 and clean_stale_report 65 are 304 new lines."
+owns = "Rules over ignored files: which a tool writes again, and which are largest."
+capabilities = []
+may_import = []
+consumers = [
+    "agent_ops.clean_ignored",
+]
+
+[[module]]
+name = "agent_ops.clean_ignored"
+paths = ["plugin/scripts/agent_ops/clean_ignored.py"]
+tests = [
+    "plugin/tests/test_clean_stale_kept.py",
+]
+budget_lines = 142
+reason = "Listing ignored files does not fit the archive step under the file-complexity limit. This is new allowance, not moved from another charter: clean_caches 97, clean_ignored 142 and clean_stale_report 65 are 304 new lines."
+owns = "Deciding which ignored files an archive must hold and which keep the tree."
+capabilities = [
+    "subprocess",
+]
+may_import = [
+    "agent_ops.clean_caches",
+]
+consumers = []
+
+[[module]]
+name = "agent_ops.clean_stale_report"
+paths = ["plugin/scripts/agent_ops/clean_stale_report.py"]
+tests = [
+    "plugin/tests/test_clean_stale_guard.py",
+    "plugin/tests/test_clean_stale_kept.py",
+]
+budget_lines = 65
+reason = "Failure notices do not fit the stale sweep or the kept-tree retries. This is new allowance, not moved from another charter: clean_caches 97, clean_ignored 142 and clean_stale_report 65 are 304 new lines."
+owns = "Telling a lead once about a pane that cannot be closed or archived."
+capabilities = []
+may_import = []
+consumers = []

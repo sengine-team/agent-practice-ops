@@ -12,7 +12,6 @@ import logging
 import os
 from dataclasses import dataclass, field, replace
 from functools import partial
-from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -26,6 +25,7 @@ from agent_ops import (
     clean_receipt,
     clean_stale_guard,
     clean_stale_kept,
+    clean_stale_report,
     clean_stale_save,
     clean_stale_store,
     cleanup,
@@ -202,20 +202,6 @@ def _act(sweep: Sweep, plan: _Plan, hooks: ReapHooks) -> None:
 _LIVE_HOOKS = ReapHooks()
 
 
-def _report(sweep: Sweep, pid: str, exc: Exception, notify: Notify) -> None:
-    """Record a pane that failed, and tell a lead once for each reason."""
-    sweep.acc.errors.append(f"{pid}: could not close or archive: {exc}")
-    division: object = getattr(exc, "division", "")
-    why: object = getattr(exc, "reason", type(exc).__name__)
-    # The queue drops a repeated key, so a standing failure is sent once.
-    key = f"clean-reap-failed:{pid}:{sha256(str(why).encode()).hexdigest()[:16]}"
-    body = f"agent-ops clean kept the stale worker pane {pid} and its tree: {why}."
-    try:
-        _ = clean_stale_kept.send(str(division), key, body, notify)
-    except Exception:  # a failed notice must not stop the rest of the sweep
-        logging.getLogger(__name__).exception("notice for pane %s failed", pid)
-
-
 def reap_stale(
     sweep: Sweep, pane_rows: list[JsonObject], hooks: ReapHooks = _LIVE_HOOKS
 ) -> None:
@@ -231,6 +217,31 @@ def reap_stale(
             sweep.acc.dirty_lines.append(
                 "stale worker panes left to another sweep that is running"
             )
+
+
+def _close_stale(
+    sweep: Sweep,
+    row: JsonObject,
+    pid: str,
+    groups: tuple[int, ...],
+    *,
+    hooks: ReapHooks,
+) -> None:
+    """Save and close one stale pane; a failure is reported and keeps its tree."""
+    state, plan = sweep.env.hold.state_dir, None
+    try:
+        reason = sweep.acc.hold.reasons[pid]
+        if (plan := _plan(sweep, pid, reason, row)) is not None:
+            plan.groups = groups
+            _act(sweep, plan, hooks)
+            if not sweep.opts.dry_run:
+                clean_stale_report.pane_recovered(state, pid)
+    except Exception as exc:  # one tree must not stop the sweep
+        logging.getLogger(__name__).exception("closing stale pane %s failed", pid)
+        sweep.acc.errors.append(f"{pid}: could not close or archive: {exc}")
+        if not sweep.opts.dry_run:
+            send = partial(clean_stale_kept.send, notify=hooks.notify)
+            clean_stale_report.pane_failed(state, pid, exc, plan, send=send)
 
 
 def _reap(sweep: Sweep, pane_rows: list[JsonObject], hooks: ReapHooks) -> None:
@@ -259,12 +270,6 @@ def _reap(sweep: Sweep, pane_rows: list[JsonObject], hooks: ReapHooks) -> None:
         nxt[pid] = since = seen.get(pid, now)
         if now - since < clean_orphans.STALE_AGENT_SECONDS:
             continue
-        try:
-            if (plan := _plan(sweep, pid, reason, row)) is not None:
-                plan.groups = procs.orphan_groups
-                _act(sweep, plan, hooks)
-        except Exception as exc:  # one tree must not stop the sweep
-            logging.getLogger(__name__).exception("closing stale pane %s failed", pid)
-            _report(sweep, pid, exc, hooks.notify)
+        _close_stale(sweep, row, pid, procs.orphan_groups, hooks=hooks)
     if not sweep.opts.dry_run:
         clean_orphans.save_tracker(sd, nxt, now)

@@ -252,7 +252,8 @@ def test_a_folder_that_vanishes_during_the_walk_is_ignored(
     scandir = os.scandir
 
     def vanishing(path: str) -> object:
-        if Path(path) == gone:
+        if Path(path) == gone and gone.is_dir():
+            gone.rmdir()
             raise FileNotFoundError(path)
         return scandir(path)
 

@@ -1,7 +1,6 @@
 """Track worktrees whose pane is being closed, and tell the lead once.
 
-An entry is stored before the close. It is retried only while a lingering
-process was the sole blocker and nothing else has changed.
+A kept entry is retried only while a lingering process was the sole blocker.
 """
 
 from __future__ import annotations
@@ -29,7 +28,6 @@ if TYPE_CHECKING:
 
     type Notify = Callable[[str, str, str], object]
 
-_DAMAGED = "clean-damaged-briefs.json"
 _FAILED = "clean-retry-errors.json"
 
 
@@ -107,6 +105,7 @@ def report_removed(
     body = (
         f"agent-ops clean {how}. Work saved at {item.ref} in {rec.repo}; restore "
         f"with `git -C {rec.repo} worktree add <dir> {item.ref}`."
+        f"{clean_archive.saved_note(rec.repo, item.ref)}"
     )
     item = replace(
         item,
@@ -123,7 +122,8 @@ def _retry_one(
     """Remove an unchanged tree; anything but a lingering process ends retrying."""
     now = clean_archive.work_state(rec)
     if now is None or item.saved is None:
-        why = f"kept {rec.worktree}: its state cannot be read"
+        note = clean_archive.unsaved_note(rec.worktree)
+        why = f"kept {rec.worktree}: its state cannot be read{note}"
     elif now != item.saved:
         found = clean_stale_save.save(sweep.git, rec, sweep.now)
         item = replace(item, ref="" if found is None else found.ref)
@@ -204,4 +204,4 @@ def alert_damaged_briefs(state_dir: Path, notify: Notify) -> None:
         )
         for path in cleanup_events.damaged_briefs(state_dir)
     }
-    clean_stale_store.alert_once(state_dir / _DAMAGED, found, notify)
+    clean_stale_store.alert_once(state_dir / "clean-damaged-briefs.json", found, notify)
