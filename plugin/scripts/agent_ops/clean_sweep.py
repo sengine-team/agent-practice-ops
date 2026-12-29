@@ -81,9 +81,11 @@ class SweepAcc:
     hold: clean_hold.HoldTally = field(default_factory=clean_hold.HoldTally)
     pending: list[PendingClose] = field(default_factory=list)
     dirty_lines: list[str] = field(default_factory=list)
+    pane_only: dict[str, str] = field(default_factory=dict[str, str])
 
     def merge(self, other: SweepAcc) -> None:
         self.closed.update(other.closed)
+        self.pane_only.update(other.pane_only)
         self.errors.extend(other.errors)
         self.next_tracked.update(other.next_tracked)
         self.dirty_lines.extend(other.dirty_lines)

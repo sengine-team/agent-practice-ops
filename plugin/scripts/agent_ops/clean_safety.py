@@ -2,49 +2,22 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import (
     clean_checkout,
     clean_idle,
     clean_receipt,
-    clean_sessions,
     clean_synthetic,
     clean_wait,
 )
 from agent_ops.clean_idle_store import field
+from agent_ops.clean_pane_identity import read_only_repo
 
 if TYPE_CHECKING:
-    from agent_ops.clean_idle_store import IdleContext
     from agent_ops.clean_sweep import Sweep
     from agent_ops.dispatch_worktree import DispatchWorktree
     from agent_ops.jsontypes import JsonObject
-
-
-def _read_only_repo(ctx: IdleContext, row: JsonObject, agent: JsonObject | None) -> str:
-    pid = field(row, "pane_id")
-    did = ctx.dispatch_by_pane.get(pid, "")
-    if not did or Path(did).name != did:
-        return ""
-    path = ctx.state_dir / "dispatches" / f"{did}.json"
-    try:
-        launch = clean_sessions.read_obj(path)
-    except UnicodeError:
-        return ""
-    if launch is None:
-        return ""
-    who = field(agent, "name") or field(row, "name")
-    bound = launch.get("dispatch_id") == did and launch.get("pane") == pid
-    local = launch.get("machine", "") in ("", "local")
-    matches_agent = not who or launch.get("agent") == who
-    read_only = (
-        launch.get("mode") in ("review", "investigate")
-        and launch.get("write_paths") == []
-    )
-    if bound and local and matches_agent and read_only:
-        return field(launch, "repo")
-    return ""
 
 
 def _dispatch_reason(sweep: Sweep, rec: DispatchWorktree, pid: str) -> str:
@@ -82,7 +55,7 @@ def refusal(
     )
     if not dirty:
         return ""
-    repo = _read_only_repo(ctx, row, agent) if rec is None else ""
+    repo = read_only_repo(ctx, row, agent) if rec is None else ""
     if repo and clean_checkout.primary_checkout(git, repo, cwds):
         return ""
     return "uncommitted worktree changes"

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import tempfile
 from contextlib import nullcontext
 from dataclasses import dataclass
@@ -7,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import dispatch_worktree, runs
-from agent_ops.jsontypes import loads_object
+from agent_ops.jsontypes import is_list, loads_object
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -75,6 +76,17 @@ def prune_events(path: Path, cutoff: float, *, apply: bool) -> StateCleanup:
                 if staging_path is not None:
                     staging_path.unlink(missing_ok=True)
             return StateCleanup(removed)
+
+
+def briefs_readable(state: Path) -> bool:
+    """False when any brief file is not a JSON list, so open briefs are unknown."""
+    for path in (state / "briefs").glob("*.json"):
+        try:
+            if not is_list(json.loads(path.read_text(encoding="utf-8"))):
+                return False
+        except (OSError, ValueError):
+            return False
+    return True
 
 
 def waiting_dispatch_ids(state: Path) -> frozenset[str]:

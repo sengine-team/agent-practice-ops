@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import (
+    cleanup_events,
     cleanup_gone,
     cleanup_live,
     cleanup_reaper,
@@ -180,7 +181,10 @@ def _reap_worktrees_pass(
     cleanup_worktrees.WorktreeCleanup, tuple[str, ...], cleanup_gone.GoneRecords
 ]:
     wt_cls = cleanup_worktrees.WorktreeCleanup
-    if not _store_ok(state / "dispatch-worktrees.json"):
+    if not (
+        _store_ok(state / "dispatch-worktrees.json")
+        and cleanup_events.briefs_readable(state)
+    ):
         return wt_cls(refused=("store unreadable",)), (), cleanup_gone.GoneRecords()
     live = _resolve_live_herdr(cfg)
     if live is None:
