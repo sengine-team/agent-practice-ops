@@ -22,6 +22,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
 NOT_FOUND = 127
+LOST_OUTPUT = 125
+"""The program ran, but its output could not be read."""
 TIMED_OUT = 124
 COMMAND_TIMEOUT = ContextVar("command_timeout", default=float("inf"))
 COMMAND_SECONDS = 120.0  # `herdr agent start` waits up to 30 s for the agent
@@ -71,6 +73,10 @@ def _run_in_group(
                 os.killpg(proc.pid, signal.SIGKILL)
             proc.communicate()
             raise
+        except (OSError, UnicodeError) as exc:
+            with suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGKILL)
+            return CommandResult(LOST_OUTPUT, "", f"{argv[0]}: {exc}")
     if isinstance(stdout, bytes):
         return CommandResult(proc.returncode, "", os.fsdecode(stderr), stdout)
     return CommandResult(proc.returncode, stdout, stderr)

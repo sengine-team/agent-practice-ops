@@ -135,6 +135,7 @@ def launch_one(
     if result is not None and result.queued:
         return _waiting(claimed, now, result.policy_note)
     if _interrupted_release(claimed, release, result, error):
+        store.unclaim_unstarted(claimed.id, os.getpid(), now, result)
         return "failed"
     _record_launch(claimed, result, error)
     return _announce_launch(

@@ -184,6 +184,27 @@ def list_oversee_panes(herdr: Runner, ws_id: str) -> list[str]:
     ]
 
 
+# Herdr's ``validate_agent_prompt`` returns these before it touches the pane.
+_REFUSED_BEFORE_TYPING = frozenset(
+    {
+        "empty_agent_prompt",
+        "agent_blocked",
+        "agent_not_ready",
+        "agent_not_found",
+        "agent_target_ambiguous",
+    }
+)
+
+
+def prompt_refused(error: str) -> bool:
+    """Whether a ``prompt_agent`` error proves that nothing was typed."""
+    if error.startswith("herdr agent prompt failed (127)"):
+        return True
+    reply = loads_object(error.partition("): ")[2])
+    body = None if reply is None else reply.get("error")
+    return isinstance(body, JsonObject) and body.get("code") in _REFUSED_BEFORE_TYPING
+
+
 def prompt_agent(herdr: Runner, name: str, text: str) -> str:
     """Send ``text`` to ``name`` via ``herdr agent prompt``; empty on success."""
     sent = herdr(["agent", "prompt", name, text])
