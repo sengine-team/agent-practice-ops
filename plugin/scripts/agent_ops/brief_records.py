@@ -28,17 +28,6 @@ from agent_ops.brief_codec import parse_severity_filter as parse_severity_filter
 from agent_ops.brief_codec import stop_summary as stop_summary
 
 
-def filter_briefs(
-    items: list[Brief], status: str, severities: frozenset[str]
-) -> list[Brief]:
-    return [
-        item
-        for item in items
-        if status in ("all", item.status)
-        and (not severities or item.severity in severities)
-    ]
-
-
 def resolve_heartbeats(items: list[Brief], result: Brief) -> list[Brief]:
     return [
         replace(b, resolved=result.created)
