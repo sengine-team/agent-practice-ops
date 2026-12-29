@@ -200,22 +200,21 @@ Python 3 in the Agent Ops plugin, checked with ruff, basedpyright strict and pyt
 | New external services or daemons | 0 | 0 | 0 | None. |
 | New protocols or wire formats | 0 | 0 | 0 | Reuses the existing `ready-work:<div>:<fp>` key. |
 | New abstraction layers or wrappers around a framework | 0 | 0 | 0 | One property on `Brief`. |
-| New lines | 250 | Measured at implementation | 0 | About 80 source and 170 test lines. |
+| New lines | 250 | 591 | 341 | 232 source and 359 test lines. Archive reading, damaged-archive handling and their tests were added in review. |
 
-The `New lines` row is out of date. The build added 590 lines under `plugin/`, 231 of source
-and 359 of tests, against a budget of 250. The approval below covers the new module only.
-Nobody has approved the line count.
+The approval line below covers the new module only. The owner's ruling does not mention line
+counts, and the owner has not approved the extra 341 lines. The independent reviewer judged the
+size justified, and the coordinator accepted it on that advice.
 
 Owner approved over-budget items: 2026-12-14: "new modules, if expert recommends, just DO THEM. I shouldn't have to approve things unless it's *creative direction* or non-preapproved installs/external *release* (push is fine)"
 
 The owner did not review this item personally. The line above quotes the owner's standing
 ruling `b-20261215-0019-6c56`, recorded in the `narrow-owner-gate-and-new-modules` decision:
 expert-recommended modules go ahead without asking. Under it, an independent reviewer on
-2026-12-28 recommended `ready_work_receipts.py` and approved the four charter findings under
-digest `76e388b73d26`.
-
-That digest no longer matches. The `agent_ops.garden_prune` to `agent_ops.briefs` edge, added
-after the review, changes it and adds three charter findings. The review did not cover them.
+2026-12-28 recommended `ready_work_receipts.py`. The same reviewer's second pass, on
+`7579a5c`, approved all seven charter findings under digest `1b908f1b9315`. Four extend the
+module's existing imports to the new file. Three add the `agent_ops.garden_prune` to
+`agent_ops.briefs` edge.
 
 ## Library search
 
