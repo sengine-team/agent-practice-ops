@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_ops import clean_archive, clean_receipt
+from agent_ops import clean_archive
 
 if TYPE_CHECKING:
     from agent_ops.commands import Runner
@@ -21,13 +21,10 @@ class Saved:
     note: str
 
 
-def _landed(git: Runner, rec: DispatchWorktree) -> tuple[bool, bool]:
-    dirty = clean_receipt.worktree_is_dirty(git, rec.worktree)
-    return dirty, not dirty and clean_archive.patch_equivalent(git, rec)
-
-
 def preview(git: Runner, rec: DispatchWorktree) -> str:
-    if _landed(git, rec)[1]:
+    if (state := clean_archive.work_state(rec)) is None:
+        return f"would keep the tree{clean_archive.unsaved_note(rec.worktree)}"
+    if clean_archive.landed(git, rec, state)[1]:
         return "branch patch-equivalent to the integration branch"
     return "would archive under refs/archive/"
 
@@ -41,9 +38,7 @@ def save(
     """Archive unlanded work, or reuse ``prior``'s ref; None when it cannot."""
     # Read before saving, so any later edit differs from what was saved.
     state = clean_archive.work_state(rec)
-    dirty, landed = _landed(git, rec)
-    if clean_archive.beyond_head(rec, state):  # ignored files are not in status
-        dirty, landed = True, False
+    dirty, landed = clean_archive.landed(git, rec, state)
     if landed:
         return Saved(state, "", "branch patch-equivalent to the integration branch")
     ref, saved = prior

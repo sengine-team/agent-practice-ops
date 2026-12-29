@@ -1,4 +1,4 @@
-"""Word the stale sweep's alerts, and tell a lead once about a failing pane."""
+"""Tell a lead once about a pane the stale sweep cannot close or archive."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from hashlib import sha256
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable
     from pathlib import Path
 
     type Send = Callable[[str, str, str], bool]
@@ -32,18 +32,6 @@ class Attempt(Protocol):
 
     @property
     def rec(self) -> Dispatch | None: ...
-
-
-def damaged_brief_alerts(paths: Iterable[Path]) -> dict[str, str]:
-    """One alert for each damaged brief file, which stops worktree cleanup."""
-    return {
-        f"briefs-damaged:{path}": (
-            f"agent-ops clean cannot read the brief file {path} "
-            f"(changed {path.stat().st_mtime_ns}). No worktree is removed on "
-            "this machine until it is repaired."
-        )
-        for path in paths
-    }
 
 
 def _stable(exc: Exception) -> str:

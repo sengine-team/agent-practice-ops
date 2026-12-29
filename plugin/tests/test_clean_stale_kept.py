@@ -13,12 +13,13 @@ from agent_ops import (
     clean_archive,
     clean_orphans,
     clean_stale_reap,
+    clean_stale_save,
     clean_stale_store,
     dispatch_worktree,
     dispatch_worktree_finish,
     merge_holds,
 )
-from agent_ops.commands import TIMED_OUT, CommandResult
+from agent_ops.commands import TIMED_OUT, CommandResult, make_runner
 from test_clean_stale_reap import (
     DID,
     Herdr,
@@ -898,3 +899,103 @@ def test_a_folder_that_vanishes_once_is_walked_again(
     monkeypatch.setattr("os.walk", walk)
     assert not dispatch_worktree_finish.holds_nested_repo(tmp_path)
     assert len(calls) == len(("first", "again"))
+
+
+_TAG = "Signature: 8a477f597d28d172789f06886806bc55\n# cache\n"
+
+
+def _ignored(rig: Rig, files: dict[str, str]) -> None:
+    """Write files that the repository ignores and never tracked."""
+    exclude = rig.repo / ".git" / "info" / "exclude"
+    _ = exclude.write_text("".join(f"/{n}\n" for n in files), encoding="utf-8")
+    for name, text in files.items():
+        (rig.wt / name).parent.mkdir(parents=True, exist_ok=True)
+        _ = (rig.wt / name).write_text(text, encoding="utf-8")
+
+
+def test_known_caches_and_tagged_folders_are_not_archived(rig: Rig) -> None:
+    skipped = [
+        ".agent-practice-docs/index.db",
+        ".agent-practice-docs/index.db.build-lock.sqlite",
+        ".agent-practice-docs/session-start-sha",
+        ".agent-practice-docs/session-baseline.json",
+        ".docgraph/index.db",
+        ".pnpm-store/v3/a",
+        ".ci-cache/a",
+        ".complexipy_cache/a",
+        ".uv-proof-cache/a",
+    ]
+    files = dict.fromkeys(skipped, "cache")
+    files |= {"tagged/CACHEDIR.TAG": _TAG, "tagged/deep/a": "cache"}
+    saved = [
+        ".superpowers/notes.md",
+        ".agent-practice-docs/operations/cleanup-1.json",
+        ".agent-practice-docs/memory-promotion-state/locators/a",
+        "untagged/CACHEDIR.TAG",
+        "untagged/a",
+    ]
+    _ignored(rig, files | dict.fromkeys(saved, "work"))
+    assert rig.close() == []
+    names = _tree_names(rig).splitlines()
+    assert set(saved) <= set(names)
+    assert not set(files) & set(names)
+
+
+def test_more_ignored_files_than_the_cap_keep_the_tree_and_report_once(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("agent_ops.clean_ignored.FILES", 3)
+    _ignored(rig, {f"many/{n}": "x" for n in range(4)})
+    for _ in range(4):
+        _sweep(rig)
+    assert rig.wt.is_dir()
+    [(_, _, body)] = rig.hooks.notices
+    assert "many/" in body
+
+
+def test_an_over_limit_notice_names_the_largest_folders(rig: Rig) -> None:
+    files = {f"small{n:02}": "x" for n in range(60)}
+    _ignored(rig, files | {"zz/huge": "x" * 10_000_001})
+    _sweep(rig)
+    _sweep(rig)
+    [(_, _, body)] = rig.hooks.notices
+    assert "zz/" in body
+    assert "small59" not in body
+
+
+@pytest.mark.parametrize("ignored", [True, False])
+def test_an_unreadable_file_is_named(rig: Rig, *, ignored: bool) -> None:
+    if ignored:
+        _ignored(rig, {"locked": "x"})
+    else:
+        _ = (rig.wt / "locked").write_text("x", encoding="utf-8")
+    (rig.wt / "locked").chmod(0)
+    _sweep(rig)
+    _sweep(rig)
+    assert rig.wt.is_dir()
+    [(_, _, body)] = rig.hooks.notices
+    assert "cannot read locked" in body
+
+
+def test_skipped_build_folders_are_named_in_the_archive_notice(rig: Rig) -> None:
+    _ignored(rig, {"build/hand.txt": "x", "sub/dist/hand.txt": "x", ".cache/a": "x"})
+    assert rig.close() == []
+    assert "Skipped ignored folders: build/, sub/dist/." in _bodies(rig)
+
+
+@pytest.mark.parametrize(
+    ("files", "expected"),
+    [
+        ({}, "patch-equivalent"),
+        ({".env": "secret"}, "would archive"),
+        ({"huge": "x" * 10_000_001}, "would keep the tree"),
+    ],
+)
+def test_preview_says_what_the_real_run_would_do(
+    rig: Rig, files: dict[str, str], expected: str
+) -> None:
+    _ = git(rig.wt, "checkout", "-q", "a.txt")
+    (rig.wt / "new.txt").unlink()
+    _ignored(rig, files)
+    rec = dispatch_worktree.load_worktrees(rig.state)[0]
+    assert expected in clean_stale_save.preview(make_runner("git"), rec)

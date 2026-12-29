@@ -9,7 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops.clean_ignored import add_forced, saved_list
+from agent_ops import clean_receipt
+from agent_ops.clean_ignored import add_ignored, saved_list
 from agent_ops.clean_ignored import unsaved_note as unsaved_note
 from agent_ops.dispatch_worktree import integration_branch
 
@@ -53,7 +54,7 @@ def _tree(worktree: str, head: str) -> str | None:
         steps = (["read-tree", head], ["add", "-A", "--", "."])
         if any(run_git(step, worktree, env) is None for step in steps):
             return None
-        if not add_forced(worktree, env):
+        if not add_ignored(worktree, env):
             return None
         return run_git(["write-tree"], worktree, env)
 
@@ -83,6 +84,16 @@ def work_state(rec: DispatchWorktree) -> WorkState | None:
     return WorkState(ref, head, tip, tree, status)
 
 
+def landed(
+    git: Runner, rec: DispatchWorktree, state: WorkState | None
+) -> tuple[bool, bool]:
+    """Whether the tree holds unsaved work, and whether its branch already landed."""
+    if beyond_head(rec, state):  # ignored files are not in status
+        return True, False
+    dirty = clean_receipt.worktree_is_dirty(git, rec.worktree)
+    return dirty, not dirty and patch_equivalent(git, rec)
+
+
 def _snapshot(worktree: str, did: str) -> str | None:
     """Commit the worktree's tracked and untracked changes without touching it."""
     head = run_git(["rev-parse", "--verify", "HEAD"], worktree)
@@ -101,7 +112,11 @@ def _snapshot(worktree: str, did: str) -> str | None:
 def saved_note(repo: str, ref: str) -> str:
     """The ignored files ``ref`` holds, as a sentence for a notice."""
     body = run_git(["log", "-1", "--format=%b", ref], repo) if ref else None
-    return f" {body}." if body and body.startswith("Including ignored files") else ""
+    return (
+        f" {body}."
+        if body and body.startswith(("Including ignored", "Skipped ignored"))
+        else ""
+    )
 
 
 def beyond_head(rec: DispatchWorktree, state: WorkState | None) -> bool:

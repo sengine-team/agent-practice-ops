@@ -250,12 +250,7 @@ def _reap(sweep: Sweep, pane_rows: list[JsonObject], hooks: ReapHooks) -> None:
     seen, nxt = clean_orphans.load_tracker(sd), dict[str, float]()
     if not sweep.opts.dry_run:  # retry what an earlier sweep kept
         hold = sweep.env.hold
-        found = cleanup_events.damaged_briefs(hold.state_dir)
-        clean_stale_store.alert_once(
-            hold.state_dir / "clean-damaged-briefs.json",
-            clean_stale_report.damaged_brief_alerts(found),
-            hooks.notify,
-        )
+        clean_stale_kept.alert_damaged_briefs(hold.state_dir, hooks.notify)
         sweeper = clean_stale_kept.Sweeper(
             hold.state_dir,
             hold.git,

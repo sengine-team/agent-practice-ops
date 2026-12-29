@@ -5,39 +5,25 @@ from __future__ import annotations
 import os
 import subprocess
 from pathlib import Path
+from typing import NamedTuple
 
-# Ignored folders and files that a build or tool writes again.
-_CACHE_DIRS = frozenset(
-    {
-        ".basedpyright",
-        ".cache",
-        ".gradle",
-        ".hypothesis",
-        ".import_linter_cache",
-        ".mypy_cache",
-        ".next",
-        ".nox",
-        ".parcel-cache",
-        ".pytest_cache",
-        ".ruff_cache",
-        ".tox",
-        ".turbo",
-        ".uv-cache",
-        ".venv",
-        "__pycache__",
-        "build",
-        "coverage",
-        "dist",
-        "htmlcov",
-        "node_modules",
-        "target",
-        "venv",
-    }
-)
-_CACHE_FILES = (".pyc", ".pyo", ".coverage", ".DS_Store")
-# The most that ignored, never tracked files may add to an archive ref.
+from agent_ops import clean_caches
+
+# The most that ignored, never tracked files may add to an archive ref. The
+# count keeps one sweep well inside the cleanup service's time limit.
 LIMIT = 10_000_000
+FILES = 20_000
 _NAMED = 50
+
+
+class _Found(NamedTuple):
+    """What an archive must add by name, and what stops or escapes it."""
+
+    add: list[bytes]
+    ignored: list[bytes]
+    cannot: list[bytes]
+    largest: list[bytes]
+    skipped: list[str]
 
 
 def _listed(worktree: str, *args: str) -> list[bytes] | None:
@@ -51,14 +37,6 @@ def _listed(worktree: str, *args: str) -> list[bytes] | None:
     if listed.returncode != 0:
         return None
     return [name for name in listed.stdout.split(b"\0") if name]
-
-
-def _is_cache(name: bytes) -> bool:
-    path = Path(os.fsdecode(name))
-    folders = path.parts[:-1]
-    return path.name.endswith(_CACHE_FILES) or any(
-        part in _CACHE_DIRS or part.endswith(".egg-info") for part in folders
-    )
 
 
 def _tracked(
@@ -88,20 +66,32 @@ def _tracked(
     return add, cannot
 
 
-def _untracked(root: Path, names: list[bytes]) -> tuple[list[bytes], list[bytes]]:
-    """Ignored files never tracked, outside caches: to add, or too big to add."""
-    # git names a nested repository as a folder; that check keeps the tree.
-    kept = [n for n in names if not n.endswith(b"/") and not _is_cache(n)]
-    if sum((root / os.fsdecode(n)).lstat().st_size for n in kept) > LIMIT:
-        return [], kept
-    return kept, []
+def _readable(path: Path) -> bool:
+    return path.is_symlink() or os.access(path, os.R_OK)
 
 
-def _forced(worktree: str) -> tuple[list[bytes], list[bytes], list[bytes]] | None:
-    """Tracked and untracked files to add by name, and those that cannot be.
+def _untracked(
+    root: Path, names: list[bytes]
+) -> tuple[list[bytes], list[bytes], list[str]]:
+    """Ignored files never tracked: to add, largest if over a cap, and skipped."""
+    is_cache = clean_caches.checker(root)
+    kept, skipped = list[bytes](), set[str]()
+    for name in names:
+        path = Path(os.fsdecode(name))
+        if name.endswith(b"/"):  # a nested repository; that check keeps the tree
+            continue
+        if is_cache(path):
+            skipped.add(clean_caches.named_folder(path))
+        else:
+            kept.append(name)
+    sizes = [(n, (root / os.fsdecode(n)).lstat().st_size) for n in kept]
+    over = len(kept) > FILES or sum(size for _, size in sizes) > LIMIT
+    largest = clean_caches.largest(sizes, FILES) if over else []
+    return ([] if over else kept), largest, sorted(skipped - {""})
 
-    None when git cannot list them.
-    """
+
+def _to_add(worktree: str) -> _Found | None:
+    """Sort the files an archive must add by name. None when git cannot list them."""
     ignored = ("ls-files", "-i", "--exclude-standard")
     tracked = _listed(worktree, *ignored, "-c")
     others = _listed(worktree, *ignored, "-o")
@@ -110,8 +100,8 @@ def _forced(worktree: str) -> tuple[list[bytes], list[bytes], list[bytes]] | Non
         return None
     root = Path(worktree)
     add, cannot = _tracked(root, tracked, staged)
-    extra, too_big = _untracked(root, others)
-    return add, extra, cannot + too_big
+    extra, largest, skipped = _untracked(root, others)
+    return _Found(add, extra, cannot, largest, skipped)
 
 
 def _names(found: list[bytes]) -> str:
@@ -120,38 +110,59 @@ def _names(found: list[bytes]) -> str:
     return ", ".join(shown) + more
 
 
+def _unreadable(worktree: str, ignored: list[bytes]) -> list[bytes]:
+    plain = _listed(worktree, "ls-files", "-m", "-o", "--exclude-standard") or []
+    root = Path(worktree)
+    return [n for n in plain + ignored if not _readable(root / os.fsdecode(n))]
+
+
 def unsaved_note(worktree: str) -> str:
-    """Name the ignored files that keep this tree from being archived."""
-    found = _forced(worktree)
-    if found is None or not found[2]:
+    """Name the files that keep this tree from being archived."""
+    found = _to_add(worktree)
+    if found is None:
         return ""
-    return f": cannot archive ignored files {_names(found[2])}"
+    if locked := _unreadable(worktree, found.add + found.ignored):
+        return f": cannot read {_names(locked)}"
+    if found.cannot:
+        return f": cannot archive ignored files {_names(found.cannot)}"
+    if found.largest:
+        return (
+            f": ignored files are over the limit of {LIMIT} bytes or {FILES} files; "
+            f"the largest are in {_names(found.largest)}"
+        )
+    return ""
 
 
 def saved_list(worktree: str) -> str:
-    """Name the never tracked files an archive of this tree holds."""
-    found = _forced(worktree)
-    if found is None or not found[1]:
+    """Name the never tracked files an archive holds, and folders it left out."""
+    found = _to_add(worktree)
+    if found is None:
         return ""
-    return f"Including ignored files: {_names(found[1])}"
+    lines = list[str]()
+    if found.ignored:
+        lines.append(f"Including ignored files: {_names(found.ignored)}")
+    if found.skipped:
+        lines.append(f"Skipped ignored folders: {', '.join(found.skipped)}")
+    return ". ".join(lines)
 
 
-def add_forced(worktree: str, env: dict[str, str]) -> bool:
-    """Add ignored files the index names, which ``add -A`` skips when uncommitted.
+def add_ignored(worktree: str, env: dict[str, str]) -> bool:
+    """Add ignored files by name, which ``add -A`` skips when uncommitted.
 
     Names are bytes and go to git on stdin: they need not be UTF-8, and a long
-    list does not fit on a command line. False when any cannot be added.
+    list does not fit on a command line. ``update-index`` takes each name
+    literally and, unlike ``add``, stays fast with many of them. False when any
+    cannot be added.
     """
-    found = _forced(worktree)
-    if found is None or found[2]:
+    found = _to_add(worktree)
+    if found is None or found.cannot or found.largest:
         return False
-    names = found[0] + found[1]
+    names = found.add + found.ignored
     if not names:
         return True
-    source = ["--pathspec-from-file=-", "--pathspec-file-nul"]
     added = subprocess.run(
-        ["git", "-C", worktree, "--literal-pathspecs", "add", "-f", *source],
-        input=b"\0".join(names),
+        ["git", "-C", worktree, "update-index", "--add", "-z", "--stdin"],
+        input=b"\0".join(names) + b"\0",
         capture_output=True,
         check=False,
         env=env,
