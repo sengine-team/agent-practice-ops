@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -16,15 +17,18 @@ from _dispatch_queue_helpers import result as _result
 from agent_ops import (
     briefs,
     dispatch_queue,
+    dispatch_queue_launch,
     dispatch_worker,
     divisions,
     priority,
 )
 from agent_ops import dispatch_queue_store as store
+from agent_ops.dispatch_queue_release import Release
 
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from agent_ops.dispatch_queue_launch import Launch
     from agent_ops.dispatch_worker import DispatchOptions, DispatchResult
 
 
@@ -129,8 +133,6 @@ def test_release_one_preserves_pause_and_other_queue_entries(
 
 
 def test_reset_launch_cannot_reuse_single_release() -> None:
-    from agent_ops.dispatch_queue_release import Release
-
     row = _entry("q-old", 1.0)
     _ = store.enqueue(row)
     release = Release(row, "b-approved")
@@ -138,3 +140,55 @@ def test_reset_launch_cannot_reuse_single_release() -> None:
     store.mark(row.id, launching_pid=0, launching_at=0.0)
     assert store.claim(row.id, 11, 3.0, release=release) is None
     assert store.entries() == (row,)
+
+
+@pytest.mark.parametrize(
+    ("extra", "freed"),
+    [({"error": "refused"}, True), ({"error": "lost", "pane": "w1:p1"}, False)],
+)
+def test_failed_single_release_frees_only_a_launch_that_never_started(
+    monkeypatch: pytest.MonkeyPatch, extra: dict[str, str], freed: bool
+) -> None:
+    def launch(opts: DispatchOptions, _row: store.QueuedDispatch) -> DispatchResult:
+        unlaunched = replace(_result(opts), workspace="", pane="")
+        return replace(unlaunched, **extra)
+
+    assert _release_launch(monkeypatch, launch) == "failed"
+    (row,) = store.entries()
+    assert row.launching_pid == (0 if freed else os.getpid())
+
+
+def test_failed_single_release_keeps_another_launchs_reservation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def launch(opts: DispatchOptions, row: store.QueuedDispatch) -> DispatchResult:
+        # A later process with the same PID has reserved the row since.
+        store.mark(row.id, launching_at=999.0)
+        return replace(_result(opts), workspace="", pane="", error="refused")
+
+    assert _release_launch(monkeypatch, launch) == "failed"
+    (row,) = store.entries()
+    assert (row.launching_pid, row.launching_at) == (os.getpid(), 999.0)
+
+
+@pytest.mark.parametrize("raises", [False, True])
+def test_failed_single_release_keeps_an_unproven_launch(
+    monkeypatch: pytest.MonkeyPatch, *, raises: bool
+) -> None:
+    def launch(opts: DispatchOptions, _row: store.QueuedDispatch) -> DispatchResult:
+        if raises:
+            raise ValueError("lost after the launch began")
+        unlaunched = replace(_result(opts), workspace="", pane="")
+        return replace(unlaunched, error="no brief", undelivered=True)
+
+    assert _release_launch(monkeypatch, launch) == "failed"
+    (row,) = store.entries()
+    assert row.launching_pid == os.getpid()
+
+
+def _release_launch(monkeypatch: pytest.MonkeyPatch, launch: Launch) -> str:
+    _ = store.enqueue(_entry("q-1", 2.0))
+    (row,) = store.entries()
+    monkeypatch.setattr(dispatch_queue_launch, "_permitted", lambda *_a: True)
+    release = Release(row, "b-1")
+    return dispatch_queue_launch.launch_one(row, _perm, launch, 50.0, release=release)

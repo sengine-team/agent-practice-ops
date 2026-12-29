@@ -47,7 +47,10 @@ RETRY_BUDGET_SPENT = "retry-budget-spent"
 
 def allowed(old: State, new: State) -> bool:
     """Whether the transition table permits ``old`` -> ``new``."""
-    if new in {"acknowledged", "failed"}:
+    if new == "acknowledged":
+        # A failed notice was never read, so its receiver may still retire it.
+        return old in OPEN_STATES or old == "failed"
+    if new == "failed":
         return old in OPEN_STATES
     return (old, new) in _STEPS
 

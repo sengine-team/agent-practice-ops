@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 from agent_ops import (
@@ -16,7 +17,12 @@ from agent_ops import dispatch_worktree_store as _store
 from agent_ops.commands import make_runner
 from agent_ops.dispatch_worktree_store import DispatchWorktree, dispatch_lock
 from agent_ops.dispatch_worktree_target import commit_refusal, gate_readiness
-from agent_ops.integration import INTEGRATION_FILE, integrator_worktree, recorded_base
+from agent_ops.integration import (
+    INTEGRATION_FILE,
+    IntegrationError,
+    integrator_worktree,
+    recorded_base,
+)
 from agent_ops.integration import integration_branch as run_branch
 from agent_ops.runs import all_runs
 
@@ -66,3 +72,20 @@ def register_ready_runs(now: float) -> None:
                 register_completed_run(Path(run.units_repo), run.id, now)
             except divisions.StateReadError as exc:
                 briefs.report_unreadable(exc)
+            except (IntegrationError, OSError, ValueError) as exc:
+                _report(run.id, exc)
+
+
+def _report(run_id: str, error: Exception) -> None:
+    summary = f"{run_id}: {error}"
+    _ = sys.stderr.write(f"agent-ops: batch registration failed for {summary}\n")
+    item = briefs.BriefInput(
+        divisions.OVERSEE_DIVISION,
+        f"Run {run_id} could not be registered for its batch",
+        summary,
+        severity="blocker",
+    )
+    try:
+        _ = briefs.add_brief(item, reuse_open=True)
+    except divisions.StateReadError as exc:
+        briefs.report_unreadable(exc)

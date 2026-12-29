@@ -72,6 +72,9 @@ def deliver_held(scope: str, now: float) -> int:
             continue
         if current.state in {"delivered", "expired"}:
             _out(finding(current))
+        elif current.status == "uncertain":
+            _err(finding(current))
+            failed = True
         elif current.state == "failed":
             _err(f"message: failed {rec.id} — {rec.target}: {current.detail}")
             failed = True
@@ -159,9 +162,10 @@ def _scan_errors(root: Path | None) -> tuple[str, ...]:
 def finding(receipt: MessageReceipt) -> str:
     age = "stale" if receipts.undelivered(receipt) else receipt.state
     prio = f" [{receipt.priority.upper()}]" if receipt.priority != "normal" else ""
+    note = " (arrival uncertain, not resent)" if receipt.status == "uncertain" else ""
     return (
         f"message: {age} [{receipt.division}]{prio} {receipt.id} — "
-        f"{receipt.target} {receipt.subject}"
+        f"{receipt.target} {receipt.subject}{note}"
     )
 
 

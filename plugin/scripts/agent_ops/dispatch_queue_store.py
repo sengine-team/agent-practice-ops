@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from agent_ops.dispatch_queue_rows import QueuedDispatch as QueuedDispatch
 from agent_ops.dispatch_queue_rows import aged as aged
@@ -87,6 +87,40 @@ def claim(
         queue[index] = replace(row, launching_pid=pid, launching_at=now)
         _write(path, queue, launches, admissions)
         return row
+
+
+class _Launched(Protocol):
+    @property
+    def error(self) -> str: ...
+    @property
+    def undelivered(self) -> bool: ...
+    @property
+    def dispatch_id(self) -> str: ...
+    @property
+    def pane(self) -> str: ...
+
+
+def unclaim_unstarted(
+    entry_id: str, pid: int, at: float, result: _Launched | None
+) -> None:
+    """Free ``claim``'s reservation after a returned refusal with no dispatch or pane.
+
+    A raised launch proves nothing. ``at`` guards against a reused PID.
+    """
+    if result is None or not result.error or result.undelivered:
+        return
+    if result.dispatch_id or result.pane:
+        return
+
+    def change(queue: list[QueuedDispatch]) -> list[QueuedDispatch]:
+        return [
+            replace(row, launching_pid=0, launching_at=0.0)
+            if (row.id, row.launching_pid, row.launching_at) == (entry_id, pid, at)
+            else row
+            for row in queue
+        ]
+
+    _update(change)
 
 
 def reserve_launch(now: float, window_s: float, admit: Callable[[int], bool]) -> bool:

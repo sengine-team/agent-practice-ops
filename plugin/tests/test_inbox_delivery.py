@@ -59,6 +59,7 @@ def test_transition_table(old: ledger.State, new: ledger.State) -> None:
         ("offered", "unknown"),
         ("accepted", "unknown"),
         ("unknown", "offered"),
+        ("failed", "acknowledged"),
     } | {(s, t) for s in OPEN_STATES for t in ("acknowledged", "failed")}
     assert ledger.allowed(old, new) is ((old, new) in expected)
 

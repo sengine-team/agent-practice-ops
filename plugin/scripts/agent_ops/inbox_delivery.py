@@ -75,7 +75,6 @@ def bind_session(
     state_dir: Path | None = None,
 ) -> Session:
     """Bind ``session_id`` to the queue, minting the next generation for a new session."""
-    superseded: list[str] = []
     now = time.time()
     with _edit(queue, state_dir) as ledger:
         bound = ledger.sessions.get(session_id)
@@ -86,7 +85,6 @@ def bind_session(
             for item in ledger.messages.values():
                 if item.session is not None and item.state in OPEN_STATES:
                     _ = _apply(ledger, item.id, "failed", now, GENERATION_MISMATCH)
-                    superseded.append(item.id)
         elif bound.host != host or ledger.current() != Session(
             bound.host, session_id, bound.generation
         ):
@@ -97,6 +95,12 @@ def bind_session(
             bound = replace(bound, enrolled=enrolled)
         ledger.sessions[session_id] = bound
         session = Session(bound.host, session_id, bound.generation)
+        # Includes notices an interrupted earlier bind retired but left open.
+        superseded = [
+            item.id
+            for item in ledger.messages.values()
+            if item.state == "failed" and item.detail == GENERATION_MISMATCH
+        ]
     for message_id in superseded:
         _ = handoff_store.mark_done(message_id, now=now)
     return session
@@ -187,12 +191,12 @@ def receive(item: Handoff, session_id: str, *, now: float) -> Handoff | None:
         notice = ledger.messages.get(item.id)
         if notice is not None and notice.state != "acknowledged":
             current = ledger.current()
+            # A failed notice may name a retired session; the current one takes it over.
             if (
                 current is None
-                or current != notice.session
                 or current.session_id != session_id
                 or current.host != "claude"
-                or notice.state not in OPEN_STATES
+                or (notice.state != "failed" and current != notice.session)
             ):
                 raise LedgerError(
                     "Only the bound Claude receiver can acknowledge this notice."
@@ -202,7 +206,7 @@ def receive(item: Handoff, session_id: str, *, now: float) -> Handoff | None:
             saved is not None
             and saved.delivered is not None
             and notice is not None
-            and notice.state in OPEN_STATES
+            and notice.state != "acknowledged"
         ):
             _ = _apply(ledger, item.id, "acknowledged", now)
         return saved
