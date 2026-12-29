@@ -379,7 +379,7 @@ def test_tick_keeps_kind_from_start(
     eff = kind or ("codex" if override else "claude")
     assert start[3:5] == ["--kind", eff]
     assert all(call[:1] == ["status"] for call in qcalls)
-    fb = "sonnet" if configured_tier else "claude-opus-5-5"
+    fb = "sonnet" if configured_tier else "claude-opus-5-6"
     exp = model or {
         "codex": "gpt-6.2-sol",
         "agy": quota_select.WORKER_AGY_MODEL,

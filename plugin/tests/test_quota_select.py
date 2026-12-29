@@ -44,7 +44,7 @@ def _fake_herdr(agents: list[dict[str, object]], calls: list[list[str]] | None =
 _CODEX_SOL_MED = ("-m", "gpt-6.2-sol", "-c", "model_reasoning_effort=medium")
 _CODEX_SOL_LOW = (*_CODEX_SOL_MED[:-1], "model_reasoning_effort=low")
 _CODEX_SOL_HIGH = (*_CODEX_SOL_MED[:-1], "model_reasoning_effort=high")
-_CLAUDE_OPUS_LOW = ("--model", "claude-opus-5-5", "--effort", "low")
+_CLAUDE_OPUS_LOW = ("--model", "claude-opus-5-6", "--effort", "low")
 _GROK_WORKER = (
     "--model",
     "grok-4.7[fast=false,context=500k]",
@@ -60,7 +60,7 @@ _GROK_HIGH = ("--model", "grok-4.7", "--reasoning-effort", "high")
         ("codex", "gpt-6.2-sol", "high", _CODEX_SOL_HIGH, _CODEX_SOL_LOW),
         ("codex", None, None, _CODEX_SOL_MED, _CODEX_SOL_LOW),
         ("codex", None, "high", _CODEX_SOL_HIGH, _CODEX_SOL_LOW),
-        ("claude", "claude-opus-5-5", "low", _CLAUDE_OPUS_LOW, _CLAUDE_OPUS_LOW),
+        ("claude", "claude-opus-5-6", "low", _CLAUDE_OPUS_LOW, _CLAUDE_OPUS_LOW),
         ("grok", "grok-4.7", None, _GROK_HIGH, _GROK_WORKER),
         ("grok", "grok-4.7", "medium", (*_GROK_HIGH[:-1], "medium"), _GROK_WORKER),
         (
