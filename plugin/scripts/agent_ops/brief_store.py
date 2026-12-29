@@ -41,6 +41,12 @@ def read_briefs(path: Path) -> list[Brief]:
     return list(filter(None, map(brief_from_json, read(path))))
 
 
+def read_briefs_for_write(path: Path) -> list[Brief]:
+    """Read a live queue that will be saved back; raise rather than lose it."""
+    rows = divisions.read_json_list_strict(path)
+    return list(filter(None, map(brief_from_json, rows)))
+
+
 def wake_brief(
     brief: Brief, *, state_dir: Path | None = None, force: bool = False
 ) -> str:
@@ -112,7 +118,7 @@ def add_brief(
             if prior is not None:
                 return prior
         else:
-            existing = read_briefs(target)
+            existing = read_briefs_for_write(target)
             created, reused = _existing(created, existing, reuse_open, merge_open)
             if reused:
                 return created

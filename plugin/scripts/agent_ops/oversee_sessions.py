@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import divisions
 from agent_ops.jsontypes import JsonObject, loads_object
+from agent_ops.state_reads import object_to_update
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -28,6 +29,10 @@ def _load_sessions(state_dir: Path | None = None) -> dict[str, dict[str, object]
         raw = loads_object(path.read_text("utf-8")) or JsonObject()
     except OSError:
         return {}
+    return _entries(raw)
+
+
+def _entries(raw: JsonObject) -> dict[str, dict[str, object]]:
     return {k: dict(v) for k, v in raw.items() if isinstance(v, JsonObject)}
 
 
@@ -74,7 +79,10 @@ def _update_session(
 ) -> None:
     path = _sessions_file(state_dir)
     with divisions.file_lock(path):
-        data = _load_sessions(state_dir)
+        # A bad file must not stop the launch or nudge that records it.
+        if (raw := object_to_update(path)) is None:
+            return
+        data = _entries(raw)
         entry = data.setdefault(label, {})
         entry.update(changes)
         if started:

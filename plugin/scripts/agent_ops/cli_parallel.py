@@ -863,19 +863,44 @@ def _ack_merged_notices() -> None:
     desk_cli.ack_merged(settled)
 
 
+def _guarded(step: Callable[[], object]) -> bool:
+    """Run one tick step; a bad state file stops that step and is reported."""
+    try:
+        _ = step()
+    except divisions.StateReadError as exc:
+        briefs.report_unreadable(exc)
+        return False
+    return True
+
+
+def _notify_stuck(results: Sequence[IntegrateResult]) -> None:
+    try:
+        desk_cli.notify_outcomes([n for r in results if (n := _dispatch_notice(r))])
+    except divisions.StateReadError:
+        desk_cli.notify_outcomes(())  # still flushes the held pointers
+        raise
+
+
 def cmd_tick_dispatches() -> int:
-    _ = list(map(out, offload_return_collect.collect()))
-    results = integrate_completed()
-    for res in results:
-        if res.recovery is not None:
-            deliver_recovery(res.recovery, _submit_batch_recovery)
-        if res.outcome == "pending" and res.brief_id:
-            out(f"Dispatch {res.dispatch_id}: {res.detail} ({res.brief_id}).")
-    _ack_merged_notices()
-    desk_cli.notify_outcomes([n for r in results if (n := _dispatch_notice(r))])
-    for line in dispatch_queue.reconcile_preemptions():
-        out(line)
-    return 0
+    results: list[IntegrateResult] = []
+
+    def recover() -> None:
+        for res in results:
+            if res.recovery is not None:
+                deliver_recovery(res.recovery, _submit_batch_recovery)
+            if res.outcome == "pending" and res.brief_id:
+                out(f"Dispatch {res.dispatch_id}: {res.detail} ({res.brief_id}).")
+
+    steps: tuple[Callable[[], object], ...] = (
+        lambda: list(map(out, offload_return_collect.collect())),
+        lambda: results.extend(integrate_completed()),
+        recover,
+        _ack_merged_notices,
+        lambda: _notify_stuck(results),
+        lambda: list(map(out, dispatch_queue.reconcile_preemptions())),
+    )
+    failed = [step for step in steps if not _guarded(step)]
+    return 1 if failed else 0
 
 
 def _tick_target(
@@ -916,15 +941,16 @@ def cmd_tick(
     stale = dispatch.stale_lines(now, escalate=not dry_run and not target_id)
     if target_id:
         return _tick_target(target_id, opts, now, flush=not dry_run and wake)
-    ticked = 0
+    ticked, clean = 0, True
     for r in division_pause.unpaused(all_runs()):
         if r.status == "running" and r.draining_since is None and r.units_repo:
-            out(dispatch.tick_summary(r, now, opts))
+            clean &= _guarded(lambda r=r: out(dispatch.tick_summary(r, now, opts)))
             ticked += 1
     if not ticked:
         for line in stale:
             out(line)
-    return 0 if dry_run else cmd_tick_dispatches()
+    code = 0 if dry_run else cmd_tick_dispatches()
+    return code if clean else 1
 
 
 def cmd_integrator_reset(

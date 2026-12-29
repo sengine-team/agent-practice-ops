@@ -729,6 +729,9 @@ def _execute_command(args: _Args, now: float | None, cwd: str | None) -> int:
         try:
             code = _COMMANDS.get(args.command, _events_command)(args, moment, cwd)
             return oversee.settle_layout(args, code)
+        except divisions.StateReadError as exc:
+            briefs.report_unreadable(exc)
+            return 1
         except (OverrideError, WorkerPolicyError) as exc:
             _err(str(exc))
             return 1

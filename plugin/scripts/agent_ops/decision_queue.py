@@ -32,6 +32,7 @@ from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from pathlib import Path
 
     from agent_ops.decision_dialog import SourceState
     from agent_ops.decision_scan import Snapshot
@@ -149,6 +150,12 @@ def _route_rows(
             decision_recovery.stale(row, scan, config, now)
 
 
+def _save_watermark(path: Path, watermark: JsonObject) -> None:
+    """Replace a changed watermark; a bad file raises and keeps its content."""
+    if next(iter(divisions.read_json_list_strict(path)), None) != watermark:
+        divisions.write_json_list(path, [watermark])
+
+
 def tick(now: float) -> bool:
     """Collect, reconcile routes, and keep the desk on the same unanswered ID."""
     path, config = path_for_decisions(), divisions.load_divisions()
@@ -182,7 +189,6 @@ def tick(now: float) -> bool:
         )
         state = decision_recovery.sync_review_notices(current, watermark, now)
         decision_routes.notify_reviews(rows, desk, watermark, current, state)
-        if watermark != stored:
-            divisions.write_json_list(review_path, [watermark])
         divisions.write_json_list(path, rows)
+        _save_watermark(review_path, watermark)
     return scan is not None

@@ -126,7 +126,7 @@ def _persist(
     owners = owner_labels(config)
     path = state / "codex-hook-incidents.json"
     with divisions.file_lock(path):
-        saved = divisions.read_json_list(path)
+        saved = divisions.read_json_list_strict(path)
         live = {terminal_id(row) for row in batch.rows}
         records = {
             field(row, "terminal"): row

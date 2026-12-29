@@ -70,7 +70,7 @@ def dispatch_id_from_key(key: str) -> str:
 def load_notice_state(path: Path) -> dict[str, str]:
     return {
         k: v
-        for r in divisions.read_json_list(path)
+        for r in divisions.read_json_list_strict(path)
         if isinstance(k := r.get("id"), str) and isinstance(v := r.get("state"), str)
     }
 

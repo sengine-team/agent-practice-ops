@@ -21,6 +21,7 @@ from agent_ops.preempt_codec import (
     PreemptionRecord as PreemptionRecord,
 )
 from agent_ops.preempt_codec import as_map, decode_record
+from agent_ops.state_reads import StateReadError, read_json_list_strict
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Generator, Sequence
@@ -47,6 +48,11 @@ def _locked(path: Path) -> Generator[None]:
         yield
     finally:
         os.close(fd)
+
+
+def _records_for_write(path: Path) -> list[PreemptionRecord]:
+    rows = read_json_list_strict(path)
+    return [rec for row in rows if (rec := decode_record(row)) is not None]
 
 
 def _read_records(path: Path) -> list[PreemptionRecord]:
@@ -89,7 +95,7 @@ def append_record(record: PreemptionRecord) -> tuple[PreemptionRecord, bool]:
     """Append ``record`` under lock, deduplicating by nonempty ``trigger_id``."""
     path = store_path()
     with _locked(path):
-        current = _read_records(path)
+        current = _records_for_write(path)
         if record.trigger_id:
             existing = next(
                 (rec for rec in current if rec.trigger_id == record.trigger_id), None
@@ -106,7 +112,14 @@ def bind_dispatch_id(trigger_id: str, dispatch_id: str) -> bool:
     if not trigger_id or not dispatch_id or not path.is_file():
         return False
     with _locked(path):
-        current = _read_records(path)
+        try:
+            current = _records_for_write(path)
+        except StateReadError as exc:
+            # The dispatch already launched, so report rather than fail it.
+            import logging
+
+            logging.getLogger(__name__).error("%s", exc)
+            return False
         updated = [
             replace(rec, dispatch_id=dispatch_id)
             if rec.trigger_id == trigger_id
@@ -127,7 +140,7 @@ def pop_matching(
     if not path.is_file():
         return [], []
     with _locked(path):
-        current = _read_records(path)
+        current = _records_for_write(path)
         chosen = frozenset(select(current))
         if not chosen:
             return [], current

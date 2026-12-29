@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from agent_ops.interactive_labels import INTERACTIVE_PREFIX as INTERACTIVE_PREFIX
 from agent_ops.interactive_labels import is_interactive_label as is_interactive_label
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
+from agent_ops.state_reads import read_json_list_strict
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -96,6 +97,12 @@ def _decode(row: JsonObject) -> InteractiveSession | None:
     return InteractiveSession(slug, lbl, d, w, pane, a, r, m, ts, h, nudged)
 
 
+def _sessions_for_write(state_dir: Path | None) -> list[InteractiveSession]:
+    target = resolve_state_dir(state_dir) / "interactive-sessions.json"
+    rows = read_json_list_strict(target)
+    return [s for r in rows if (s := _decode(r))]
+
+
 def load_sessions(state_dir: Path | None = None) -> list[InteractiveSession]:
     """Load tracked interactive sessions from ``interactive-sessions.json``."""
     target = resolve_state_dir(state_dir) / "interactive-sessions.json"
@@ -128,7 +135,7 @@ def save_sessions_locked(
 
 def record_session(sess: InteractiveSession, *, state_dir: Path | None = None) -> None:
     """Upsert ``sess`` into ``interactive-sessions.json``."""
-    old = load_sessions(state_dir)
+    old = _sessions_for_write(state_dir)
     pid, lbl = sess.pane_id, sess.tab_label
     kept = [r for r in old if r.pane_id != pid and r.tab_label != lbl]
     kept.append(sess)

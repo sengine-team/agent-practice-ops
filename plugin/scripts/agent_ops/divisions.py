@@ -40,6 +40,7 @@ from agent_ops.division_panes import pane_agent_name as pane_agent_name
 from agent_ops.division_panes import working_runs as working_runs
 from agent_ops.divisions_desk import standing_desk_reason as standing_desk_reason
 from agent_ops.divisions_io import OVERSEE_DIVISION as OVERSEE_DIVISION
+from agent_ops.divisions_io import StateReadError as StateReadError
 from agent_ops.divisions_io import atomic_write as atomic_write
 from agent_ops.divisions_io import file_lock as file_lock
 from agent_ops.divisions_io import is_oversee_workspace as is_oversee_workspace
@@ -50,10 +51,12 @@ from agent_ops.divisions_io import oversee_desk as oversee_desk
 from agent_ops.divisions_io import patch_json_list as patch_json_list
 from agent_ops.divisions_io import read_json_lines as read_json_lines
 from agent_ops.divisions_io import read_json_list as read_json_list
+from agent_ops.divisions_io import read_json_list_strict as read_json_list_strict
 from agent_ops.divisions_io import write_json_list as write_json_list
 from agent_ops.sidecars import is_chat_session as is_chat_session
 from agent_ops.sidecars import require_orchestrator as require_orchestrator
 from agent_ops.sidecars import xdg_path as xdg_path
+from agent_ops.state_reads import read_json_object_strict as read_json_object_strict
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

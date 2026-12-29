@@ -59,10 +59,10 @@ def remember(rec: RemoteDispatch, state_dir: Path | None = None) -> None:
     merge_holds.require_pickup(rec.dispatch_id)
     target = _store(state_dir)
     with divisions.file_lock(target):
-        kept = [
-            asdict(old)
-            for row in divisions.read_json_list(target)
-            if (old := _decode(row)) is not None and old.dispatch_id != rec.dispatch_id
+        kept: list[dict[str, object]] = [
+            dict(row)
+            for row in divisions.read_json_list_strict(target)
+            if (old := _decode(row)) is None or old.dispatch_id != rec.dispatch_id
         ]
         divisions.write_json_list(target, [*kept, asdict(rec)])
 

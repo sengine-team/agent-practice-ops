@@ -32,7 +32,7 @@ def record_qualification(
         return "Staff choices require an owner-required qualification."
     path = decision_records.path_for_decisions()
     with divisions.file_lock(path):
-        rows = decision_records.list_decisions()
+        rows = divisions.read_json_list_strict(path)
         row = next((item for item in rows if item.get("id") == key), None)
         if row is None:
             row = decision_briefs.open_briefs().get(key)

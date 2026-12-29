@@ -31,6 +31,7 @@ from agent_ops.dispatch_worktree_codec import str_field as _str_field
 _STORE_FILENAME = "dispatch-worktrees.json"
 
 RECOVERY_SCOPE = "existing-module-fix"
+report_unreadable = briefs.report_unreadable
 
 
 def is_integration_blocker(brief: briefs.Brief) -> bool:
@@ -98,7 +99,7 @@ def upsert_record(record: DispatchWorktree, state_dir: Path | None = None) -> No
     with divisions.file_lock(target):
         fields = asdict(record)
         kept: list[JsonObject] = []
-        for row in divisions.read_json_list(target):
+        for row in divisions.read_json_list_strict(target):
             if row.get("dispatch_id") == record.dispatch_id:
                 fields = {**row, **fields}
             else:

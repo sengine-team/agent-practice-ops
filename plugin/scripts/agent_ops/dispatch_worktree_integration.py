@@ -5,10 +5,12 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING
 
+from agent_ops import divisions
 from agent_ops.dispatch_worktree_batch import (
     has_pending_batch,
     integrate_group,
 )
+from agent_ops.dispatch_worktree_store import report_unreadable
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -35,7 +37,11 @@ def integrate_pass(
     ]
 
     def integrate(group: list[DispatchWorktree]) -> list[IntegrateResult]:
-        return integrate_group(group, statuses, git, state_dir)
+        try:
+            return integrate_group(group, statuses, git, state_dir)
+        except divisions.StateReadError as exc:
+            report_unreadable(exc)
+            return []
 
     if len(ready) < 2:
         return integrate(ready[0]) if ready else []

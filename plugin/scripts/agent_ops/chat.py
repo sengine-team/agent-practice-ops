@@ -104,8 +104,12 @@ def save_subject(row: Subject, *, state_dir: Path | None = None) -> None:
     """Upsert ``row`` by subject under the file lock."""
     path = subjects_file(state_dir)
     with divisions.file_lock(path):
-        kept = [s for s in load_subjects(state_dir) if s.subject != row.subject]
-        body = [asdict(s) for s in (*kept, row)]
+        kept: list[dict[str, object]] = [
+            dict(old)
+            for old in divisions.read_json_list_strict(path)
+            if old.get("subject") != row.subject
+        ]
+        body = [*kept, asdict(row)]
         divisions.atomic_write(path, json.dumps(body, indent=2) + "\n")
 
 

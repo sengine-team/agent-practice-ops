@@ -4,14 +4,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from agent_ops import dispatch_worktree_store as _store
 from agent_ops import (
+    briefs,
     division_pause,
     divisions,
     divisions_match,
     ledger,
     verification_batch,
 )
+from agent_ops import dispatch_worktree_store as _store
 from agent_ops.commands import make_runner
 from agent_ops.dispatch_worktree_store import DispatchWorktree, dispatch_lock
 from agent_ops.dispatch_worktree_target import commit_refusal, gate_readiness
@@ -61,4 +62,7 @@ def register_completed_run(repo: Path, run_id: str, now: float) -> None:
 def register_ready_runs(now: float) -> None:
     for run in division_pause.unpaused(all_runs()):
         if run.status == "running" and run.units_repo and run.deadline > now:
-            register_completed_run(Path(run.units_repo), run.id, now)
+            try:
+                register_completed_run(Path(run.units_repo), run.id, now)
+            except divisions.StateReadError as exc:
+                briefs.report_unreadable(exc)

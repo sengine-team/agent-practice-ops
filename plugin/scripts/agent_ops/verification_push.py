@@ -11,7 +11,9 @@ from agent_ops.commands import Runner, make_runner
 from agent_ops.verification_link_store import state_root
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
+
+    from agent_ops.jsontypes import JsonObject
 
 _HOLDS_FILE = "push-holds.json"
 _DEFAULT_TARGETS = frozenset({"master", "main"})
@@ -159,11 +161,12 @@ def _from_row(row: Mapping[str, object]) -> PushHold | None:
             return None
 
 
-def _read_holds(path: Path) -> dict[tuple[str, str, str], PushHold]:
+def _read_holds(
+    path: Path,
+    read: Callable[[Path], list[JsonObject]] = divisions.read_json_list,
+) -> dict[tuple[str, str, str], PushHold]:
     return {
-        hold.key: hold
-        for row in divisions.read_json_list(path)
-        if (hold := _from_row(row)) is not None
+        hold.key: hold for row in read(path) if (hold := _from_row(row)) is not None
     }
 
 
@@ -188,7 +191,7 @@ def record_push_hold(
     path = _holds_path(state_dir)
     stored = replace(hold, repo=_norm_repo(hold.repo))
     with divisions.file_lock(path):
-        holds = _read_holds(path)
+        holds = _read_holds(path, divisions.read_json_list_strict)
         holds[stored.key] = stored
         divisions.write_json_list(path, [asdict(h) for h in holds.values()])
     return stored
@@ -206,7 +209,7 @@ def clear_push_hold(
     path = _holds_path(state_dir)
     key = (_norm_repo(repo), remote, target_branch)
     with divisions.file_lock(path):
-        holds = _read_holds(path)
+        holds = _read_holds(path, divisions.read_json_list_strict)
         current = holds.pop(key, None)
         if current is None or expected not in (None, current):
             return False

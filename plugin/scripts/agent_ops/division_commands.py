@@ -159,7 +159,11 @@ def apply_reconcile(
             continue
         wanted = set(ids)
         with divisions.file_lock(path):
-            rows = divisions.read_json_list(path)
+            try:
+                rows = divisions.read_json_list_strict(path)
+            except divisions.StateReadError as exc:
+                briefs.report_unreadable(exc)
+                continue
             changed = [
                 str(row["id"])
                 for row in rows

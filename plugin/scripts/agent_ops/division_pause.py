@@ -45,9 +45,10 @@ def _store(*, preempted: bool = False) -> Path:
     return divisions.state_path() / ("preempted-divisions.json" if preempted else STORE)
 
 
-def _rows(path: Path) -> dict[str, float]:
+def _rows(path: Path, *, strict: bool = False) -> dict[str, float]:
     found: dict[str, float] = {}
-    for row in divisions.read_json_list(path):
+    read = divisions.read_json_list_strict if strict else divisions.read_json_list
+    for row in read(path):
         name, since = row.get("division"), row.get("since")
         if isinstance(name, str) and name:
             found[name] = float(since) if isinstance(since, int | float) else 0.0
@@ -120,7 +121,7 @@ def change(
     with divisions.file_lock(_store().with_name("division-transitions")):
         with divisions.file_lock(_store()):
             previously_paused = paused()
-            rows = _rows(path)
+            rows = _rows(path, strict=True)
             for name in dict.fromkeys(canonical(n) for n in names if n.strip()):
                 lines.append(_apply(rows, name, pause=pause, now=now))
                 if name not in known and name != divisions.OVERSEE_DIVISION:

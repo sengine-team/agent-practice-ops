@@ -25,6 +25,7 @@ from agent_ops import units_store as _st
 from agent_ops.plan_source import parse_plan as parse_plan
 from agent_ops.plan_source import parse_plan_full as parse_plan_full
 from agent_ops.runs import atomic_write, file_lock, log_event
+from agent_ops.state_reads import read_json_object_strict
 from agent_ops.tiers import is_read_only_mode
 from agent_ops.unit_rows import UNIT_ID as UNIT_ID
 from agent_ops.unit_rows import UNIT_ID_RULE as UNIT_ID_RULE
@@ -756,10 +757,8 @@ def record_done(run_id: str, unit_id: str, check: Sequence[str], now: float) -> 
     """Keep the proof that a unit's approved check passed. Only ``units done``
     calls this, after the check exited 0."""
     path = done_path(run_id)
-    from agent_ops.jsontypes import JsonObject
-
     with file_lock(path):
-        data = load_object(path) or JsonObject()
+        data = read_json_object_strict(path)
         data[unit_id] = {"time": now, "exit": 0, "check": list(check)}
         atomic_write(path, json.dumps(data, indent=1))
 

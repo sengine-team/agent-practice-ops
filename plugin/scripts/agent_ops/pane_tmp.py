@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from agent_ops import pane_tmp_clean as _clean
 from agent_ops.jsontypes import loads_object
 from agent_ops.pane_tmp_guard import TmpCleanResult as TmpCleanResult
+from agent_ops.state_reads import object_to_update
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -117,7 +118,11 @@ def mutate_registry(
     with lock_file.open("a+", encoding="utf-8") as lock_fh:
         fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
         try:
-            updated = transform(read_registry(path))
+            # A spawn or cleanup continues; only the registry stays unchanged.
+            if (raw := object_to_update(path)) is None:
+                return
+            current = {k: v for k, v in raw.items() if k and isinstance(v, str) and v}
+            updated = transform(current)
             if updated is None:
                 return
             payload = json.dumps(updated, indent=2, sort_keys=True) + "\n"

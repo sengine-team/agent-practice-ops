@@ -89,7 +89,7 @@ class _ExactTerms(TypedDict, total=False):
 def _record_grant(row: dict[str, object]) -> None:
     path = divisions.state_path() / "sprawl-approvals.json"
     with divisions.file_lock(path):
-        rows = divisions.read_json_list(path)
+        rows = divisions.read_json_list_strict(path)
         if row not in rows:
             divisions.write_json_list(path, [*rows, row])
 

@@ -72,17 +72,29 @@ def _from_row(row: JsonObject) -> HeldStop:
 
 def load(path: Path) -> list[HeldStop]:
     """Read held notices, skipping rows without a dispatch or division."""
-    rows = (_from_row(row) for row in divisions.read_json_list(path))
+    rows = (_from_row(row) for row in divisions.read_json_list_strict(path))
     return [item for item in rows if item.dispatch_id and item.division]
 
 
-def swap(item: HeldStop, keep: HeldStop | None) -> None:
+def _report(exc: divisions.StateReadError) -> None:
+    from agent_ops import briefs
+
+    briefs.report_unreadable(exc)
+
+
+def swap(item: HeldStop, keep: HeldStop | None) -> bool:
     """Replace any held notice for ``item``'s dispatch with ``keep``."""
     path = hold_path()
     with divisions.file_lock(path):
-        rest = [i for i in load(path) if i.dispatch_id != item.dispatch_id]
+        try:
+            held = load(path)
+        except divisions.StateReadError as exc:
+            _report(exc)
+            return False
+        rest = [i for i in held if i.dispatch_id != item.dispatch_id]
         rows = [*rest, keep] if keep else rest
         divisions.write_json_list(path, [asdict(i) for i in rows])
+    return True
 
 
 def has_brief(item: HeldStop) -> bool:
@@ -124,7 +136,11 @@ def recheck(
     """File held notices whose worker has finished its background work."""
     path = hold_path()
     with divisions.file_lock(path):
-        held = load(path)
+        try:
+            held = load(path)
+        except divisions.StateReadError as exc:
+            _report(exc)
+            return []
     done: list[HeldStop] = []
     lines: list[str] = []
     from agent_ops import briefs

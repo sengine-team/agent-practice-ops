@@ -297,6 +297,7 @@ consumers = [
     "agent_ops.run_completion",
     "agent_ops.sprawl_approvals",
     "agent_ops.sprawl_terms",
+    "agent_ops.state_reads",
     "agent_ops.stop_defer",
     "agent_ops.telemetry",
     "agent_ops.token_usage",
@@ -596,6 +597,7 @@ may_import = [
     "agent_ops.module_scope",
     "agent_ops.plan_provenance",
     "agent_ops.runtime_paths",
+    "agent_ops.state_reads",
     "agent_ops.tiers",
     "agent_ops.tools",
 ]
@@ -748,6 +750,7 @@ owns = "Reading division state and live Herdr desk identity, and writing locked 
 capabilities = ["subprocess"]
 may_import = [
     "agent_ops.commands",
+    "agent_ops.state_reads",
     "agent_ops.tools",
 ]
 consumers = [
@@ -762,6 +765,27 @@ consumers = [
     "agent_ops.standing_desk",
 ]
 public = ["plugin/scripts/agent_ops/divisions_io.py"]
+
+[[module]]
+name = "agent_ops.state_reads"
+paths = ["plugin/scripts/agent_ops/state_reads.py"]
+tests = ["plugin/tests/test_state_reads.py"]
+budget_lines = 100
+reason = "Keep the reads that guard saved-back state files apart from division file access."
+owns = "Reading state files that will be rewritten without losing a corrupt one, and durable renames."
+may_import = [
+    "agent_ops.tools",
+]
+consumers = [
+    "agent_ops.divisions",
+    "agent_ops.divisions_io",
+    "agent_ops.interactive",
+    "agent_ops.leader_guard",
+    "agent_ops.pane_tmp",
+    "agent_ops.preempt",
+    "agent_ops.units",
+]
+public = ["plugin/scripts/agent_ops/state_reads.py"]
 
 # Sprawl charges each test to its first match. Keep separate test charters
 # ahead of source modules that also bind those tests for scoped runs.
@@ -802,6 +826,7 @@ may_import = [
     "agent_ops.division_panes",
     "agent_ops.divisions_io",
     "agent_ops.sidecars",
+    "agent_ops.state_reads",
     "agent_ops.tools",
 ]
 consumers = [
@@ -1427,6 +1452,7 @@ owns = "Interactive dispatch tabs (int:<slug> inside <short>:ovr), owner ping he
 capabilities = ["subprocess"]
 may_import = [
     "agent_ops.commands",
+    "agent_ops.state_reads",
     "agent_ops.tools",
 ]
 consumers = [
@@ -1747,6 +1773,7 @@ capabilities = []
 may_import = [
     "agent_ops.commands",
     "agent_ops.host_os",
+    "agent_ops.state_reads",
     "agent_ops.tools",
 ]
 consumers = [
@@ -2441,6 +2468,7 @@ may_import = [
     "agent_ops.divisions",
     "agent_ops.handoffs",
     "agent_ops.herdr_launch",
+    "agent_ops.state_reads",
     "agent_ops.tools",
 ]
 consumers = [
@@ -4400,6 +4428,7 @@ may_import = [
     "agent_ops.fleet",
     "agent_ops.rules",
     "agent_ops.run_config",
+    "agent_ops.state_reads",
     "agent_ops.tools",
     "agent_ops.wake",
     "agent_ops.worktree_records",

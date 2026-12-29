@@ -61,7 +61,9 @@ def mark_self_filed(brief_id: str, *, state_dir: Path | None = None) -> None:
     path = _self_filed_path(state_dir)
     with divisions.file_lock(path):
         rows = [
-            row for row in divisions.read_json_list(path) if row.get("id") != brief_id
+            row
+            for row in divisions.read_json_list_strict(path)
+            if row.get("id") != brief_id
         ]
         rows.append(JsonObject(id=brief_id))
         divisions.write_json_list(path, rows[-200:])
@@ -86,4 +88,10 @@ def reserve_self_filed(
     if not notify or not wakes or is_chat_session(env):
         return
     if own_lead_filing(division, env):
-        mark_self_filed(brief_id, state_dir=state_dir)
+        try:
+            mark_self_filed(brief_id, state_dir=state_dir)
+        except divisions.StateReadError as exc:
+            # The marker only quiets an echo; the brief itself must still be filed.
+            import logging
+
+            logging.getLogger(__name__).error("%s", exc)

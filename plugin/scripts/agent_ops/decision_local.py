@@ -58,7 +58,7 @@ def record_local(
     """Record an owning lead's disposition without entering an owner answer."""
     path = dr.path_for_decisions()
     with divisions.file_lock(path):
-        rows = dr.list_decisions()
+        rows = divisions.read_json_list_strict(path)
         row = next((item for item in rows if item.get("id") == key), None)
         if not dr.open_question(row) or not decision_briefs.source_is_current(row):
             return False
@@ -79,7 +79,7 @@ def answer_refusal(key: str, answer: str, ruling: Ruling, *, now: float) -> str:
         return "The owner reply is blank."
     path = dr.path_for_decisions()
     with divisions.file_lock(path):
-        rows = dr.list_decisions()
+        rows = divisions.read_json_list_strict(path)
         row = next((item for item in rows if item.get("id") == key), None)
         if row is None or row.get("kind") != "question":
             return "The decision record is not a question."

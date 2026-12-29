@@ -15,6 +15,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
+from agent_ops.state_reads import StateReadError as StateReadError
+from agent_ops.state_reads import read_json_list_strict as read_json_list_strict
+from agent_ops.state_reads import read_state, sync_directory
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping, Sequence
@@ -55,7 +58,10 @@ def atomic_write(path: Path, text: str) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             _ = handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
         _ = tmp.replace(path)
+        sync_directory(path.parent)
     except Exception:
         tmp.unlink(missing_ok=True)
         raise
@@ -68,14 +74,13 @@ def make_id(prefix: str, moment: float) -> str:
 
 
 def read_json_list(path: Path) -> list[JsonObject]:
-    """Read a JSON array of objects from ``path``, returning empty on missing/bad JSON."""
-    if not path.is_file():
-        return []
+    """Read a list for display, returning empty on missing or bad JSON.
+
+    A caller that saves the list back uses ``read_json_list_strict``.
+    """
     try:
-        data: object = json.loads(
-            path.read_text(encoding="utf-8"), object_pairs_hook=JsonObject
-        )
-    except (OSError, UnicodeError, json.JSONDecodeError):
+        data = read_state(path, "[]")
+    except StateReadError:
         return []
     if not is_list(data):
         return []
@@ -92,7 +97,7 @@ def patch_json_list(
 ) -> None:
     """Change fields on matching rows under the file's write lock."""
     with file_lock(path):
-        rows = read_json_list(path)
+        rows = read_json_list_strict(path)
         selected = list(filter(matches, rows))
         for row in selected:
             row.update(fields)

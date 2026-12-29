@@ -144,7 +144,7 @@ def scan(run: Runner, state: Path, *, now: float) -> bool:
         held = division_pause.paused()
         labels = {field(row, "workspace_id"): field(row, "label") for row in spaces}
         terminals = {field(row, "terminal_id") for row in agents} - {""}
-        saved = divisions.read_json_list(recovery.path)
+        saved = divisions.read_json_list_strict(recovery.path)
         recovery.records = {
             field(record, "terminal"): record
             for record in saved

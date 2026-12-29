@@ -40,8 +40,28 @@ from agent_ops.brief_store import add_brief as add_brief
 from agent_ops.brief_store import briefs_dir as briefs_dir
 from agent_ops.brief_store import division_file as _division_file
 from agent_ops.brief_store import list_briefs as list_briefs
-from agent_ops.brief_store import read_briefs as _read_briefs
+from agent_ops.brief_store import read_briefs_for_write as _read_briefs
 from agent_ops.brief_store import wake_brief as wake_brief
+
+
+def report_unreadable(exc: divisions.StateReadError) -> None:
+    """Tell the operator once about a state file that was left unchanged."""
+    import logging
+
+    logging.getLogger(__name__).error("%s", exc)
+    name = f"{exc.path.parent.name}/{exc.path.name}"
+    item = BriefInput(
+        divisions.OVERSEE_DIVISION,
+        f"Unreadable state file {name}",
+        f"{exc} Repair it or move it aside; the work that writes it is stopped.",
+        "blocker",
+    )
+    try:
+        _ = add_brief(item, reuse_open=True)
+    except (OSError, ValueError) as failed:
+        import logging
+
+        logging.getLogger(__name__).error("Could not file a blocker brief: %s", failed)
 
 
 def find_info_brief(key: str, division: str | None) -> Brief | None:
@@ -91,9 +111,14 @@ def resolve_brief(
     """Mark ``brief_id`` resolved in its division store and return it."""
     folder = briefs_dir(state_dir)
     moment = time.time() if now is None else now
+    bad: divisions.StateReadError | None = None
     for path in sorted(folder.glob("*.json")):
         with divisions.file_lock(path):
-            items = _read_briefs(path)
+            try:
+                items = _read_briefs(path)
+            except divisions.StateReadError as exc:
+                bad = exc
+                continue
             for idx, brief in enumerate(items):
                 if brief.id != brief_id:
                     continue
@@ -105,6 +130,8 @@ def resolve_brief(
                 items[idx] = updated
                 divisions.write_json_list(path, [b.to_dict() for b in items])
                 return updated
+    if bad is not None:
+        raise bad
     return None
 
 

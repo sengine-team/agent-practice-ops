@@ -68,15 +68,16 @@ def on_stop(
     if not item.dispatch_id or not item.division:
         return None
     if has_brief(item):
-        swap(item, None)
+        _ = swap(item, None)
         return None
     from agent_ops.commands import make_runner
 
     runner = make_runner("herdr", seconds=3.0) if herdr is None else herdr
-    if reason := background_reason(item, runner, now):
-        swap(item, replace(item, reason=reason))
+    reason = background_reason(item, runner, now)
+    # A notice that cannot be held is filed now rather than lost.
+    if reason and swap(item, replace(item, reason=reason)):
         return None
-    swap(item, None)
+    _ = swap(item, None)
     from agent_ops import briefs
 
     return briefs.auto_brief_on_stop(environ, now=now)
