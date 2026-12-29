@@ -15,6 +15,7 @@ from agent_ops import dispatch_worktree_plan as _plan
 from agent_ops import dispatch_worktree_run as _run
 from agent_ops import dispatch_worktree_store as _store
 from agent_ops import folder_trust as _trust
+from agent_ops import verification_batch as _batch
 from agent_ops.commands import Runner, make_runner
 from agent_ops.dispatch_conflicts import scan_conflicts as scan_conflicts
 from agent_ops.dispatch_worktree_readiness import hold_revision as hold_revision
@@ -45,6 +46,23 @@ type BuildSource = Path | tuple[Path, str]
 
 def _source(source: BuildSource) -> tuple[Path, str]:
     return source if isinstance(source, tuple) else (source, "")
+
+
+def pending_batch_dispatch_ids(repo: Path, git: Runner) -> frozenset[str] | None:
+    """Dispatch IDs pending in the repo's ``master`` batch; None when unknown."""
+    batch = _batch.tracked_batch(repo, "master", git)
+    if batch is None:
+        return None
+    path = batch.folder / "ledger.jsonl"
+    try:
+        before = path.read_text(encoding="utf-8") if path.exists() else ""
+        parsed = len(batch.entries())
+        ids = frozenset(member.dispatch for member in batch.pending())
+        after = path.read_text(encoding="utf-8") if path.exists() else ""
+    except (OSError, UnicodeError, ValueError):
+        return None
+    lines = sum(1 for line in before.splitlines() if line.strip())
+    return ids if before == after and lines == parsed else None
 
 
 def integrate_completed(

@@ -9,17 +9,19 @@ and the division lead gets a notice naming the ref.
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import (
     clean_archive,
     clean_dirty,
+    clean_hold,
     clean_idle,
     clean_idle_store,
     clean_orphans,
     clean_receipt,
+    cleanup_events,
     dispatch_worktree_store,
 )
 
@@ -76,6 +78,16 @@ def _plan(sweep: Sweep, pid: str, reason: str, row: JsonObject) -> _Plan | None:
     did = clean_idle.dispatch_id_for_pane(ctx, row, agent)
     rec = clean_idle.dispatch_record_for_pane(ctx, row, agent, launch_id=did)
     if rec is None or not rec.repo or not Path(rec.worktree).is_dir():
+        return None
+    # Read the briefs again: one filed after the sweep began still protects work.
+    state = sweep.env.hold.state_dir
+    if not cleanup_events.briefs_readable(state):
+        return None
+    waiting = clean_receipt.waiting_briefs(state)
+    fresh = replace(sweep.env.hold, waiting=waiting)
+    if rec.dispatch_id in waiting and not clean_hold.is_auto_reapable(
+        fresh, rec, rec.dispatch_id
+    ):
         return None
     plan.rec = rec
     return plan

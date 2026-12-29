@@ -12,6 +12,7 @@ from agent_ops import (
     clean_hold,
     clean_idle,
     clean_idle_store,
+    clean_pane_retirement,
     clean_receipt,
     clean_remote,
     clean_run_unit_state,
@@ -151,6 +152,7 @@ def _sweep_machine(
         return None
     clean_dirty.close_pending(sweep, inputs.root)
     if not (remote[1] or opts.shutdown_all):
+        clean_pane_retirement.retire(sweep, pane_rows)
         clean_stale_reap.reap_stale(sweep, pane_rows)
         stale = clean_sessions.stale_oversee_pane_ids(
             pane_rows,
@@ -298,7 +300,7 @@ def run_clean(
     h, verb = acc.hold, "would close" if cfg.dry_run else "closed"
     errs = (*acc.errors, *h.errors, *swept.errors, *tmp_e, *h_e, *s_e)
     c_lines = (
-        *(f"{verb} {p} ({r})" for p, r in acc.closed.items()),
+        *(f"{verb} {p} ({r})" for p, r in (acc.closed | acc.pane_only).items()),
         *(x for x in swept.lines if x.startswith(f"{verb} ")),
         *h_lines,
         *s_lines,
@@ -306,7 +308,7 @@ def run_clean(
     )
     h_out = tuple(f"skipped {p} ({h.reasons.get(p, 'held')})" for p in h.held)
     return CleanResult(
-        closed,
+        (*closed, *acc.pane_only),
         pruned,
         errs,
         rm_tmp,

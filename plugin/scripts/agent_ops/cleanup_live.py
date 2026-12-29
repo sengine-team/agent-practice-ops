@@ -142,14 +142,18 @@ def active_dispatch_ids(
     *,
     superseded_merged_ids: frozenset[str] = frozenset(),
 ) -> frozenset[str]:
-    """Return dispatch IDs with a live pane, agent, open lead wait, or launch grace."""
+    """Return dispatch IDs with an open brief, live pane or agent, or launch grace.
+
+    ``live`` must be read before this call reads the briefs. A pane-only close
+    needs an open brief, so a pane missing from ``live`` still finds its brief here.
+    """
     by_pane, _ = load_dispatch_launches(state)
     keep = {did for pane, did in by_pane.items() if pane in live.pane_ids}
-    keep.update(cleanup_events.waiting_dispatch_ids(state) - superseded_merged_ids)
-    return frozenset(
+    briefed = cleanup_events.waiting_dispatch_ids(state) - superseded_merged_ids
+    return briefed | frozenset(
         rec.dispatch_id
         for rec in records
-        if rec.status == "active"
+        if rec.status in ("active", "conflict")
         and (
             (rec.agent and rec.agent in live.agents)
             or rec.dispatch_id in keep
