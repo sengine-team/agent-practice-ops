@@ -7,6 +7,7 @@ import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from agent_ops.divisions import (
     file_lock,
@@ -16,6 +17,9 @@ from agent_ops.divisions import (
     state_path,
 )
 from agent_ops.jsontypes import loads_object
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 RECORD_PREFIX = "record:"  # A link implied by a merged dispatch record.
 
@@ -43,7 +47,7 @@ def links_path() -> Path:
     return state_root() / "verification" / "links.jsonl"
 
 
-def _text(row: dict[str, object], key: str) -> str:
+def text_field(row: Mapping[str, object], key: str) -> str:
     value = row.get(key)
     return value if isinstance(value, str) else ""
 
@@ -72,8 +76,8 @@ def read_rows() -> list[dict[str, object]]:
 
 
 def _link(row: dict[str, object]) -> Link | None:
-    ident, commit, patch = (_text(row, k) for k in ("id", "commit", "patch_id"))
-    if not (ident and commit and patch) or _text(row, "retracts"):
+    ident, commit, patch = (text_field(row, k) for k in ("id", "commit", "patch_id"))
+    if not (ident and commit and patch) or text_field(row, "retracts"):
         return None
     stamp = row.get("time")
     when = (
@@ -83,15 +87,15 @@ def _link(row: dict[str, object]) -> Link | None:
     )
     return Link(
         ident,
-        _text(row, "repo"),
+        text_field(row, "repo"),
         commit,
         patch,
-        _text(row, "plan"),
-        _text(row, "unit"),
-        _text(row, "dispatch"),
-        _text(row, "recorded_by"),
+        text_field(row, "plan"),
+        text_field(row, "unit"),
+        text_field(row, "dispatch"),
+        text_field(row, "recorded_by"),
         when,
-        _text(row, "supersedes"),
+        text_field(row, "supersedes"),
     )
 
 
@@ -99,8 +103,8 @@ def active_links() -> tuple[Link, ...]:
     cancelled: set[str] = set()
     links: dict[str, Link] = {}
     for row in read_rows():
-        if retracts := _text(row, "retracts"):
-            if not _text(row, "id"):
+        if retracts := text_field(row, "retracts"):
+            if not text_field(row, "id"):
                 raise ValueError("unreadable link ledger line")
             cancelled.add(retracts)
             continue
@@ -122,7 +126,7 @@ def evidence_rows() -> list[dict[str, object]]:
 
 
 def retracted_ids() -> set[str]:
-    return {_text(row, "retracts") for row in read_rows()} - {""}
+    return {text_field(row, "retracts") for row in read_rows()} - {""}
 
 
 def _retractable(link_id: str) -> bool:
@@ -130,7 +134,7 @@ def _retractable(link_id: str) -> bool:
         return any(link.id == link_id for link in active_links())
     dispatch = link_id.removeprefix(RECORD_PREFIX)
     return link_id not in retracted_ids() and any(
-        _text(row, "dispatch_id") == dispatch and bool(row.get("plan_links"))
+        text_field(row, "dispatch_id") == dispatch and bool(row.get("plan_links"))
         for row in dispatch_records()
     )
 

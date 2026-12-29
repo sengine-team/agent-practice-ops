@@ -25,6 +25,7 @@ from agent_ops.verification_link_store import (
     read_rows,
     retract_link,
     retracted_ids,
+    text_field,
 )
 from agent_ops.verification_patch import has_own_work, is_ancestor
 
@@ -92,11 +93,6 @@ def add_links(draft: LinkDraft, *, now: float | None = None) -> tuple[Link, ...]
     return tuple(prepared)
 
 
-def _text(row: Mapping[str, object], key: str) -> str:
-    value = row.get(key)
-    return value if isinstance(value, str) else ""
-
-
 def _claimed_units(row: Mapping[str, object], plan: str) -> list[str]:
     pairs = row.get("plan_links")
     if not is_list(pairs):
@@ -114,21 +110,25 @@ def _claimed_units(row: Mapping[str, object], plan: str) -> list[str]:
 def _verified_candidates(repo: Path, dispatch: str) -> list[str]:
     """Passed evidence candidates that are more than synced target, newest first."""
     found = [
-        _text(event, "candidate")
+        text_field(event, "candidate")
         for event in evidence_rows()
         if event.get("run_id") == dispatch
         and event.get("passed") is True
-        and has_own_work(repo, _text(event, "candidate"), _text(event, "target"))
+        and has_own_work(
+            repo, text_field(event, "candidate"), text_field(event, "target")
+        )
     ]
     return found[::-1]
 
 
 def _landed_work(repo: Path, row: Mapping[str, object], target: str) -> str:
     """The dispatch's own commit inside ``target``: recorded landing, else verified."""
-    base = _text(row, "base_commit")
-    landed = _text(row, "landed_commit")
+    base = text_field(row, "base_commit")
+    landed = text_field(row, "landed_commit")
     tried = (
-        [landed] if landed else _verified_candidates(repo, _text(row, "dispatch_id"))
+        [landed]
+        if landed
+        else _verified_candidates(repo, text_field(row, "dispatch_id"))
     )
     for name in tried:
         try:
@@ -146,7 +146,7 @@ def _landed_work(repo: Path, row: Mapping[str, object], target: str) -> str:
 
 
 def _merged_and_kept(row: Mapping[str, object], retracted: set[str]) -> bool:
-    link_id = f"{RECORD_PREFIX}{_text(row, 'dispatch_id')}"
+    link_id = f"{RECORD_PREFIX}{text_field(row, 'dispatch_id')}"
     return row.get("status") == "merged" and link_id not in retracted
 
 
@@ -158,13 +158,13 @@ def merged_record_links(repo: Path, plan: str, target: str) -> tuple[Link, ...]:
     home = common_dir(repo)
     retracted = retracted_ids()
     ledgered = {
-        (_text(row, "unit"), _text(row, "dispatch"))
+        (text_field(row, "unit"), text_field(row, "dispatch"))
         for row in read_rows()
-        if _text(row, "plan") == plan
+        if text_field(row, "plan") == plan
     }
     found: list[Link] = []
     for row in dispatch_records():
-        dispatch, stored = _text(row, "dispatch_id"), _text(row, "repo")
+        dispatch, stored = text_field(row, "dispatch_id"), text_field(row, "repo")
         units = [u for u in _claimed_units(row, plan) if (u, dispatch) not in ledgered]
         named = bool(dispatch and stored and units)
         live = _merged_and_kept(row, retracted)
