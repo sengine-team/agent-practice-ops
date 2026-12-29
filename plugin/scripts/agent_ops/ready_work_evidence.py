@@ -150,6 +150,9 @@ def _classify_deferral(
 class _Tally:
     """What the defer lines of one division add up to."""
 
+    evidence: ReadySources
+    confirmed: bool
+    moment: float
     waiting: set[str] = field(default_factory=set[str])
     edges: dict[str, list[str]] = field(
         default_factory=lambda: defaultdict[str, list[str]](list)
@@ -164,17 +167,10 @@ class _Tally:
     def retry_at(self, item: str, ts: float) -> None:
         self.retry[item] = max(self.retry.get(item, 0), ts)
 
-    def add(
-        self,
-        brief: briefs.Brief,
-        fields: list[str],
-        evidence: ReadySources,
-        confirmed: bool,
-        moment: float,
-    ) -> None:
+    def add(self, brief: briefs.Brief, fields: list[str]) -> None:
         item = fields[3]
-        kind, src, ts = _classify_deferral(brief, fields, evidence)
-        if not confirmed and brief.is_ready_work and kind != "retry":
+        kind, src, ts = _classify_deferral(brief, fields, self.evidence)
+        if not self.confirmed and brief.is_ready_work and kind != "retry":
             # Like other unreadable evidence, it neither holds work nor closes.
             self.retry_at(item, brief.created)
             return
@@ -187,15 +183,15 @@ class _Tally:
             self.dependents.add(item)
         elif brief.resolved is not None:
             self.resolved[item] = max(self.resolved.get(item, 0), brief.resolved)
-        elif fields[1] in evidence.active:
+        elif fields[1] in self.evidence.active:
             reason, ref = fields[1:3]
             vanished = all(
                 (
                     reason in ("capacity", "worker"),
-                    ref not in evidence.retired.get(reason, {}),
+                    ref not in self.evidence.retired.get(reason, {}),
                 )
             )
-            stamp = max(ts, moment) if vanished else ts
+            stamp = max(ts, self.moment) if vanished else ts
             self.ended[brief.id].append((item, stamp, False))
 
 
@@ -209,11 +205,11 @@ def deferrals(division: str, root: Path, *, moment: float = 0.0) -> Deferrals:
     kinds = ("handoff ", "blocker ", "brief ", "plan ", "garden fixes for ")
     lines = [(b, f) for b, f in lines if f[3].startswith(kinds)]
     newest, confirmed = _replacements(division, root, lines)
-    tally = _Tally()
+    tally = _Tally(evidence, confirmed, moment)
     for brief, fields in lines:
         item = fields[3]
         if not _replaced(brief, item, newest):
-            tally.add(brief, fields, evidence, confirmed, moment)
+            tally.add(brief, fields)
         elif brief.resolved is None:
             tally.ended[brief.id].append((item, newest[item], True))
     retry, resolved = tally.retry, tally.resolved
