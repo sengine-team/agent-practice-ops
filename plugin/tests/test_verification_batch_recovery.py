@@ -87,7 +87,7 @@ def _interrupt_worktree_cleanup(
     ) -> dispatch_worktree.IntegrateResult:
         def git_and_interrupt(args: Sequence[str]) -> CommandResult:
             result = git_run(args)
-            if args[2:4] == ["worktree", "remove"]:
+            if {"worktree", "remove"} <= set(args):
                 removals.append(result)
                 if result.returncode == 0:
                     raise SystemExit(1)

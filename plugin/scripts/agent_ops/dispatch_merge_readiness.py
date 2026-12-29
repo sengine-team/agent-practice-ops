@@ -123,19 +123,51 @@ def commit_refusal(
     return rec.result("pending", detail, brief_id=head.id)
 
 
-def ignored_refusal(rec: DispatchWorktree, git_run: Runner) -> str:
-    """Why removal would destroy an ignored file that is not a cache; else empty."""
-    tree = Path(rec.worktree)
+# Caches by name, but a person can write into them, so a removal says so.
+_SHARED_FOLDERS = frozenset({".cache", "build", "coverage", "dist", "target"})
+_NAMES = 5
+
+
+def _shown(name: str) -> str:
+    """A file name that cannot add lines, escapes or a ``gate:`` verdict."""
+    return repr(name).replace(":", "\\x3a")
+
+
+def _listing(names: list[str]) -> str:
+    more = f" and {len(names) - _NAMES} more" if len(names) > _NAMES else ""
+    return ", ".join(map(_shown, names[:_NAMES])) + more
+
+
+def _shared_top(name: str) -> str:
+    parts = name.split("/")
+    for depth, part in enumerate(parts[:-1]):
+        if part in _SHARED_FOLDERS:
+            return "/".join(parts[: depth + 1]) + "/"
+    return name if name.endswith(".coverage") else ""
+
+
+def scan_ignored(tree: Path, git_run: Runner) -> tuple[str, str]:
+    """Why removal would destroy an unsaved ignored file (else empty), and the
+    shared folders whose ignored files would go with the tree."""
     if not tree.is_dir():
-        return ""
-    listed = git_run(
-        ["-C", rec.worktree, "ls-files", "-oi", "--exclude-standard", "-z"]
-    )
+        return "", ""
+    listed = git_run(["-C", str(tree), "ls-files", "-oi", "--exclude-standard", "-z"])
     if listed.returncode != 0:
-        return f"its ignored files could not be listed ({listed.stderr.strip()})"
+        return (
+            f"its ignored files could not be listed (git exit {listed.returncode})",
+            "",
+        )
     is_cache = clean_caches.checker(tree)
-    found = [n for n in listed.stdout.split("\0") if n and not is_cache(Path(n))]
-    if not found:
-        return ""
-    names = ", ".join(found[:5])
-    return f"removal would delete {len(found)} ignored file(s), including {names}"
+    unsaved, dropped = list[str](), set[str]()
+    for name in filter(None, listed.stdout.split("\0")):
+        if is_cache(Path(name)):
+            dropped.add(_shared_top(name))
+        else:
+            unsaved.append(name)
+    why = (
+        f"removal would delete {len(unsaved)} ignored file(s), including "
+        f"{_listing(unsaved)}"
+        if unsaved
+        else ""
+    )
+    return why, _listing(sorted(dropped - {""}))

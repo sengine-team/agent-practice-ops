@@ -173,9 +173,12 @@ def remove_worktree_and_branch(
     *,
     guard: BranchDeleteGuard = _DEFAULT_GUARD,
 ) -> bool:
-    from agent_ops import merge_holds
+    from agent_ops import dispatch_worktree_finish, merge_holds
 
     if merge_holds.fenced(branch):
+        return False
+    # Forced or not, no removal may destroy an ignored file nobody has saved.
+    if dispatch_worktree_finish.scan_ignored(worktree, git)[0]:
         return False
     if guard.force_branch:
         oid = guard.expected_oid
@@ -185,8 +188,9 @@ def remove_worktree_and_branch(
             or not _archive_branch(git, info.repo, branch, oid)
         ):
             return False
-    rm_flag = ("--force",) if guard.force_worktree else ()
-    removed = git(["-C", str(info.repo), "worktree", "remove", *rm_flag, str(worktree)])
+    rm_flag = ("--force",) * guard.force_worktree
+    show = ["-c", "status.showUntrackedFiles=normal", "-C", str(info.repo)]
+    removed = git([*show, "worktree", "remove", *rm_flag, str(worktree)])
     if removed.returncode != 0:
         return False
     return delete_merged_branch(

@@ -55,7 +55,8 @@ class Report:
 
 def _check_pre_delete(
     rec: DispatchWorktree, head: str, tools: checks.Tools, state: Path
-) -> None:
+) -> str:
+    """Refuse an unsafe removal; name the ignored folders that would go."""
     sub = cleanup_prune.WorktreeSubject(
         Path(rec.repo),
         Path(rec.worktree),
@@ -72,6 +73,12 @@ def _check_pre_delete(
     # ``git status`` hides an ignored nested repository that removal would delete.
     if cleanup_git.holds_nested_repo(sub.worktree):
         raise checks.Refused("nested", f"{sub.worktree} holds a nested repository")
+    from agent_ops import dispatch_worktree_finish
+
+    why, dropped = dispatch_worktree_finish.scan_ignored(sub.worktree, tools.git)
+    if why:
+        raise checks.Refused("ignored", why)
+    return dropped
 
 
 def _apply(
@@ -79,7 +86,8 @@ def _apply(
 ) -> None:
     repo, wt = Path(rec.repo), Path(rec.worktree)
     state = dispatch_worktree_store.state_root()
-    _check_pre_delete(rec, head, tools, state)
+    if dropped := _check_pre_delete(rec, head, tools, state):
+        rep.actions.append(f"ignored files in {dropped} go with the tree")
     dispatch_worktree_store.require_launch_state(rec.division)
     for pane in panes:
         if tools.herdr(["pane", "close", pane]).returncode != 0:
@@ -136,7 +144,8 @@ def cleanup(ident: str, *, apply: bool, tools: checks.Tools) -> Report:
         if apply:
             _apply(rec, rep.head, rep.panes, tools, rep)
         else:
-            _check_pre_delete(rec, rep.head, tools, state)
+            if dropped := _check_pre_delete(rec, rep.head, tools, state):
+                rep.actions.append(f"ignored files in {dropped} go with the tree")
             rep.actions.append(
                 f"would close panes {rep.panes}, remove {rec.worktree}, delete {rec.branch}"
             )

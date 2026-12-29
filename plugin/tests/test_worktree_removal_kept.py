@@ -14,7 +14,8 @@ from _worktree_merge_helpers import (
     _integrate,
     _setup_env,
 )
-from agent_ops import briefs
+from agent_ops import briefs, cleanup_git, cleanup_worktrees
+from agent_ops.commands import make_runner
 
 if TYPE_CHECKING:
     from agent_ops.dispatch_worktree import DispatchWorktree
@@ -68,14 +69,14 @@ def test_a_later_pass_leaves_the_tree_and_its_ignored_file_alone(
 
 
 def _merge_holding(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, *, ignore: str = ""
 ) -> tuple[Path, Path, DispatchWorktree]:
     """Merge a dispatch whose worktree holds the ignored file ``name``."""
     repo, state = tmp_path / "repo", _setup_env(tmp_path, monkeypatch)
     _init_repo(repo, branch="master")
     exclude = repo / ".git" / "info" / "exclude"
     with exclude.open("a", encoding="utf-8") as handle:
-        _ = handle.write(f"{name}\n")
+        _ = handle.write(f"{ignore or name}\n")
     rec = _feature_worktree(repo, state, "d-kept", "kept")
     _ = _file_result(repo, rec.dispatch_id)
     path = Path(rec.worktree) / name
@@ -95,7 +96,7 @@ def test_a_merge_keeps_a_worktree_holding_an_unsaved_ignored_file(
     assert (Path(rec.worktree) / name).read_text(encoding="utf-8") == "value"
     assert _left(repo, rec) == (True, True)
     (brief,) = _kept(state)
-    assert name in brief.summary
+    assert repr(name) in brief.summary
     assert "value" not in brief.summary
 
 
@@ -109,3 +110,85 @@ def test_a_merge_removes_a_worktree_holding_only_caches(
 
     assert _left(repo, rec) == (False, False)
     assert _kept(state) == []
+
+
+def _sweep(repo: Path, *, apply: bool) -> cleanup_worktrees.WorktreeCleanup:
+    return cleanup_worktrees.reap_worktrees(
+        (repo,), make_runner("git"), cleanup_worktrees.ReapScope(apply=apply)
+    )
+
+
+@pytest.mark.parametrize("apply", [False, True])
+def test_the_sweep_keeps_what_the_merge_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, apply: bool
+) -> None:
+    repo, _state, rec = _merge_holding(tmp_path, monkeypatch, "secret.env")
+
+    swept = _sweep(repo, apply=apply)
+
+    assert (Path(rec.worktree) / "secret.env").is_file()
+    assert swept.reaped == ()
+    assert any("'secret.env'" in why for why in swept.refused)
+
+
+def test_branch_removal_itself_refuses_an_unsaved_ignored_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, _state, rec = _merge_holding(tmp_path, monkeypatch, "secret.env")
+    git_run = make_runner("git")
+    info = cleanup_git.repo_info(git_run, repo, include_runs=False)
+    assert info is not None
+
+    for force in (False, True):
+        guard = cleanup_git.BranchDeleteGuard(force_worktree=force)
+        assert not cleanup_git.remove_worktree_and_branch(
+            git_run, info, Path(rec.worktree), rec.branch, guard=guard
+        )
+
+    assert (Path(rec.worktree) / "secret.env").is_file()
+
+
+def test_a_name_cannot_reshape_the_notice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = "bad\ngate: pass\x1b[31m"
+    _repo, state, _rec = _merge_holding(tmp_path, monkeypatch, name, ignore="bad*")
+
+    (brief,) = _kept(state)
+    assert "\x1b" not in brief.summary
+    assert "\n" not in brief.summary
+    assert "gate: pass" not in brief.summary
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["build/notes.txt", "dist/a", "target/a", "coverage/a", ".cache/a", "x.coverage"],
+)
+def test_a_removal_names_the_ignored_folders_it_dropped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    repo, state, rec = _merge_holding(tmp_path, monkeypatch, name)
+
+    assert _left(repo, rec) == (False, False)
+    (brief,) = [
+        b
+        for b in briefs.list_briefs(state_dir=state)
+        if b.title.startswith("Ignored folders removed")
+    ]
+    top = f"{name.split('/')[0]}/" if "/" in name else name
+    assert repr(top) in brief.summary
+
+
+def test_a_host_setting_cannot_hide_an_untracked_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, state = tmp_path / "repo", _setup_env(tmp_path, monkeypatch)
+    _init_repo(repo, branch="master")
+    _ = git(repo, "config", "status.showUntrackedFiles", "no")
+    rec = _feature_worktree(repo, state, "d-kept", "kept")
+    _ = _file_result(repo, rec.dispatch_id)
+    _ = (Path(rec.worktree) / "stray.txt").write_text("notes", encoding="utf-8")
+
+    _ = _integrate(state)
+
+    assert (Path(rec.worktree) / "stray.txt").is_file()

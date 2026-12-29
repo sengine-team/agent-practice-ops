@@ -90,7 +90,7 @@ def _finalize_worktree(
         )
     if not dispatch_worktree_finish.keeps_nested_tree(rec, state_dir):
         ref = f"refs/heads/{rec.branch}"
-        if why := dispatch_worktree_finish.removal_refusal(rec, ref, git):
+        if why := dispatch_worktree_finish.removal_refusal(rec, ref, git, state_dir):
             oid = _branch_head(git, rec.repo, rec.branch)
             dispatch_worktree_finish.report_kept_worktree(rec, oid, why, state_dir)
         else:

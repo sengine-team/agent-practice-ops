@@ -76,6 +76,12 @@ def _do_reap(
     if cleanup_git.holds_nested_repo(sub.worktree):
         acc.refused.append(f"{sub.ident}: holds a nested repository")
         return
+    from agent_ops import dispatch_worktree_finish
+
+    why, dropped = dispatch_worktree_finish.scan_ignored(sub.worktree, ctx.git)
+    if why:
+        acc.refused.append(f"{sub.ident}: {why}")
+        return
     if ctx.apply:
         if refusal := cleanup_prune.pre_delete_refusal(
             ctx.git, ctx.state_dir, sub, target.decision
@@ -94,7 +100,8 @@ def _do_reap(
         ):
             acc.refused.append(cleanup_recheck.remove_failure_reason(sub, allow))
             return
-    acc.reaped.append(sub.ident)
+    note = f" (ignored files in {dropped} go with it)" if dropped else ""
+    acc.reaped.append(f"{sub.ident}{note}")
     if sub.kind == "dispatch":
         acc.reaped_dispatch_ids.append(sub.ident)
 

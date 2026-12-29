@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from agent_ops import briefs
 from agent_ops.brief_records import INTEGRATION_BLOCKER_PREFIX
 from agent_ops.commands import make_runner
+from agent_ops.dispatch_merge_readiness import scan_ignored
 from agent_ops.dispatch_worktree_target import (
     commit_refusal,
     gate_readiness,
@@ -191,20 +192,9 @@ def merge_readiness(
     return check_checkout(rec, target, git_run, state_dir)
 
 
-def worktree_gone(rec: DispatchWorktree, ref: str, git_run: Runner) -> bool:
-    """True when a removal that git reported as failed took the tree anyway."""
-    if Path(rec.worktree).exists():
-        return False
-    listed = git_run(["-C", rec.repo, "worktree", "list", "--porcelain", "-z"])
-    return listed.returncode == 0 and f"branch {ref}" not in listed.stdout.split("\0")
-
-
-def report_kept_worktree(
-    rec: DispatchWorktree, oid: str, why: str, state_dir: Path | None
+def _inform(
+    rec: DispatchWorktree, title: str, summary: str, state_dir: Path | None
 ) -> None:
-    """Tell the lead once why a merged worktree is still there."""
-    title = f"Worktree kept after merge ({rec.dispatch_id})"
-    summary = f"Dispatch {rec.dispatch_id} is merged at {oid}, but its worktree `{rec.worktree}` and branch `{rec.branch}` were kept: {why}. Nothing retries this. Run `git -C {shlex.quote(rec.worktree)} status --ignored`, save what matters, then remove the worktree and branch by hand, because removal deletes ignored files."
     item = briefs.BriefInput(
         rec.division, title, summary, "info", Path(rec.repo).name, rec.dispatch_id
     )
@@ -214,3 +204,39 @@ def report_kept_worktree(
         lambda: briefs.add_brief(item, reuse_open=True, state_dir=state_dir),
         summary,
     )
+
+
+def report_kept_worktree(
+    rec: DispatchWorktree, oid: str, why: str, state_dir: Path | None
+) -> None:
+    """Tell the lead once why a merged worktree is still there."""
+    title = f"Worktree kept after merge ({rec.dispatch_id})"
+    summary = f"Dispatch {rec.dispatch_id} is merged at {oid}, but its worktree `{rec.worktree}` and branch `{rec.branch}` were kept: {why}. Nothing retries this. Run `git -C {shlex.quote(rec.worktree)} status --ignored`, save what matters, then remove the worktree and branch by hand, because removal deletes ignored files."
+    _inform(rec, title, summary, state_dir)
+
+
+def worktree_gone(rec: DispatchWorktree, ref: str, git_run: Runner) -> bool:
+    """True when a removal that git reported as failed took the tree anyway."""
+    if Path(rec.worktree).exists():
+        return False
+    listed = git_run(["-C", rec.repo, "worktree", "list", "--porcelain", "-z"])
+    return listed.returncode == 0 and f"branch {ref}" not in listed.stdout.split("\0")
+
+
+def removal_refusal(
+    rec: DispatchWorktree, ref: str, git_run: Runner, state_dir: Path | None
+) -> str:
+    """Remove the worktree without force; say why when it stays."""
+    why, dropped = scan_ignored(Path(rec.worktree), git_run)
+    if why:
+        return why
+    # A host's showUntrackedFiles setting must not hide a file from git's check.
+    show = ["-c", "status.showUntrackedFiles=normal"]
+    done = git_run([*show, "-C", rec.repo, "worktree", "remove", rec.worktree])
+    if done.returncode != 0 and not worktree_gone(rec, ref, git_run):
+        return f"{done.stderr.strip()} (git exit {done.returncode})"
+    if dropped:
+        title = f"Ignored folders removed with a merged worktree ({rec.dispatch_id})"
+        summary = f"`{rec.worktree}` was removed after its merge. It held ignored files in {dropped}, treated as disposable, and they went with it."
+        _inform(rec, title, summary, state_dir)
+    return ""

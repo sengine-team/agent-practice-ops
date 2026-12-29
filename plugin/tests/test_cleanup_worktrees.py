@@ -1170,7 +1170,20 @@ def test_newer_ignored_files_block_forced_abandoned_and_superseded_reap(
         res = _sweep(state, repo, now=future_now)
     finally:
         locked_dir.chmod(0o700)
-    assert res.worktrees_reaped == ("d-ab-ignold",)
+    # Age makes an ignored file no dirt, but nobody has saved it: the tree stays.
+    assert res.worktrees_reaped == ()
+    assert any(
+        why.startswith("d-ab-ignold: ") and "'old.ign'" in why
+        for why in res.worktrees_refused
+    )
+    assert (ab_old / "old.ign").is_file()
+    (ab_old / "old.ign").unlink()
+    locked_dir.chmod(0o000)
+    try:
+        again = _sweep(state, repo, now=future_now)
+    finally:
+        locked_dir.chmod(0o700)
+    assert again.worktrees_reaped == ("d-ab-ignold",)
     assert {
         "d-ab-ignfile: dirty",
         "d-ab-igndir: dirty",

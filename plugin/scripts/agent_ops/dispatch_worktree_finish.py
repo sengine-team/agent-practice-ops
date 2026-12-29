@@ -11,12 +11,14 @@ from typing import TYPE_CHECKING
 
 from agent_ops import briefs, token_usage, verification_gates
 from agent_ops import dispatch_worktree_store as _store
-from agent_ops.dispatch_merge_readiness import ignored_refusal
+from agent_ops.dispatch_merge_readiness import (
+    scan_ignored as scan_ignored,
+)
 from agent_ops.dispatch_worktree_plan import plan_claims
 from agent_ops.dispatch_worktree_readiness import (
     is_tracked_clean,
+    removal_refusal,
     report_kept_worktree,
-    worktree_gone,
 )
 from agent_ops.dispatch_worktree_run import is_completed_run
 from agent_ops.dispatch_worktree_target import push_landed_target
@@ -124,17 +126,6 @@ def keeps_nested_tree(rec: DispatchWorktree, state_dir: Path | None) -> bool:
     return True
 
 
-def removal_refusal(rec: DispatchWorktree, ref: str, git_run: Runner) -> str:
-    """Remove the worktree without force; say why when it stays."""
-    if why := ignored_refusal(rec, git_run):
-        return why
-    done = git_run(["-C", rec.repo, "worktree", "remove", rec.worktree])
-    if done.returncode == 0:
-        return ""
-    why = f"{done.stderr.strip()} (git exit {done.returncode})"
-    return "" if worktree_gone(rec, ref, git_run) else why
-
-
 def _landing_merge(rec: DispatchWorktree, oid: str, head: str, git_run: Runner) -> str:
     """The merge on ``head`` that brought in the dispatch's own work, if any."""
     listed = git_run(
@@ -178,7 +169,7 @@ def finalize_clean_merge(
     _store.finish_records(rec.dispatch_id, "merged", state_dir, landed=landed)
     ref = f"refs/heads/{rec.branch}"
     if not keeps_nested_tree(rec, state_dir):
-        if why := removal_refusal(rec, ref, git_run):
+        if why := removal_refusal(rec, ref, git_run, state_dir):
             report_kept_worktree(rec, oid, why, state_dir)
         else:
             _ = git_run(["-C", rec.repo, "update-ref", "-d", ref, oid])
