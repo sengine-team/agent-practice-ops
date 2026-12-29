@@ -72,7 +72,8 @@ class _TargetPlan:
         )
 
 
-def _pause_single_run(run_id: str, reason: str, now: float) -> bool:
+def pause_run(run_id: str, reason: str, now: float) -> bool:
+    """Pause one ``running`` run and its bound sessions; False if not running."""
     with runs.locked_run(run_id) as saved:
         if saved is None or saved.status != "running":
             return False
@@ -89,16 +90,11 @@ def _pause_single_run(run_id: str, reason: str, now: float) -> bool:
     return True
 
 
-def pause_run(run_id: str, reason: str, now: float) -> bool:
-    """Pause one ``running`` run and its bound sessions; False if not running."""
-    return _pause_single_run(run_id, reason, now)
-
-
 def _apply_run_pause(
     run: Run, action: str, opts: PreemptOptions, reason: str, moment: float
 ) -> tuple[PreemptedRun | None, str]:
     if action != "draining":
-        paused = _pause_single_run(run.id, reason, moment)
+        paused = pause_run(run.id, reason, moment)
         return (PreemptedRun(run.id, "paused"), "") if paused else (None, "")
     try:
         drained = fleet.drain(run.id, grace_s=opts.grace_s, now=moment)

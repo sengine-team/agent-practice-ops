@@ -4446,6 +4446,15 @@ consumers = [
     "agent_ops.hook",
     "agent_ops.thrash",
 ]
+public = [
+    "plugin/scripts/agent_ops/preempt.py",
+    "plugin/scripts/agent_ops/preempt_admission.py",
+    "plugin/scripts/agent_ops/preempt_cli.py",
+    "plugin/scripts/agent_ops/preempt_format.py",
+    "plugin/scripts/agent_ops/preempt_hook.py",
+    "plugin/scripts/agent_ops/preempt_store.py",
+    "plugin/scripts/agent_ops/priority.py",
+]
 
 [[module]]
 name = "agent_ops.garden_sprawl"

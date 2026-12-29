@@ -139,12 +139,6 @@
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 2
       },
-      "agent_ops.cli->agent_ops.preempt": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 1
-      },
       "agent_ops.cli->agent_ops.quota_select": {
         "accepted": "2026-12-20",
         "expires": "2027-03-20",
@@ -379,12 +373,6 @@
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 3
       },
-      "agent_ops.dispatch_queue->agent_ops.preempt": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 12
-      },
       "agent_ops.dispatch_worktree->agent_ops.codex_trust": {
         "accepted": "2026-12-20",
         "expires": "2027-03-20",
@@ -560,12 +548,6 @@
         "value": 11
       },
       "agent_ops.hook->agent_ops.message": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 1
-      },
-      "agent_ops.hook->agent_ops.preempt": {
         "accepted": "2026-12-20",
         "expires": "2027-03-20",
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
@@ -895,12 +877,6 @@
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 1
       },
-      "agent_ops.thrash->agent_ops.preempt": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 1
-      },
       "agent_ops.thrash->agent_ops.units": {
         "accepted": "2026-12-20",
         "expires": "2027-03-20",
@@ -1175,11 +1151,6 @@
         "value": 1
       },
       "agent_ops.cli -> agent_ops.prebrief_audit : plugin/scripts/agent_ops/prebrief_audit.py": {
-        "value": 1
-      },
-      "agent_ops.cli -> agent_ops.preempt : plugin/scripts/agent_ops/preempt_cli.py": {
-        "expires": "2027-03-14",
-        "reason": "Expose preemption commands and share admission and queue hold state (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.quota_select : plugin/scripts/agent_ops/quota_select.py": {
@@ -1503,31 +1474,6 @@
         "reason": "admission reuses offload's meminfo reader and host file (grant b-20261213-1505-2596)",
         "value": 1
       },
-      "agent_ops.dispatch_queue -> agent_ops.preempt : plugin/scripts/agent_ops/preempt.py": {
-        "expires": "2027-03-14",
-        "reason": "Expose preemption commands and share admission and queue hold state (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
-        "value": 1
-      },
-      "agent_ops.dispatch_queue -> agent_ops.preempt : plugin/scripts/agent_ops/preempt_admission.py": {
-        "expires": "2027-03-14",
-        "reason": "Expose preemption commands and share admission and queue hold state (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
-        "value": 1
-      },
-      "agent_ops.dispatch_queue -> agent_ops.preempt : plugin/scripts/agent_ops/preempt_format.py": {
-        "expires": "2027-03-14",
-        "reason": "Share priority calculation, status formatting, ledger reads, and checkpoint hold rules (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
-        "value": 1
-      },
-      "agent_ops.dispatch_queue -> agent_ops.preempt : plugin/scripts/agent_ops/preempt_store.py": {
-        "expires": "2027-03-14",
-        "reason": "Share priority calculation, status formatting, ledger reads, and checkpoint hold rules (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
-        "value": 1
-      },
-      "agent_ops.dispatch_queue -> agent_ops.preempt : plugin/scripts/agent_ops/priority.py": {
-        "expires": "2027-03-14",
-        "reason": "Share priority calculation, status formatting, ledger reads, and checkpoint hold rules (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
-        "value": 1
-      },
       "agent_ops.dispatch_worktree -> agent_ops.claims : plugin/scripts/agent_ops/config_guard.py": {
         "expires": "2027-03-14",
         "reason": "A single dispatch merge asks config_guard which paths are protected and opens a lead hold instead of merging them (h-20261216-0252-dc05).",
@@ -1818,11 +1764,6 @@
         "value": 1
       },
       "agent_ops.hook -> agent_ops.prebrief_audit : plugin/scripts/agent_ops/prebrief_audit.py": {
-        "value": 1
-      },
-      "agent_ops.hook -> agent_ops.preempt : plugin/scripts/agent_ops/preempt_hook.py": {
-        "expires": "2027-03-14",
-        "reason": "Share priority calculation, status formatting, ledger reads, and checkpoint hold rules (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
         "value": 1
       },
       "agent_ops.hook -> agent_ops.release : plugin/scripts/agent_ops/release_guard.py": {
