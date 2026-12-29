@@ -13,9 +13,6 @@ if TYPE_CHECKING:
 
     from agent_ops.brief_records import Brief
 
-from agent_ops.brief_garden_digest import (
-    MAX_DIGEST_BRIEFS_PER_DIV as MAX_DIGEST_BRIEFS_PER_DIV,
-)
 from agent_ops.brief_garden_digest import MAX_DIGEST_FINDINGS as MAX_DIGEST_FINDINGS
 from agent_ops.brief_garden_digest import (
     render_garden_markdown as render_garden_markdown,
