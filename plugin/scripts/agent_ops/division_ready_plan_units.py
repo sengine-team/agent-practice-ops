@@ -21,7 +21,6 @@ from agent_ops.division_plan_contract import SHA as _SHA
 from agent_ops.division_plan_contract import Contract as _Contract
 from agent_ops.division_plan_contract import Plan as _Plan
 from agent_ops.division_plan_contract import parse_contract as _contract
-from agent_ops.division_plan_contract import plan_is_open as plan_is_open
 from agent_ops.division_plan_contract import plan_units as _plan_units
 
 FINDING_PREFIX = "plan-unit-incomplete ("
