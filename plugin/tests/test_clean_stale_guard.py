@@ -259,13 +259,23 @@ def test_waits_for_an_exiting_process_without_the_hold_lock(
     assert rig.status() == "reaped"
 
 
-def test_bad_store_keeps_the_worktree_that_could_not_be_recorded(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("name", "kept"),
+    [("offload-returns.json", False), ("dispatch-worktrees.json", True)],
+)
+def test_only_the_record_store_keeps_a_worktree_during_a_sweep(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, kept: bool
 ) -> None:
-    _ = _setup(tmp_path)
-    offload = _state(tmp_path) / "offload-returns.json"
-    _ = offload.write_text("[1", encoding="utf-8")
-    sweep, _ = _reap(tmp_path)
-    assert (tmp_path / "wt").is_dir()
-    assert offload.read_text(encoding="utf-8") == "[1"
-    assert sweep.acc.errors
+    rig = Rig(tmp_path)
+    real = merge_holds.hold_lock
+
+    def breaks(path: Path) -> AbstractContextManager[None]:
+        _ = (rig.state / name).write_text("[1", encoding="utf-8")
+        return real(path)
+
+    monkeypatch.setattr(merge_holds, "hold_lock", breaks)
+    _ = rig.close()
+    assert rig.wt.is_dir() is kept
+    if not kept:
+        [found] = dispatch_worktree.load_worktrees(rig.state)
+        assert found.status == "reaped"

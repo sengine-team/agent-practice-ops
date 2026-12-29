@@ -78,6 +78,16 @@ def require_launch_state(division: str = "", state_dir: Path | None = None) -> N
         briefs.require_readable(division, state_dir)
 
 
+def records_problem(state_dir: Path | None = None) -> str:
+    """Why the worktree records cannot be updated now, reported, or ``""``."""
+    try:
+        _ = divisions.read_json_list_strict(_store_path(state_dir))
+    except divisions.StateReadError as exc:
+        report_unreadable(exc)
+        return str(exc)
+    return ""
+
+
 def load_worktrees(state_dir: Path | None = None) -> list[DispatchWorktree]:
     """Return an independent list of immutable records for the latest generation."""
     path = _store_path(state_dir)

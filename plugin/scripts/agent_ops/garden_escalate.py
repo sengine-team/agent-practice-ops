@@ -123,21 +123,22 @@ def _deliver(
     for owner, items in garden_escalation_evidence.group_entries(div, regular).items():
         if owner in paused:
             continue
-        l2 = [e for e in items if e.passes == 2]
-        l3 = [e for e in items if e.passes >= 3]
-        l3_res = (
-            run_level3(owner, l3, st, now, run)
-            if l3
-            else garden_guardrails.Level3Result([], [])
-        )
-        digest = garden_escalation_evidence.handoff_digest(
-            div, owner, target.evidence, (*l2, *l3)
-        )
-        handoff = garden_guardrails.queue_escalation_handoff(
-            owner, l2, l3_res, digest, now
-        )
-        if owner == div:
-            st["handoff_id"] = handoff
+        with briefs.skipping_unreadable():
+            l2 = [e for e in items if e.passes == 2]
+            l3 = [e for e in items if e.passes >= 3]
+            l3_res = (
+                run_level3(owner, l3, st, now, run)
+                if l3
+                else garden_guardrails.Level3Result([], [])
+            )
+            digest = garden_escalation_evidence.handoff_digest(
+                div, owner, target.evidence, (*l2, *l3)
+            )
+            handoff = garden_guardrails.queue_escalation_handoff(
+                owner, l2, l3_res, digest, now
+            )
+            if owner == div:
+                st["handoff_id"] = handoff
 
 
 def escalate(

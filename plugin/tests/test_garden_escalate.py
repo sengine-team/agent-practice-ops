@@ -5,11 +5,13 @@ from __future__ import annotations
 import argparse
 import json
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import (
     briefs,
     desk_hook,
+    divisions,
     garden,
     garden_cli,
     garden_comms,
@@ -24,7 +26,6 @@ from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from pathlib import Path
 
     import pytest
 
@@ -244,3 +245,27 @@ def test_new_escalation_supersedes_older_open_ones_reversibly() -> None:
     assert wake.revert_supersession(ids[1])
     assert ids[1] in {h.id for h in handoffs.list_handoffs()}
     assert not wake.revert_supersession("h-garden-esc-none")
+
+
+def test_one_owners_bad_file_does_not_stop_the_later_owners(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[str] = []
+
+    def queue(owner: str, *_: object) -> str:
+        seen.append(owner)
+        if owner == "alpha":
+            raise divisions.StateReadError(Path("briefs/alpha.json"), "bad")
+        return "h-1"
+
+    entry = garden_escalate.Entry("k", "line", 2, 1.0)
+    monkeypatch.setattr(
+        garden_escalate.garden_escalation_evidence,
+        "group_entries",
+        lambda *_: {"alpha": [entry], "beta": [entry]},
+    )
+    monkeypatch.setattr(
+        garden_escalate.garden_guardrails, "queue_escalation_handoff", queue
+    )
+    garden_escalate.escalate("alpha-desk", ["x"], now=1.0)
+    assert seen == ["alpha", "beta"]

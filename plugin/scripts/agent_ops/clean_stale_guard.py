@@ -146,19 +146,19 @@ def _claims(rec: DispatchWorktree, ev: Evidence) -> tuple[object, ...]:
 def remove(rec: DispatchWorktree, ev: Evidence) -> str:
     """Remove the worktree and mark the record reaped; else say why it was kept."""
     with ExitStack() as locks:
-        repo, locked = Path(rec.repo), False
+        repo, busy = Path(rec.repo), ""
         try:
             locks.enter_context(
                 dispatch_worktree.dispatch_lock(repo, ev.state_dir, fail_fast=True)
             )
         except BlockingIOError:
             # Check anyway: a lasting claim must not be taken for a busy lock.
-            locked = True
+            busy = LOCKED
         # The slow reads run first; the merge-hold lock only covers a recheck.
         seen = _claims(rec, ev)
         why = _blocked(rec, ev) or _claimed(rec, ev)
         why = why or _in_use(rec, ev) or _changed(rec, ev)
-        if why := why or (LOCKED if locked else ""):
+        if why := why or busy:
             return f"kept {rec.worktree}: {why}"
         store = merge_holds.store_path(ev.state_dir)
         locks.enter_context(merge_holds.hold_lock(store))
@@ -168,7 +168,8 @@ def remove(rec: DispatchWorktree, ev: Evidence) -> str:
         if why := _changed(rec, ev):
             return f"kept {rec.worktree}: {why}"
         # The record is updated after the removal.
-        dispatch_worktree.require_launch_state("", ev.state_dir)
+        if why := dispatch_worktree.records_problem(ev.state_dir):
+            return f"kept {rec.worktree}: {why}"
         args = ["worktree", "remove", "--force", rec.worktree]
         if clean_archive.run_git(args, rec.repo) is None:
             return f"could not remove {rec.worktree}"
