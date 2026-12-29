@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shlex
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -188,3 +189,28 @@ def merge_readiness(
             state_dir,
         )
     return check_checkout(rec, target, git_run, state_dir)
+
+
+def worktree_gone(rec: DispatchWorktree, ref: str, git_run: Runner) -> bool:
+    """True when a removal that git reported as failed took the tree anyway."""
+    if Path(rec.worktree).exists():
+        return False
+    listed = git_run(["-C", rec.repo, "worktree", "list", "--porcelain", "-z"])
+    return listed.returncode == 0 and f"branch {ref}" not in listed.stdout.split("\0")
+
+
+def report_kept_worktree(
+    rec: DispatchWorktree, oid: str, why: str, state_dir: Path | None
+) -> None:
+    """Tell the lead once why a merged worktree is still there."""
+    title = f"Worktree kept after merge ({rec.dispatch_id})"
+    summary = f"Dispatch {rec.dispatch_id} is merged at {oid}, but its worktree `{rec.worktree}` and branch `{rec.branch}` were kept: {why}. Nothing retries this. Run `git -C {shlex.quote(rec.worktree)} status --ignored`, save what matters, then remove the worktree and branch by hand, because removal deletes ignored files."
+    item = briefs.BriefInput(
+        rec.division, title, summary, "info", Path(rec.repo).name, rec.dispatch_id
+    )
+    _ = briefs.file_or_escalate(
+        rec.division,
+        title,
+        lambda: briefs.add_brief(item, reuse_open=True, state_dir=state_dir),
+        summary,
+    )
