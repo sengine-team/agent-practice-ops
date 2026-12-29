@@ -2272,6 +2272,7 @@ paths = [
 tests = [
     "plugin/tests/test_parallel_integration.py",
     "plugin/tests/test_pipeline.py",
+    "plugin/tests/test_removal_guards.py",
 ]
 budget_lines = 875
 reason = "Deterministic build -> verify clean commit -> review -> fast-forward land pipeline under decision b-20261211-2111-7066 (measured 752 plus 15%)."
@@ -3723,6 +3724,7 @@ paths = [
 tests = [
     "plugin/tests/test_offload_return.py",
     "plugin/tests/test_offload_sync.py",
+    "plugin/tests/test_removal_guards.py",
 ]
 budget_lines = 380
 reason = "Keep remote cleanup from removing a switched or busy dispatch worktree after review of the offload cherry-picks."
@@ -5626,6 +5628,7 @@ paths = [
 tests = [
     "plugin/tests/test_dispatch_registry.py",
     "plugin/tests/test_dispatch_worktree.py",
+    "plugin/tests/test_removal_guards.py",
 ]
 budget_lines = 1000
 reason = "Separate 897 nonblank lines by responsibility so changes can be checked independently."

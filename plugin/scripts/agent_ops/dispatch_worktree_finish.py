@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from agent_ops import briefs, token_usage, verification_gates
 from agent_ops import dispatch_worktree_store as _store
 from agent_ops.dispatch_worktree_plan import plan_claims
-from agent_ops.dispatch_worktree_readiness import is_tracked_clean
+from agent_ops.dispatch_worktree_readiness import holds_nested_repo, is_tracked_clean
 from agent_ops.dispatch_worktree_run import is_completed_run
 from agent_ops.dispatch_worktree_target import push_landed_target
 
@@ -49,6 +49,29 @@ def push_target(
     return (
         rec.result("merged") if ok else rec.result("merged", detail, brief_id=brief_id)
     )
+
+
+def keeps_nested_tree(rec: DispatchWorktree, state_dir: Path | None) -> bool:
+    """True when the finished tree must stay for a nested repository; report once."""
+    tree = Path(rec.worktree)
+    if not (tree.is_dir() and holds_nested_repo(tree)):
+        return False
+    title = f"Worktree kept for a nested repository ({rec.dispatch_id})"
+    filed = briefs.list_briefs(
+        include_resolved=True, include_archived=True, state_dir=state_dir
+    )
+    if not any(item.title == title for item in filed):
+        summary = f"Dispatch {rec.dispatch_id} is merged, but `{tree}` holds a nested repository, or a folder that cannot be read. Its worktree and branch are kept. Move that work out, then remove them."
+        item = briefs.BriefInput(
+            rec.division,
+            title,
+            summary,
+            "info",
+            Path(rec.repo).name,
+            rec.dispatch_id,
+        )
+        _ = briefs.add_brief(item, state_dir=state_dir)
+    return True
 
 
 def _worktree_removed(rec: DispatchWorktree, ref: str, git_run: Runner) -> bool:
@@ -102,7 +125,7 @@ def finalize_clean_merge(
         )
     _store.finish_records(rec.dispatch_id, "merged", state_dir, landed=landed)
     ref = f"refs/heads/{rec.branch}"
-    if _worktree_removed(rec, ref, git_run):
+    if not keeps_nested_tree(rec, state_dir) and _worktree_removed(rec, ref, git_run):
         _ = git_run(["-C", rec.repo, "update-ref", "-d", ref, oid])
     for brief in briefs.list_briefs(rec.division, state_dir=state_dir):
         if brief.run_id == rec.dispatch_id and _store.is_integration_blocker(brief):

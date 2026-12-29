@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from agent_ops import (
     briefs,
     dispatch_worktree,
+    dispatch_worktree_finish,
     dispatch_worktree_store,
     dispatch_worktree_target,
     local_publication,
@@ -87,9 +88,10 @@ def _finalize_worktree(
         dispatch_worktree.pipeline_hold(
             rec.dispatch_id, pipeline_hold, state_dir, release=True
         )
-    removed = git(["-C", rec.repo, "worktree", "remove", rec.worktree])
-    if removed.returncode == 0:
-        _ = git(["-C", rec.repo, "branch", "-d", rec.branch])
+    if not dispatch_worktree_finish.keeps_nested_tree(rec, state_dir):
+        removed = git(["-C", rec.repo, "worktree", "remove", rec.worktree])
+        if removed.returncode == 0:
+            _ = git(["-C", rec.repo, "branch", "-d", rec.branch])
     for brief in briefs.list_briefs(rec.division, state_dir=state_dir):
         if (
             brief.run_id == rec.dispatch_id
