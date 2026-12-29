@@ -25,11 +25,14 @@ from agent_ops import (
     dispatch_worker,
     dispatch_worktree,
     dispatch_worktree_churn,
+    dispatch_worktree_run,
     dispatch_worktree_store,
     garden,
     merge_holds,
 )
 from agent_ops.commands import CommandResult, make_runner
+from agent_ops.declare import Run
+from agent_ops.integration import IntegrationError
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -718,3 +721,28 @@ def test_worktree_goal_round_trips_and_old_records_decode(tmp_path, monkeypatch)
     assert dispatch_worktree.record_goal(rec, "") is rec
     assert dispatch_worktree.record_goal(rec, "Implement h-1 panels. Then.")
     assert dispatch_worktree_store.load_worktrees(tmp_path)[0].goal == goal
+
+
+def test_one_bad_run_does_not_stop_the_others_registering(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runs = [
+        Run(ident, "work", 1.0, 200.0, 0.0, 1, units_repo=str(tmp_path))
+        for ident in ("r-bad", "r-good")
+    ]
+    seen: list[str] = []
+
+    def register(_repo: Path, run_id: str, _now: float) -> None:
+        if run_id == "r-bad":
+            raise IntegrationError("integration.json cannot be read")
+        seen.append(run_id)
+
+    monkeypatch.setattr(dispatch_worktree_run, "all_runs", lambda: runs)
+    monkeypatch.setattr(dispatch_worktree_run, "register_completed_run", register)
+    dispatch_worktree_run.register_ready_runs(100.0)
+    dispatch_worktree_run.register_ready_runs(100.0)
+    assert seen == ["r-good", "r-good"]
+    assert "r-bad" in capsys.readouterr().err
+    (brief,) = briefs.list_briefs("oversee")
+    assert brief.severity == "blocker"
+    assert "integration.json cannot be read" in brief.summary
