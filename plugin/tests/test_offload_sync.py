@@ -178,6 +178,9 @@ def test_read_only_dispatch_fetches_the_warm_clone(
     ssh = _ssh_local(cmds)
     monkeypatch.setattr("agent_ops.offload_sync.ssh_run", lambda _h, _s, c: ssh([c]))
     monkeypatch.setattr("agent_ops.offload_cleanup.ssh_run", lambda _h, _s, c: ssh([c]))
+    monkeypatch.setattr(
+        "agent_ops.offload_workspace.ssh_run", lambda _h, _s, c: ssh([c])
+    )
     cwd = dispatch_offload.placed_cwd(place, None, warm, ("d-ro", "investigate"))
     assert cwd == warm
     assert any("fetch --prune" in c for c in cmds)
@@ -297,3 +300,94 @@ def test_dispatch_fetch_does_not_retry_other_failures(
     done = offload_cleanup.ssh_fetch(host, ssh, "git -C /r fetch --prune")
     assert done.returncode == 128
     assert len(calls) == 1
+
+
+def _place(warm: Path) -> offload.Placement:
+    return offload.Placement(_host(warm), str(warm), "", True)
+
+
+def _launch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, warm: Path, base: str = ""
+) -> Path:
+    from agent_ops import dispatch_offload, offload_guard
+
+    ssh = _ssh_local()
+    monkeypatch.setattr(offload_guard, "master_error", lambda *_a: "")
+    for name in (
+        "offload_sync",
+        "offload_cleanup",
+        "offload_workspace",
+    ):
+        monkeypatch.setattr(f"agent_ops.{name}.ssh_run", lambda _h, _s, c: ssh([c]))
+    ids = (f"d-{len(base)}", "build", base)
+    return dispatch_offload.placed_cwd(_place(warm), None, tmp_path / "repo", ids)
+
+
+def test_launch_fast_forwards_stale_warm_master_to_the_base(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _origin, warm = _warm_clone(tmp_path)
+    seed = tmp_path / "repo"
+    landed = _commit(seed, "landed.txt", "x\n")
+    _ = git(seed, "push", "origin", "master")
+    _ = git(seed, "checkout", "-q", "-b", "feature")
+    base = _commit(seed, "feature.txt", "y\n")
+    _ = git(seed, "push", "origin", "feature")
+    cwd = _launch(tmp_path, monkeypatch, warm, base)
+    assert git(cwd, "rev-parse", "HEAD") == base
+    assert git(warm, "rev-parse", "master") == landed
+
+
+@pytest.mark.parametrize("state", ["dirty", "diverged"])
+def test_launch_refuses_dirty_or_diverged_warm_clone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: str
+) -> None:
+    _origin, warm = _warm_clone(tmp_path)
+    _ = _commit(tmp_path / "repo", "next.txt", "next\n")
+    _ = git(tmp_path / "repo", "push", "origin", "master")
+    if state == "diverged":
+        _ = _commit(warm, "mine.txt", "mine\n")
+    else:
+        _ = (warm / "mine.txt").write_text("mine\n", encoding="utf-8")
+    before = git(warm, "rev-parse", "HEAD")
+    with pytest.raises(offload.LaunchRefusedError, match=f"warm clone.*{state}"):
+        _ = _launch(tmp_path, monkeypatch, warm)
+    assert git(warm, "rev-parse", "HEAD") == before
+    assert (warm / "mine.txt").is_file()
+
+
+@pytest.mark.parametrize("landed", [True, False])
+def test_launch_refuses_a_checker_hook_that_cannot_load(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, landed: bool
+) -> None:
+    _origin, warm = _warm_clone(tmp_path)
+    seed = tmp_path / "repo"
+    if not landed:
+        _ = git(seed, "checkout", "-q", "-b", "feature")
+    (seed / ".claude").mkdir()
+    (seed / "agent_verify").mkdir()
+    _ = _commit(seed, "agent_verify/check.py", "pass\n")
+    hook = "git show master:agent_verify/check.py"
+    base = _commit(seed, ".claude/settings.json", hook)
+    _ = git(seed, "push", "origin", "HEAD")
+    if landed:
+        assert _launch(tmp_path, monkeypatch, warm, base).is_dir()
+        return
+    with pytest.raises(offload.LaunchRefusedError, match="master:agent_verify"):
+        _ = _launch(tmp_path, monkeypatch, warm, base)
+
+
+def test_refused_launch_does_not_fall_back_to_local(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_ops import dispatch_offload
+
+    def refuse(*_a: object) -> Path:
+        raise offload.LaunchRefusedError("warm clone is dirty")
+
+    monkeypatch.setattr(dispatch_offload, "placed_cwd", refuse)
+    run = _ssh_local()
+    with pytest.raises(offload.LaunchRefusedError):
+        _ = dispatch_offload.prepare_launch_target(
+            _place(tmp_path), (run, run), tmp_path, ("d-x", "review"), ("a", "b")
+        )

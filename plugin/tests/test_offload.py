@@ -17,6 +17,7 @@ from agent_ops import (
     cli,
     dispatch_worker,
     dispatch_worktree,
+    divisions,
     merge_holds,
     offload,
     offload_guard,
@@ -657,7 +658,15 @@ def test_remote_waiting_brief_does_not_use_local_inbox(
     )
     r = dispatch_worker.dispatch_worker(_inv(tmp_path), runner=herdr)
     assert "local inbox" not in r.error
+    assert "brief not delivered" in r.error
+    assert (r.undelivered, r.receipt()) == (True, "")
     _assert_saved_prompt(r.dispatch_id, r.brief)
+    (rec,) = offload_return.load()
+    assert rec.status == "undelivered"
+    path = divisions.state_path() / "dispatches" / f"{r.dispatch_id}.json"
+    assert json.loads(path.read_text("utf-8"))["agent_kind"] == "failed"
+    (blocker,) = [b for b in briefs.list_briefs() if b.severity == "blocker"]
+    assert (r.dispatch_id in blocker.title, blocker.run_id) == (True, "")
 
 
 def test_offload_sources_have_no_hardcoded_machine_names() -> None:
@@ -684,7 +693,7 @@ def test_waiting_cli_omits_inbox_for_host_named_local_desk(
         body = _HOST_TOML.replace('name = "desk-a"', f'name = "{name}"')
         _ = _write_host(folder, body)
         monkeypatch.setenv("XDG_CONFIG_HOME", str(folder / "config"))
-        assert cli.main([*cmd, "--machine", name, "--kind", "claude"]) == 0
+        assert cli.main([*cmd, "--machine", name, "--kind", "claude"]) == 1
         assert "dispatch inbox" not in capsys.readouterr().out
 
 

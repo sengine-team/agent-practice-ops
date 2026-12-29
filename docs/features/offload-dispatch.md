@@ -127,7 +127,8 @@ directory name) and falls back to `repo_root` itself when `repo_root` is already
 `keep_warm_repos` is true and no warm clone exists yet on the remote host, dispatch automatically runs `git clone
 <remote_url> <repo_root>/<repo_name>` over SSH using the local repository's `origin`, `fork`, `upstream`, or first
 configured remote URL. If the repository has no cloneable remote URL, SSH clone fails, or remote workspace setup fails,
-dispatch falls back gracefully to launching on `local` instead of failing with exit 2. When `sync_on_dispatch` is true,
+dispatch falls back gracefully to launching on `local` instead of failing with exit 2. The
+refusals listed under Gotchas do not fall back. When `sync_on_dispatch` is true,
 dispatch runs `git fetch --prune` on the resolved warm clone before launch. Offload fetches retry when a parallel fetch
 holds a ref lock. The worker directory is the resolved warm clone for a read-only mode with empty `workspace_root`. When
 `workspace_root` is set, dispatch creates `workspace_root/dispatch-<id>` with `git worktree add` on branch
@@ -224,11 +225,25 @@ branch. Cleanup SSHs every configured host, including disabled ones, and stops o
 merge-base, or integration-branch probe failure. A size-read failure happens on workspace create, not on cleanup. A host
 at `workspace_max_gb` refuses a new workspace after cleanup of eligible trees.
 
+Before launch, dispatch fast-forwards the warm clone's `master` (or `main`) to the merge base of the dispatch base and
+this machine's integration branch. A base that has landed here is used exactly; commits that have not landed never move
+the remote branch. A dirty clone, one not on that branch, or a diverged one refuses the launch. So does a workspace whose
+`.claude` or `.codex` hook file names a `<ref>:agent_verify/check.py` that Git cannot load there. A refused launch does
+not fall back to `local`, and nothing is reset or discarded. A workspace created before a hook refusal is left for
+cleanup.
+
+Claude's `Trust this repository?` dialog is answered with its default `No, continue without its permissions`, and only
+when the whole dialog is recognized at the end of the screen with the cursor on that row. Agent Ops never chooses Yes on
+it. Any other form of the dialog stops the launch with a blocker brief.
+
+A launch whose brief was not delivered is recorded as failed, not active, and files a blocker brief. A pane that started
+is left open and batch output reports `undelivered`, so do not dispatch it again. After delivering the brief by hand, run
+`agent-ops offload return DISPATCH_ID` to collect the work.
+
 A remote Grok launch that shows a recognized current-directory trust dialog, including the live path, warning, and
-version footer, approves that prompt and then sends the brief. A waiting remote dispatch still does not send or queue
-the brief while the startup prompt remains unanswered. Answering that remaining prompt later does not deliver the brief.
-The waiting line keeps the local inbox sentence only when the last `machine=` field is missing or exactly `local`. Every
-other value, including `local-desk` and a host name with a space, omits that sentence.
+version footer, approves that prompt and then sends the brief. A waiting remote dispatch does not send or queue
+the brief while the startup prompt remains unanswered. It exits with an error, and answering that prompt later does not
+deliver the brief.
 
 `enable`, `disable`, `cleanup`, `sync`, and `dispatch` require an orchestrator session. A dispatched worker cannot
 toggle hosts, sync warm clones, or start another dispatch.

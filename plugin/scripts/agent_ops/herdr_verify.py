@@ -76,11 +76,7 @@ def _verify_screen(
 ) -> tuple[_hl.LaunchResult, str]:
     who = launched.name or opts.name
     text = _screen(runner, who)
-    if (
-        launched.ready
-        and opts.approve_trust
-        and is_folder_trust_prompt(text, opts.kind)
-    ):
+    if launched.ready and opts.approve_trust and _hl.is_trust_dialog(text, opts.kind):
         launched = _hl.approve_trust_screen(runner, who, text, launched.name)
         text = _screen(runner, who)
     if blocker := _hl.agy_startup_blocker(runner, who, text, opts.kind):

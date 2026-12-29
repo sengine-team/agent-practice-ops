@@ -10,6 +10,7 @@ from agent_ops.startup_prompts import is_agy_consent_prompt as is_agy_consent_pr
 from agent_ops.startup_prompts import is_agy_ready_or_banner as is_agy_ready_or_banner
 from agent_ops.startup_prompts import is_folder_trust_prompt as is_folder_trust_prompt
 from agent_ops.startup_prompts import is_hook_review_prompt as is_hook_review_prompt
+from agent_ops.startup_prompts import repo_trust_dialog as repo_trust_dialog
 from agent_ops.startup_prompts import trust_keys as trust_keys
 
 if TYPE_CHECKING:
@@ -20,7 +21,24 @@ AGY_CONSENT_BLOCKER = (
     "Antigravity CLI (agy) is blocked on its first-run Google data-sharing / "
     "Terms of Service consent screen; owner choice is required (never auto-accepted)."
 )
+REPO_TRUST_ERROR = "claude_repo_trust_blocked"
+REPO_TRUST_BLOCKER = (
+    "Claude is blocked on its 'Trust this repository?' dialog and the default No "
+    "could not be chosen safely. Nothing was trusted."
+)
 AGY_QUOTA_BLOCKER = "Antigravity quota limit reached"
+# Startup-settling outcomes that stop the launch, as (error, error code).
+STARTUP_BLOCKERS = {
+    "consent": (AGY_CONSENT_BLOCKER, AGY_CONSENT_ERROR),
+    "repo-trust": (REPO_TRUST_BLOCKER, REPO_TRUST_ERROR),
+}
+
+
+def is_trust_dialog(output: str, kind: str) -> bool:
+    """True for a folder-trust dialog or Claude's repository trust dialog."""
+    if kind == "claude" and repo_trust_dialog(output):
+        return True
+    return is_folder_trust_prompt(output, kind)
 
 
 def read_startup_pane(herdr: Runner, name: str) -> CommandResult:

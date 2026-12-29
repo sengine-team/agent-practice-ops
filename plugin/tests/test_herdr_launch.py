@@ -11,6 +11,7 @@ import pytest
 from agent_ops import herdr_launch, herdr_trust, oversee, route_spawn
 from agent_ops.commands import CommandResult
 from agent_ops.herdr_launch import LaunchOptions, LaunchResult, PermSpec
+from agent_ops.herdr_verify import start_agent_verified
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -502,3 +503,41 @@ def test_host_args_maps_permissions_and_preserves_explicit_overrides(
     )
     assert got[: len(expected_prefix)] == expected_prefix
     assert "--dangerously-bypass-hook-trust" not in got
+
+
+_REPO_TRUST = (
+    " Trust this repository?\n\n /home/u/Work/app\n Opened from /mnt/o/dispatch-d-1\n\n"
+    " \u276f No, continue without its permissions\n   Yes, I trust this repository\n\n"
+    " enter to confirm · esc to cancel\n"
+)
+
+
+@pytest.mark.parametrize("start_code", ["agent_not_ready", ""])
+def test_start_agent_declines_repository_trust(start_code: str) -> None:
+    run = FakeHerdr(start_code=start_code, read_out=_REPO_TRUST, after_keys_out="> ")
+    opts = LaunchOptions("ao-claude", "claude", "w:p1")
+    launched = start_agent_verified(run, opts)
+    assert (launched.ready, launched.error, launched.trust_approved) == (
+        True,
+        "",
+        False,
+    )
+    sent = [c for c in run.calls if c[:2] == ["agent", "send-keys"]]
+    assert sent == [["agent", "send-keys", "ao-claude", "enter"]]
+
+
+@pytest.mark.parametrize(
+    ("screen", "after", "keys"),
+    [
+        (_REPO_TRUST.replace("\u276f No", "  No"), "> ", 0),
+        (_REPO_TRUST, _REPO_TRUST, 1),
+    ],
+)
+def test_start_agent_blocks_repository_trust_it_cannot_decline(
+    screen: str, after: str, keys: int
+) -> None:
+    run = FakeHerdr(start_code="agent_not_ready", read_out=screen, after_keys_out=after)
+    launched = start_agent_verified(run, LaunchOptions("ao-claude", "claude", "w:p1"))
+    assert not launched.ready
+    assert "Trust this repository" in launched.error
+    assert run.verbs().count("agent send-keys") == keys

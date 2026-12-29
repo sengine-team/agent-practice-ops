@@ -107,6 +107,7 @@ class DispatchResult:
     mode: DispatchMode
     kind: str
     waiting_on_prompt: bool = False
+    undelivered: bool = False
     trust_approved: bool = False
     brief: str = ""
     error: str = ""
