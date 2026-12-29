@@ -87,19 +87,38 @@ def test_parallel_agent_increments_not_lost() -> None:
         assert session.agents == 100
 
 
-def test_corrupt_state_resets() -> None:
+def test_corrupt_state_stays_paused_until_the_owner() -> None:
+    """A damaged record used to reset to the defaults. That dropped a pause and
+    the link to the run, so it now starts paused and names the file."""
     with locked_session("s2") as session:
         session.agents = 5
-    paths.session_file("s2").write_text("{not json")
+    path = paths.session_file("s2")
+    _ = path.write_text("{not json", encoding="utf-8")
     with locked_session("s2") as session:
-        assert session == SessionState()
+        assert session.agents == 0
+        assert str(path) in (session.paused_reason or "")
+        assert session.run_id is None
     assert "state-reset" in events()
+
+
+@pytest.mark.parametrize("text", ["{not json", "[1]", "", '{"version": 1}'])
+def test_damaged_session_rejoins_the_run_that_lists_it(text: str) -> None:
+    run = parse_short("8h job", 100.0)
+    run.sessions = ["s9"]
+    create_run(run)
+    path = paths.session_file("s9")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _ = path.write_text(text, encoding="utf-8")
+    with locked_session("s9") as session:
+        assert session.run_id == run.id
 
 
 def test_old_version_resets() -> None:
     with locked_session("s3") as session:
         session.agents = 5
-    paths.session_file("s3").write_text(json.dumps({"version": 0, "agents": 5}))
+    _ = paths.session_file("s3").write_text(
+        json.dumps({"version": 0, "agents": 5}), encoding="utf-8"
+    )
     with locked_session("s3") as session:
         assert session.agents == 0
     assert events() == ["state-reset", "state-reset"]  # first save, then the reset

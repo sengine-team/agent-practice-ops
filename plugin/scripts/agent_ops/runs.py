@@ -27,6 +27,7 @@ if TYPE_CHECKING:
 
 VERSION = 1
 ENV_RUN_ID = "AGENT_RUNS_RUN_ID"
+DAMAGED = "This session's saved state at"
 SESSION_ENVS = ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")
 PENDING_WINDOW_SECONDS = 120.0
 LEDGER_KEEP_SECONDS = 3600.0
@@ -492,12 +493,36 @@ def create_run(run: Run) -> None:
         _write_json(path, cast("dict[str, object]", asdict(run)))
 
 
+def _run_listing(session_id: str) -> str | None:
+    """The newest run that lists a session whose own record is damaged."""
+    return next((r.id for r in all_runs() if session_id in r.sessions), None)
+
+
+def _after_damage(
+    path: Path, session_id: str, data: dict[str, object] | None
+) -> SessionState:
+    """The record that replaces one that cannot be used.
+
+    A missing or older one starts from the defaults. A damaged one may have held
+    a pause and a run, so it rejoins the run that lists it and starts paused.
+    """
+    version = None if data is None else data.get("version")
+    older = isinstance(version, int) and version < VERSION
+    if older or not os.path.lexists(path):
+        return SessionState()
+    return SessionState(
+        run_id=_run_listing(session_id),
+        paused_reason=f"{DAMAGED} {path} could not be read, so an earlier pause "
+        "may be lost. The owner's next prompt continues this session.",
+    )
+
+
 @contextmanager
 def locked_session(session_id: str) -> Generator[SessionState]:
     """Lock a session's state, yield it, and save it when the block ends cleanly.
 
-    A missing, corrupt or older record starts from the defaults, since it
-    holds only counters. A newer agent-ops' record is never overwritten.
+    A missing or older record starts from the defaults; see ``_after_damage``
+    for a corrupt one. A newer agent-ops' record is never overwritten.
     """
     path = paths.session_file(_check_id("session", session_id))
     with _flock(path):
@@ -511,7 +536,7 @@ def locked_session(session_id: str) -> Generator[SessionState]:
         newer = _is_newer(data)
         if session is None:
             log_event("state-reset", what="session", id=session_id, newer=newer)
-            session = SessionState()
+            session = SessionState() if newer else _after_damage(path, session_id, data)
         yield session
         if not newer:
             _write_json(path, cast("dict[str, object]", asdict(session)))

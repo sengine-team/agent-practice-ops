@@ -70,7 +70,7 @@ from agent_ops.hosts import (
     wrap_text,
     write_paths,
 )
-from agent_ops.notify import Notice, notify, undeclared_report
+from agent_ops.notify import Notice, notify, send_line, undeclared_report
 from agent_ops.progress import progress_stamp
 from agent_ops.runs import (
     KEEP_SECONDS,
@@ -90,6 +90,7 @@ from agent_ops.runs import (
     reset_for_run,
     resolve_session,
     retire_pending,
+    session_unreadable,
 )
 from agent_ops.tiers import parse_mode
 from agent_ops.units import (
@@ -875,6 +876,7 @@ def _locked_step(
     Git work runs first, unlocked (``scope_gate.prefetch``)."""
     started = hook_binding.started_run(call, now)  # a run only this session may join
     initialized = hook_binding.initialized_run(call)
+    _tell_of_damage(session_id)
     if not paths.session_file(session_id).exists():
         note_new_session(session_id, call.cwd, now)
         if env_run_id(environ) is None and started is None:
@@ -912,6 +914,18 @@ def _locked_step(
             return _step(
                 call, session_id, session, run, now, runner, environ, fetched, stamp
             )
+
+
+def _tell_of_damage(session_id: str) -> None:
+    """Alert once when a damaged record is replaced by a paused one, since a
+    worker pane may have no owner watching it."""
+    if not session_unreadable(session_id):
+        return
+    with locked_session(session_id) as session:
+        # With a run, the run's own status holds any pause.
+        reason = None if session.run_id else session.paused_reason
+    if reason:
+        _ = send_line(f"agent-ops session {session_id} is paused. {reason}")
 
 
 def _known_run(run_id: str, session_id: str) -> str | None:
