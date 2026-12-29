@@ -36,5 +36,6 @@ def raise_ceiling_alerts() -> None:
     """One alert per desk per pass, listing each newly capped notice."""
     with wake.alert_lock():
         for queue, notices in wake.muted_notices().items():
-            if _alert(queue, notices):
-                wake.mark_alerted(queue, notices)
+            with briefs.skipping_unreadable():
+                if _alert(queue, notices):
+                    wake.mark_alerted(queue, notices)

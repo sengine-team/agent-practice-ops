@@ -6,7 +6,7 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from agent_ops import division_pause, divisions, handoffs, wake
+from agent_ops import briefs, division_pause, divisions, handoffs, wake
 from agent_ops import handoff_reminders as _reminders
 from agent_ops import handoffs_orders as _orders
 from agent_ops import inbox_cutover as _cutover
@@ -138,7 +138,9 @@ def remind_standing(
     reminded: list[handoffs.Handoff] = []
     failed: dict[str, None] = {}
     for item in items:
-        rem, fail = _send_reminder(item, moment, load, live_runs)
+        rem, fail = None, item.division  # kept if the send cannot read a file
+        with briefs.skipping_unreadable():
+            rem, fail = _send_reminder(item, moment, load, live_runs)
         if rem is not None:
             reminded.append(rem)
         if fail is not None:

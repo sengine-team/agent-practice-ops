@@ -32,18 +32,18 @@ _LOG = logging.getLogger(__name__)
 
 
 def _blocker(owner: str, pane: str, key: str, state: Path, now: float) -> None:
-    _ = briefs.add_brief(
-        briefs.BriefInput(
-            owner,
-            f"Executor recovery exhausted in {pane}",
-            f"Herdr pane {pane} still shows an agy executor or API error after "
-            f"{len(_BACKOFF)} automatic continue attempts. Inspect the pane and host "
-            f"before resuming. Incident {key}.",
-            severity="blocker",
-        ),
-        now=now,
-        state_dir=state,
-        reuse_open=True,
+    title = f"Executor recovery exhausted in {pane}"
+    summary = (
+        f"Herdr pane {pane} still shows an agy executor or API error after "
+        f"{len(_BACKOFF)} automatic continue attempts. Inspect the pane and host "
+        f"before resuming. Incident {key}."
+    )
+    item = briefs.BriefInput(owner, title, summary, severity="blocker")
+    _ = briefs.file_or_escalate(
+        owner,
+        title,
+        lambda: briefs.add_brief(item, now=now, state_dir=state, reuse_open=True),
+        summary,
     )
 
 

@@ -75,17 +75,17 @@ def _brief(incident: _Incident, state: Path, *, now: float) -> None:
         "`agent-ops codex-hook-incidents --resume-pane PANE` to check readiness and get "
         "the resume command before exiting. Confirm the transcript, queued work and hooks after resume."
     )
-    _ = briefs.add_brief(
-        briefs.BriefInput(
-            division,
-            f"Codex hook approval failure in {field(row, 'pane_id')}",
-            f"Codex reported changed plugin contents.{identity}{origin}{advisory} Plugin {relation}. "
-            + recovery,
-            severity="blocker",
-        ),
-        now=now,
-        state_dir=state,
-        reuse_open=True,
+    title = f"Codex hook approval failure in {field(row, 'pane_id')}"
+    summary = (
+        f"Codex reported changed plugin contents.{identity}{origin}{advisory} "
+        f"Plugin {relation}. " + recovery
+    )
+    item = briefs.BriefInput(division, title, summary, severity="blocker")
+    _ = briefs.file_or_escalate(
+        division,
+        title,
+        lambda: briefs.add_brief(item, now=now, state_dir=state, reuse_open=True),
+        summary,
     )
 
 

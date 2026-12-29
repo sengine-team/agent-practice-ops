@@ -41,17 +41,31 @@ def reverify_plans(
     lines: list[str] = []
     for repo in due_today(repos, day):
         owner = divisions_match.resolve_division(repo, loaded).name
-        open_titles = {(b.title, b.repo) for b in briefs.list_briefs(owner)}
-        findings = reverify(repo, verify)
-        for found in findings:
-            notify = (found.title, str(repo)) not in open_titles
-            item = briefs.BriefInput(
-                owner, found.title, found.summary, "blocker", str(repo), notify=notify
-            )
-            brief = briefs.add_brief(item, now=now, merge_open=_same_key)
-            lines.append(f"plan-verify: {found.title} ({brief.id})")
-        if not any(f.verdict.startswith("error:") for f in findings):
-            stamp_done([repo], day)
+        with briefs.skipping_unreadable():
+            lines += _verify_one(repo, owner, verify, day=day, now=now)
+    return lines
+
+
+def _verify_one(
+    repo: Path,
+    owner: str,
+    verify: Callable[[VerifyRequest], dict[str, object]],
+    *,
+    day: str,
+    now: float,
+) -> list[str]:
+    lines: list[str] = []
+    open_titles = {(b.title, b.repo) for b in briefs.list_briefs(owner)}
+    findings = reverify(repo, verify)
+    for found in findings:
+        notify = (found.title, str(repo)) not in open_titles
+        item = briefs.BriefInput(
+            owner, found.title, found.summary, "blocker", str(repo), notify=notify
+        )
+        brief = briefs.add_brief(item, now=now, merge_open=_same_key)
+        lines.append(f"plan-verify: {found.title} ({brief.id})")
+    if not any(f.verdict.startswith("error:") for f in findings):
+        stamp_done([repo], day)
     return lines
 
 

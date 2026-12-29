@@ -128,9 +128,15 @@ def file_receipt(hold: HoldContext, pid: str, *, retained: bool = False) -> str:
     )
     title = f"clean: no completion receipt from {did}"
     item = briefs.BriefInput(rec.division, title, summary, "blocker", run_id=did)
-    brief = briefs.add_brief(item, state_dir=hold.state_dir, reuse_open=True)
-    _ = briefs.wake_brief(brief, state_dir=hold.state_dir)
-    return brief.id
+    filed: list[str] = []
+
+    def file() -> None:
+        brief = briefs.add_brief(item, state_dir=hold.state_dir, reuse_open=True)
+        _ = briefs.wake_brief(brief, state_dir=hold.state_dir)
+        filed.append(brief.id)
+
+    _ = briefs.file_or_escalate(rec.division, title, file, summary)
+    return filed[0] if filed else "filed with oversee"
 
 
 def after_close(hold: HoldContext, pid: str, reason: str) -> str:

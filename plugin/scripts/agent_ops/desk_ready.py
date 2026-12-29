@@ -276,18 +276,20 @@ def wake_idle_ready(
         for row in snap.agents
     }
     woken: list[str] = []
-    for div in targets:
-        agent, inbox = divisions.agent_name(div), inboxes.get(div.name, ())
-        status = statuses.get(agent, "")
-        cap = desk_capacity.ready_capacity_state(div, machines, moment)
-        if all((status, status not in desk_idle.RESTING)):
-            continue
-        inbox = _retire_superseded_ready_notices(div, configured, scope, inbox)
-        unread = desk_rearm.rearm_unread(
-            div.name, agent, inbox, owed=div.name in owed, moment=moment
-        )
-        if any((unread, not status)):
-            continue
-        if _wake_ready_work(div, configured, scope, inbox, cap):
-            woken.append(div.name)
+    with divisions.deferred_unreadable() as item:
+        for div in targets:
+            agent, inbox = divisions.agent_name(div), inboxes.get(div.name, ())
+            status = statuses.get(agent, "")
+            cap = desk_capacity.ready_capacity_state(div, machines, moment)
+            if all((status, status not in desk_idle.RESTING)):
+                continue
+            with item():
+                inbox = _retire_superseded_ready_notices(div, configured, scope, inbox)
+                unread = desk_rearm.rearm_unread(
+                    div.name, agent, inbox, owed=div.name in owed, moment=moment
+                )
+                if any((unread, not status)):
+                    continue
+                if _wake_ready_work(div, configured, scope, inbox, cap):
+                    woken.append(div.name)
     return woken

@@ -206,6 +206,8 @@ def push_landed_target(
     detail = f"Merged `{rec.branch}` into `{target}`, but push failed: {why}"
     if held:
         return False, detail, held.brief_id
+    # Raises first: a blocker whose hold cannot be saved would be filed every call.
+    _ = verification_push.all_holds(state_dir=state_dir)
     brief = briefs.add_brief(
         briefs.BriefInput(
             rec.division,

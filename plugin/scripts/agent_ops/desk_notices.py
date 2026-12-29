@@ -92,7 +92,7 @@ def resume_notice(div: str, body: str) -> str:
         _close_pause_notices(found)
         if not wake_notice(found.name, f"division-resumed:{time.time_ns()}", body):
             diagnostics.insert(0, "not queued")
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, divisions.StateReadError) as exc:
         diagnostics.insert(0, f"notice not sent: {exc}")
     return f"failed: {'; '.join(diagnostics)}" if diagnostics else "sent"
 

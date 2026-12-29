@@ -27,6 +27,7 @@ IntegrateResult = _store.IntegrateResult
 WorktreeStatus = _store.WorktreeStatus
 dispatch_lock = _store.dispatch_lock
 require_launch_state = _store.require_launch_state
+report_unreadable = _store.report_unreadable
 integrate_dispatch = _merge.integrate_dispatch
 integration_branch = _merge.integration_branch
 load_worktrees = _store.load_worktrees

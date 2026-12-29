@@ -32,6 +32,7 @@ _STORE_FILENAME = "dispatch-worktrees.json"
 
 RECOVERY_SCOPE = "existing-module-fix"
 report_unreadable = briefs.report_unreadable
+require_readable = briefs.require_readable
 
 
 def is_integration_blocker(brief: briefs.Brief) -> bool:
@@ -69,6 +70,10 @@ def require_launch_state(division: str = "", state_dir: Path | None = None) -> N
     # The offload_return module's store, which this module may not import.
     root = divisions.state_path() if state_dir is None else state_dir
     _ = divisions.read_json_list_strict(root / "offload-returns.json")
+    # Read after the pane starts.
+    _ = divisions.read_json_list_strict(
+        state_root(state_dir) / "interactive-sessions.json"
+    )
     if division:
         briefs.require_readable(division, state_dir)
 

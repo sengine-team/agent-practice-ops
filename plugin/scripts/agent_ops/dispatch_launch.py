@@ -333,11 +333,13 @@ def _start_worker(
             receipt = merge_holds.add_hold(hold).describe()
             result = replace(result, policy_note=f"{receipt}\n{result.policy_note}")
         started = dispatch_offload.start_and_brief(opts, ctx, herdr, result, start)
-    except (OSError, merge_holds.HoldStoreError) as exc:
+    except (OSError, merge_holds.HoldStoreError, divisions.StateReadError) as exc:
         pre_prompt = isinstance(exc, dispatch_context.SupersessionError)
         pane = exc.pane if pre_prompt else result.pane
         herdr_launch.close_superseded_panes(herdr, [pane])
         error = f"{ctx.dispatch_id}: {exc}"
+        if isinstance(exc, divisions.StateReadError):
+            dispatch_worktree.report_unreadable(exc)
         started = replace(
             result, dispatch_id="" if pre_prompt else ctx.dispatch_id, error=error
         )

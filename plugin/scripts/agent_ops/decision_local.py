@@ -115,5 +115,6 @@ def close_completed(row: JsonObject, now: float) -> None:
         and (row.get("acknowledged") is not None or carve_out)
         and row.get("cleared") is None
     ):
-        _ = briefs.resolve_brief(field(row, "id"), now=now)
-        row.update(cleared=now, active=False)
+        with briefs.skipping_unreadable():
+            _ = briefs.resolve_brief(field(row, "id"), now=now)
+            row.update(cleared=now, active=False)

@@ -10,7 +10,11 @@ from agent_ops.dispatch_worktree_batch import (
     has_pending_batch,
     integrate_group,
 )
-from agent_ops.dispatch_worktree_store import report_unreadable, require_launch_state
+from agent_ops.dispatch_worktree_store import (
+    report_unreadable,
+    require_launch_state,
+    require_readable,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -18,6 +22,36 @@ if TYPE_CHECKING:
 
     from agent_ops.commands import Runner
     from agent_ops.dispatch_worktree_store import DispatchWorktree, IntegrateResult
+
+
+def _unreadable_divisions(
+    groups: list[list[DispatchWorktree]], state_dir: Path | None
+) -> set[str] | None:
+    """Report divisions whose brief queue cannot be read; None holds every one."""
+    try:
+        require_launch_state("", state_dir)
+    except divisions.StateReadError as exc:
+        report_unreadable(exc)
+        return None
+    bad: set[str] = set()
+    for name in sorted({r.division for g in groups for r in g if r.status == "active"}):
+        try:
+            require_readable(name, state_dir)
+        except divisions.StateReadError as exc:
+            report_unreadable(exc)
+            bad.add(name)
+    return bad
+
+
+def _usable(
+    group: list[DispatchWorktree], bad: set[str], git: Runner | None
+) -> list[DispatchWorktree]:
+    """A bad division holds its own records; a pending batch holds the repo."""
+    kept = [r for r in group if r.status != "active" or r.division not in bad]
+    if len(kept) == len(group):
+        return group
+    held = git is None and has_pending_batch(group[0])
+    return kept if not held and any(r.status == "active" for r in kept) else []
 
 
 def integrate_pass(
@@ -36,11 +70,15 @@ def integrate_pass(
         or (git is None and has_pending_batch(group[0]))
     ]
 
+    if (bad := _unreadable_divisions(ready, state_dir)) is None:
+        return []
+
     def integrate(group: list[DispatchWorktree]) -> list[IntegrateResult]:
+        kept = _usable(group, bad, git)
         try:
-            for rec in group:
-                require_launch_state(rec.division, state_dir)
-            return integrate_group(group, statuses, git, state_dir)
+            if not kept:
+                return []
+            return integrate_group(kept, statuses, git, state_dir)
         except divisions.StateReadError as exc:
             report_unreadable(exc)
             return []

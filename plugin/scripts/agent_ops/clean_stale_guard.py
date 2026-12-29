@@ -167,6 +167,8 @@ def remove(rec: DispatchWorktree, ev: Evidence) -> str:
         # Waiting for that lock can take long enough for a late write.
         if why := _changed(rec, ev):
             return f"kept {rec.worktree}: {why}"
+        # The record is updated after the removal.
+        dispatch_worktree.require_launch_state("", ev.state_dir)
         args = ["worktree", "remove", "--force", rec.worktree]
         if clean_archive.run_git(args, rec.repo) is None:
             return f"could not remove {rec.worktree}"

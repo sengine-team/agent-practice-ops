@@ -10,7 +10,14 @@ from pathlib import Path
 import pytest
 
 SCRIPTS = str(Path(__file__).parents[1] / "scripts")
-_TOOLS = ("herdr", "collie", "agent-quota", "agent-practice-quota-select", "codex")
+_TOOLS = (
+    "herdr",
+    "notify-send",
+    "collie",
+    "agent-quota",
+    "agent-practice-quota-select",
+    "codex",
+)
 if SCRIPTS not in sys.path:
     sys.path.append(SCRIPTS)
 

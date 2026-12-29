@@ -257,3 +257,15 @@ def test_waits_for_an_exiting_process_without_the_hold_lock(
     assert free == [True, True]
     assert not rig.wt.exists()
     assert rig.status() == "reaped"
+
+
+def test_bad_store_keeps_the_worktree_that_could_not_be_recorded(
+    tmp_path: Path,
+) -> None:
+    _ = _setup(tmp_path)
+    offload = _state(tmp_path) / "offload-returns.json"
+    _ = offload.write_text("[1", encoding="utf-8")
+    sweep, _ = _reap(tmp_path)
+    assert (tmp_path / "wt").is_dir()
+    assert offload.read_text(encoding="utf-8") == "[1"
+    assert sweep.acc.errors

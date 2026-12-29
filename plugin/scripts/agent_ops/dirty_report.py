@@ -148,13 +148,16 @@ def report_dirty_items(
     covered, mine, closed = _open_state(tag, full, state_dir, now)
     active = dirty_inspect.active_worktrees(state_dir) if full else ()
     grouped = _group_items(items, covered, closed, active)
-    for brief in (b for d, bs in mine.items() if d not in grouped for b in bs):
-        _ = briefs.resolve_brief(brief.id, now=now, state_dir=state_dir)
     reports: list[DivisionReport] = []
-    for div, group in sorted(grouped.items()):
-        summary = dirty_format.format_dirty_summary(group, scope=scope)
-        repos = {x.repo for x in group if x.repo}
-        repo = next(iter(repos)) if len(repos) == 1 else ""
-        brief = _sync_brief(mine.get(div, ()), summary, (div, repo, tag), store)
-        reports.append(DivisionReport(div, brief.id, len(group)))
+    with divisions.deferred_unreadable() as item:
+        for brief in (b for d, bs in mine.items() if d not in grouped for b in bs):
+            with item():
+                _ = briefs.resolve_brief(brief.id, now=now, state_dir=state_dir)
+        for div, group in sorted(grouped.items()):
+            summary = dirty_format.format_dirty_summary(group, scope=scope)
+            repos = {x.repo for x in group if x.repo}
+            repo = next(iter(repos)) if len(repos) == 1 else ""
+            with item():
+                brief = _sync_brief(mine.get(div, ()), summary, (div, repo, tag), store)
+                reports.append(DivisionReport(div, brief.id, len(group)))
     return tuple(reports)

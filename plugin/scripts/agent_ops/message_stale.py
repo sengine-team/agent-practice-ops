@@ -51,6 +51,9 @@ def check_stale(
             if escalate:
                 cur, step = _escalate(cur, now=moment, root=root, retried=retried_now)
                 escalated += int(step)
+        except briefs.StateReadError as exc:
+            briefs.report_unreadable(exc)
+            errors.append(finding(receipt))
         except (OSError, UnicodeError, ValueError, TypeError, RuntimeError):
             errors.append(finding(receipt))
     return StaleCheck(len(listed), retried, escalated, tuple(findings), tuple(errors))
@@ -66,7 +69,7 @@ def deliver_held(scope: str, now: float) -> int:
             continue
         try:
             current, _ = _retry(rec, now=now, root=None, manual=True)
-        except OSError as exc:
+        except (OSError, briefs.StateReadError) as exc:
             _err(f"message: {rec.id}: {exc}")
             failed = True
             continue

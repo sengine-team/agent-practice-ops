@@ -168,6 +168,7 @@ def cmd_clear_stale_batch(repo: Path) -> int:
             commits, brief_ids, push_briefs = verification_batch.stale_cleanup_targets(
                 batch, members
             )
+            _ = verification_push.all_holds(state_dir=paths.state_dir())
             archive_path = verification_batch.archive_stale(batch, head, members)
             _cleanup_cleared_batch(batch, head, commits, brief_ids, push_briefs)
         print(

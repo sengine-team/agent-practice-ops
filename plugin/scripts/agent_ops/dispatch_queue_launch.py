@@ -135,7 +135,7 @@ def _claim_launch(
         dispatch_worker.require_launch_state(entry.division)
     except divisions.StateReadError as exc:
         briefs.report_unreadable(exc)
-        return "waiting"
+        return waiting(entry, now, str(exc))
     return store.claim(entry.id, os.getpid(), now, release=release) or "skipped"
 
 

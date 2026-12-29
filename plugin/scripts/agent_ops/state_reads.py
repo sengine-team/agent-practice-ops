@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import contextmanager
 from os import open as open_descriptor
 from typing import TYPE_CHECKING
 
 from agent_ops.jsontypes import JsonObject, is_list
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping
+    from collections.abc import Callable, Generator, Iterable, Mapping
+    from contextlib import AbstractContextManager
     from pathlib import Path
 
 
@@ -24,6 +26,23 @@ class StateReadError(Exception):
     def __init__(self, path: Path, why: object) -> None:
         super().__init__(f"Cannot read state file {path} ({why}); left unchanged.")
         self.path: Path = path
+
+
+@contextmanager
+def deferred_unreadable() -> Generator[Callable[[], AbstractContextManager[None]]]:
+    """Let a sweep finish its other items, then raise its first unreadable file."""
+    found: list[StateReadError] = []
+
+    @contextmanager
+    def item() -> Generator[None]:
+        try:
+            yield
+        except StateReadError as exc:
+            found.append(exc)
+
+    yield item
+    if found:
+        raise found[0]
 
 
 def read_state(path: Path, empty: str) -> object:
@@ -89,19 +108,6 @@ def rows_to_save(
         else:
             unread.append(dict(row))
     return [*unread, *({**extras.get(item.get("id"), {}), **item} for item in items)]
-
-
-def alert_operator(message: str) -> None:
-    """Show a desktop alert, for when the brief store itself cannot be used."""
-    import logging
-    import subprocess
-
-    try:
-        _ = subprocess.run(
-            ["notify-send", "agent-ops", message], check=False, timeout=5
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        logging.getLogger(__name__).error("Could not alert the operator: %s", exc)
 
 
 def sync_directory(path: Path) -> None:

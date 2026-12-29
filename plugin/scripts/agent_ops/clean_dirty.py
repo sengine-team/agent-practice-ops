@@ -112,7 +112,7 @@ def _report(sweep: clean_sweep.Sweep, state_dir: Path) -> frozenset[str]:
         reps = dirty_report.report_dirty_items(
             items, scope="panes", state_dir=state_dir, now=sweep.env.moment
         )
-    except (ValueError, OSError) as exc:
+    except (ValueError, OSError, divisions.StateReadError) as exc:
         sweep.acc.errors.append(f"dirty-pane report failed: {exc}")
         return frozenset(p for _, pids in found.values() for p in pids)
     lines.extend(

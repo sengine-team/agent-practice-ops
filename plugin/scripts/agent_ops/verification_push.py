@@ -218,8 +218,9 @@ def clear_push_hold(
 
 
 def all_holds(*, state_dir: Path | None = None) -> tuple[PushHold, ...]:
-    """Return every recorded push hold."""
-    return tuple(_read_holds(_holds_path(state_dir)).values())
+    """Return every recorded push hold; raise if the store cannot be read."""
+    path = _holds_path(state_dir)
+    return tuple(_read_holds(path, divisions.read_json_list_strict).values())
 
 
 def active_push_hold(

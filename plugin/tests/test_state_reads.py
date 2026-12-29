@@ -395,7 +395,9 @@ def test_bad_oversee_queue_alerts_outside_the_brief_store(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     alerts: list[str] = []
-    monkeypatch.setattr(divisions, "alert_operator", alerts.append)
+    monkeypatch.setattr(
+        briefs.subprocess, "run", lambda command, **_: alerts.append(command[-1])
+    )
     path = _bad_brief_file("oversee")
     briefs.report_unreadable(divisions.StateReadError(path, "bad"))
     assert len(alerts) == 1

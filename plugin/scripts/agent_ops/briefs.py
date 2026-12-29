@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
+import logging
+import subprocess
 import time
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -25,7 +29,7 @@ from agent_ops.sidecars import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Generator, Mapping
     from pathlib import Path
 
     from agent_ops.divisions import Division
@@ -44,15 +48,14 @@ from agent_ops.brief_store import read_briefs_for_write as _read_briefs
 from agent_ops.brief_store import save_briefs as _save_briefs
 from agent_ops.brief_store import wake_brief as wake_brief
 
+log = logging.getLogger(__name__)
+
 
 def report_unreadable(exc: divisions.StateReadError) -> None:
     """Keep one open blocker per state file that was left unchanged.
 
     Call it outside every brief file lock: it takes the oversee queue's lock.
     """
-    import logging
-
-    log = logging.getLogger(__name__)
     log.error("%s", exc)
     title = f"Unreadable state file {exc.path.parent.name}/{exc.path.name}"
     message = (
@@ -65,7 +68,45 @@ def report_unreadable(exc: divisions.StateReadError) -> None:
             _ = add_brief(item)
     except (divisions.StateReadError, OSError, ValueError) as failed:
         log.error("Could not file a blocker brief: %s", failed)
-        divisions.alert_operator(f"{title}. {message}")
+        alert_once(exc.path, f"{title}. {message}")
+
+
+StateReadError = divisions.StateReadError
+
+
+def alert_once(damaged: Path, message: str, key: str = "") -> None:
+    """Show a desktop alert once for one damage, so a tick does not repeat it.
+
+    For when the brief store itself cannot be used. The damage is remembered by
+    the file's path and modification time; a file with no readable time is
+    alerted once until it has one.
+    """
+    try:
+        stamp = str(damaged.lstat().st_mtime_ns)
+    except OSError:
+        stamp = "unknown"
+    name = hashlib.sha256(f"{damaged}|{key}".encode(errors="surrogatepass")).hexdigest()
+    marker = divisions.state_path() / "alerts" / name[:16]
+    try:
+        if marker.read_text(encoding="utf-8") == stamp:
+            return
+    except (OSError, UnicodeError):
+        pass  # not alerted yet, or the marker cannot say
+    try:
+        _ = subprocess.run(["notify-send", "agent-ops", message], check=True, timeout=5)
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        divisions.atomic_write(marker, stamp)
+    except (OSError, subprocess.SubprocessError) as exc:
+        log.error("Could not alert the operator: %s", exc)
+
+
+@contextmanager
+def skipping_unreadable() -> Generator[None]:
+    """Skip one item of a sweep whose state file cannot be read, and report it."""
+    try:
+        yield
+    except divisions.StateReadError as exc:
+        report_unreadable(exc)
 
 
 def require_readable(division: str, state_dir: Path | None = None) -> None:
@@ -76,7 +117,10 @@ def require_readable(division: str, state_dir: Path | None = None) -> None:
 def file_or_escalate(
     division: str, title: str, file: Callable[[], object], summary: str
 ) -> bool:
-    """File a brief about work already done, or hand it to oversee if its queue is bad."""
+    """File a brief about work already done, or hand it to oversee if its queue is bad.
+
+    False means neither queue has it.
+    """
     try:
         _ = file()
     except divisions.StateReadError as exc:
@@ -85,10 +129,10 @@ def file_or_escalate(
             divisions.OVERSEE_DIVISION, title, f"[{division}] {summary}", "blocker"
         )
         try:
-            _ = add_brief(note)
+            _ = add_brief(note, reuse_open=True)
         except (divisions.StateReadError, OSError, ValueError):
-            divisions.alert_operator(f"{title}. {summary}")
-        return False
+            alert_once(exc.path, f"{title}. {summary}", title)
+            return False
     return True
 
 

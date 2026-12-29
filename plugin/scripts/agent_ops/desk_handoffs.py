@@ -57,7 +57,7 @@ def _flush_oversee_message(moment: float) -> None:
             mark = wake.pointer_mark(ovr).with_suffix(".oversee-owed")
             _ = handoffs.mark_oversee_owed(mark, "chat")
         _ = flush_oversee(moment)
-    except (handoffs.MigrationError, OSError) as exc:
+    except (handoffs.MigrationError, OSError, divisions.StateReadError) as exc:
         print(f"agent-ops: {exc}", file=sys.stderr)
 
 
@@ -70,32 +70,34 @@ def notify(args: Namespace, moment: float) -> tuple[str, int]:
     is_add = getattr(args, "handoff_command", "") == "add"
     if is_add and not divisions.is_chat_session(os.environ):
         return division, 0
-    try:
-        if not is_add:
-            _ = desk_ready.wake_idle_ready(division, moment)
-        unread = _orders.pending_inbox(
-            handoffs.list_handoffs(division, inbox=True), moment
-        )
-        print(f"Inbox queued: {len(unread)} eligible unread notice(s).")
-        texts = division_pause.timed_hold(getattr(args, "timed", False) is True)
-        urgent = getattr(args, "urgent", False) is True
-        results = (
-            _delivery.flush_pointers(division, hold_paused=texts, urgent=True)
-            if urgent
-            else _delivery.flush_pointers(division, hold_paused=texts)
-        )
-        wake_outcomes = _wake_missing_desks(results)
-        if not division or division == divisions.OVERSEE_DIVISION:
-            results += flush_oversee(moment, urgent=urgent)
-        print(f"Pane notified: {sum(r.typed for r in results)} pointer(s).")
-        for result in results:
-            out = wake_outcomes.get(result.queue, "")
-            suffix = f" [wake: {out}]" * bool(out)
-            print(f"  {_ptr.summary(result)}{suffix}")
-    except (handoffs.MigrationError, OSError) as exc:
-        print(f"agent-ops: {exc}", file=sys.stderr)
-        return division, 1
-    return division, 0
+    with divisions.deferred_unreadable() as item:  # the CLI files the blocker
+        try:
+            if not is_add:
+                with item():  # still deliver the pointers
+                    _ = desk_ready.wake_idle_ready(division, moment)
+            unread = _orders.pending_inbox(
+                handoffs.list_handoffs(division, inbox=True), moment
+            )
+            print(f"Inbox queued: {len(unread)} eligible unread notice(s).")
+            texts = division_pause.timed_hold(getattr(args, "timed", False) is True)
+            urgent = getattr(args, "urgent", False) is True
+            results = (
+                _delivery.flush_pointers(division, hold_paused=texts, urgent=True)
+                if urgent
+                else _delivery.flush_pointers(division, hold_paused=texts)
+            )
+            wake_outcomes = _wake_missing_desks(results)
+            if not division or division == divisions.OVERSEE_DIVISION:
+                results += flush_oversee(moment, urgent=urgent)
+            print(f"Pane notified: {sum(r.typed for r in results)} pointer(s).")
+            for result in results:
+                out = wake_outcomes.get(result.queue, "")
+                suffix = f" [wake: {out}]" * bool(out)
+                print(f"  {_ptr.summary(result)}{suffix}")
+        except (handoffs.MigrationError, OSError) as exc:
+            print(f"agent-ops: {exc}", file=sys.stderr)
+            return division, 1
+        return division, 0
 
 
 def _enabled(owed: bool) -> bool:

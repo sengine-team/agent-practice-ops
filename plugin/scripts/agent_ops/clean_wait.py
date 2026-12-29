@@ -90,7 +90,8 @@ def report_expired(
                 f"agent-ops clean closed worker pane {p}: {note}.",
                 "info",
             )
-            _ = briefs.add_brief(item, state_dir=sd, reuse_open=True)
+            with briefs.skipping_unreadable():
+                _ = briefs.add_brief(item, state_dir=sd, reuse_open=True)
 
 
 def stale_report(root: Path, moment: float) -> tuple[list[str], tuple[str, ...]]:
