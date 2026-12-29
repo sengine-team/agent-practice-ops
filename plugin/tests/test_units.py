@@ -11,12 +11,15 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 from agent_ops import (
+    claims,
     cli,
+    dispatch,
     divisions,
     handoffs,
     hook,
     ledger,
     paths,
+    runs,
     units,
     units_codec,
     units_store,
@@ -1570,3 +1573,105 @@ def test_a_damaged_session_of_a_run_is_held_by_the_run_alone(
     assert found is not None
     assert found.run_id == run_id
     assert not told
+
+
+SESSION = "00000000-0000-4000-8000-000000000001"
+
+
+def test_approve_in_a_session_that_has_not_shown_the_plan_says_what_to_do(
+    repo: Path, run_id: str
+) -> None:
+    forget(run_id)
+    said = prompt(repo, run_id, "approve")
+    assert "agent-ops units init docs/plans/x.md" in said
+    assert "type `approve` again" in said
+    assert not units_store.approval_path(run_id).exists()
+    assert prompt(repo, run_id, "please approve the colour") == ""
+
+
+def test_approve_with_no_plan_waiting_stays_silent(repo: Path, run_id: str) -> None:
+    assert prompt(repo, run_id, "approve") == ""
+
+
+def test_tick_says_why_it_holds(repo: Path, run_id: str) -> None:
+    forget(run_id)
+    record = load_run(run_id)
+    assert record is not None
+    said = dispatch.tick_summary(record, NOW + 5, dispatch.TickOptions(dry_run=True))
+    assert "no usable approval record" in said
+
+
+def test_an_unapproved_refusal_gives_the_next_steps() -> None:
+    said = claims.refusal_text("r-1", "u1", "unapproved")
+    assert "agent-ops units init <plan>" in said
+    assert "`approve`" in said
+
+
+def _paused_run(run_id: str, *, sessions: list[str]) -> Path:
+    record = load_run(run_id)
+    assert record is not None
+    record.status, record.sessions = "paused", sessions
+    create_run(record)
+    return paths.run_dir(run_id) / "run.json"
+
+
+def _unreadable(path: Path) -> None:
+    path.chmod(0)
+    if os.access(path, os.R_OK):
+        pytest.skip("permissions are not enforced for this user")
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_an_unreadable_paused_run_still_holds_its_session(
+    repo: Path, run_id: str, known: bool
+) -> None:
+    """``known``: the session was bound before the run file could not be read."""
+    record = _paused_run(run_id, sessions=[SESSION] if known else [])
+    if known:
+        with runs.locked_session(SESSION) as state:
+            state.run_id = run_id
+    _unreadable(record)
+    target = str(repo / "docs" / "note.txt")
+    assert "cannot be read" in write(repo, run_id, target)
+    record.chmod(0o600)
+    assert '"deny"' in write(repo, run_id, target)
+    found = load_session(SESSION)
+    assert found is not None
+    assert found.run_id == run_id
+
+
+def test_a_session_file_that_cannot_be_read_is_held_kept_and_told_once(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    told: list[str] = []
+    monkeypatch.setattr(hook, "send_line", lambda line: told.append(line) is None)
+    with runs.locked_session(SESSION) as state:
+        state.agents = 7
+    path = paths.session_file(SESSION)
+    _unreadable(path)
+    target = str(repo / "a.txt")
+    assert str(path) in write(repo, "r-none", target)
+    assert str(path) in write(repo, "r-none", target)
+    assert '"continue": false' in send("claude-stop.json", repo, "r-none")
+    assert len(told) == 1
+    path.chmod(0o600)
+    found = load_session(SESSION)
+    assert found is not None
+    assert found.agents == 7
+    assert write(repo, "r-none", target) == ""
+
+
+@pytest.mark.parametrize("how", ["damaged", "unreadable"])
+def test_resume_says_a_session_file_cannot_be_used(
+    how: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = paths.session_file(SESSION)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _ = path.write_text("{", encoding="utf-8")
+    if how == "unreadable":
+        _unreadable(path)
+    assert cli.main(["resume", SESSION], now=NOW) == 1
+    said = capsys.readouterr().err
+    assert str(path) in said
+    assert ("damaged" if how == "damaged" else "cannot be read") in said
+    assert "prompt" in said or "read access" in said

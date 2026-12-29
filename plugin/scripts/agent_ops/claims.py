@@ -82,7 +82,12 @@ EXPLAIN: Mapping[Refusal, str] = {
         "(`agent-ops integrate` merges it), or the owner has not replied since"
     ),
     "workers": f"{MAX_WORKERS} units are claimed already, the most a run allows",
-    "unapproved": "the plan is not approved, or units.json changed since",
+    "unapproved": (
+        "the plan is not approved, or units.json changed since "
+        "(`agent-ops units check` lists changes). For a plan not yet approved, "
+        "run `agent-ops units init <plan>` in this session, then the owner "
+        "types `approve`"
+    ),
     "scope": "the named-file scope is missing, pending or invalid",
     "unknown": "the plan has no such unit",
     "done": "it is done",

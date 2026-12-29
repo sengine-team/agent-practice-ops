@@ -166,13 +166,27 @@ def _mapping(raw: object) -> dict[str, object] | None:
     return cast("dict[str, object]", items)
 
 
-def _read_any(path: Path) -> dict[str, object] | None:
-    """The saved object at any version, or None when missing or unreadable."""
+def _read_saved(path: Path) -> tuple[dict[str, object] | None, bool]:
+    """The saved object, and whether a file is there that could not be read."""
     try:
         raw: object = json.loads(path.read_text())
-    except (OSError, ValueError):
-        return None
-    return _mapping(raw)
+    except FileNotFoundError:
+        return None, False
+    except OSError:
+        return None, True
+    except ValueError:
+        return None, False  # read, but damaged
+    return _mapping(raw), False
+
+
+def _read_any(path: Path) -> dict[str, object] | None:
+    """The saved object at any version, or None when missing or unreadable."""
+    return _read_saved(path)[0]
+
+
+def run_read_failed(run_id: str) -> bool:
+    """Whether a run's record is there but cannot be read, so may be paused."""
+    return _read_saved(paths.run_dir(run_id) / "run.json")[1]
 
 
 def _read_json(path: Path) -> dict[str, object] | None:
@@ -498,6 +512,50 @@ def _run_listing(session_id: str) -> str | None:
     return next((r.id for r in all_runs() if session_id in r.sessions), None)
 
 
+def _while_unreadable(path: Path, session_id: str) -> SessionState:
+    """A stand-in, never saved, for a record that cannot be read just now.
+
+    The file keeps its pause and counters. The stand-in is paused, and lets a
+    Stop through, because nothing it changes is kept.
+    """
+    return SessionState(
+        run_id=_run_listing(session_id),
+        paused_reason=f"{DAMAGED} {path} cannot be read, so its pause and counters "
+        "are unknown. It is left unchanged; restore read access if this lasts.",
+        pause_blocked=True,
+    )
+
+
+def session_problem(session_id: str) -> str:
+    """What to tell someone whose session record cannot be used, or ``""``."""
+    if not session_unreadable(session_id):
+        return ""
+    path = paths.session_file(session_id)
+    if _read_saved(path)[1]:
+        return f"{path} cannot be read. Restore read access to it, then try again."
+    if _is_newer(_read_any(path)):
+        return f"{path} was saved by a newer agent-ops. Use that version."
+    return (
+        f"{path} is damaged, so nothing was changed. The next hook call in that "
+        "session replaces it, paused, and the owner's prompt there continues it. "
+        "`agent-ops resume <run id>` resumes its run."
+    )
+
+
+def first_notice(session_id: str) -> bool:
+    """True the first time this is asked for one version of a session's file."""
+    try:
+        stamp = paths.session_file(session_id).stat().st_mtime_ns
+        marker = paths.state_dir() / "alerts" / f"session-{session_id}-{stamp}"
+        _mkdir(marker.parent)
+        marker.touch(exist_ok=False)
+    except FileExistsError:
+        return False
+    except OSError:
+        return True  # better told twice than not at all
+    return True
+
+
 def _after_damage(
     path: Path, session_id: str, data: dict[str, object] | None
 ) -> SessionState:
@@ -526,7 +584,7 @@ def locked_session(session_id: str) -> Generator[SessionState]:
     """
     path = paths.session_file(_check_id("session", session_id))
     with _flock(path):
-        data = _read_any(path)
+        data, failed = _read_saved(path)
         session: SessionState | None = None
         if data is not None and data.get("version") == VERSION:
             try:
@@ -534,11 +592,14 @@ def locked_session(session_id: str) -> Generator[SessionState]:
             except ValueError:
                 session = None
         newer = _is_newer(data)
-        if session is None:
+        if failed:
+            log_event("state-unreadable", what="session", id=session_id)
+            session = _while_unreadable(path, session_id)
+        elif session is None:
             log_event("state-reset", what="session", id=session_id, newer=newer)
             session = SessionState() if newer else _after_damage(path, session_id, data)
         yield session
-        if not newer:
+        if not (newer or failed):
             _write_json(path, cast("dict[str, object]", asdict(session)))
 
 

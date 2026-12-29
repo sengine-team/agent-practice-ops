@@ -70,7 +70,7 @@ def _tick_locked(
         return TickResult(external_hold=True)
     state = units.plan_state(ctx.repo, ctx.run.id)
     if state.held:
-        return TickResult()
+        return TickResult(held=state.held)
     assert state.units is not None
     git = ctx.opts.git or make_runner("git")
     with ops_telemetry.measure("tick-step", "integrate"):
@@ -78,7 +78,7 @@ def _tick_locked(
     if ran_integrate:
         state = units.plan_state(ctx.repo, ctx.run.id)
         if state.held:
-            return TickResult(integrated=integrated)
+            return TickResult(integrated=integrated, held=state.held)
     if worker_slots.capped(state) and not ctx.opts.dry_run:
         return (state, integrated, git)
     with ops_telemetry.measure("tick-step", "dispatch-pass"):
@@ -135,6 +135,8 @@ def tick_summary(run: Run, now: float, opts: TickOptions) -> str:
             f"liveness_idle={res.liveness_idle}",
             f"wake_delivered={res.wake_delivered}",
         ]
+        if res.held:
+            parts.append(f"held: {res.held}")
         if res.closed:
             verb = "would close" if opts.dry_run else "closed"
             parts.append(f"{verb} (approved units finished)")

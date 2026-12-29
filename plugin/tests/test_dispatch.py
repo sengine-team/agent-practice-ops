@@ -610,10 +610,10 @@ def test_tick_guards_for_inactive_draining_deadline_and_unapproved(
     )
     assert dispatch.tick(repo, "r-missing", 100.0) == empty
     run = _make_run(repo, rid)
-    assert (
-        dispatch.tick(repo, rid, 200.0),
-        dispatch.tick(repo, rid, run.deadline),
-    ) == (empty, empty)
+    held = dispatch.tick(repo, rid, 200.0)  # unapproved: nothing but the reason
+    assert held == dispatch.TickResult(held=held.held)
+    assert held.held
+    assert dispatch.tick(repo, rid, run.deadline) == empty
     with runs.locked_run(rid) as locked:
         assert locked is not None
         locked.draining_since = 250.0

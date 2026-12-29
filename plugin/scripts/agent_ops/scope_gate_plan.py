@@ -136,7 +136,11 @@ def _owner_plan_prompt(
     if not state.confirmable:
         return _prompt_note(state.held)
     if session.pending_plan_sha != state.units.plan_sha:
-        return ""
+        return _prompt_note(
+            "The approval was not recorded: this session has not shown the plan. "
+            f"Run `agent-ops units init {state.units.plan}` here, then ask the "
+            f"owner to type `{typed}` again."
+        )
     repo = Path(run.units_repo or "")
     if record_approval(repo, run.id, typed, now, expected=state.units):
         session.pending_plan_sha = ""

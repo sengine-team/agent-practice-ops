@@ -79,6 +79,7 @@ from agent_ops.runs import (
     create_run,
     detach_session,
     env_run_id,
+    first_notice,
     load_run,
     load_session,
     locked_run,
@@ -90,6 +91,7 @@ from agent_ops.runs import (
     reset_for_run,
     resolve_session,
     retire_pending,
+    run_read_failed,
     session_unreadable,
 )
 from agent_ops.tiers import parse_mode
@@ -893,9 +895,8 @@ def _locked_step(
         if run_id is None:
             return _step(call, session_id, session, None, now, runner, environ, fetched)
         with locked_run(run_id) as run:
-            if run is None:  # missing or unreadable: never rebuilt, so detach
-                log_event("detach", run=run_id, session=session_id, reason="no record")
-                session.run_id = None
+            if run is None:
+                _without_record(session, session_id, run_id)
                 return _step(
                     call, session_id, session, None, now, runner, environ, fetched
                 )
@@ -924,8 +925,19 @@ def _tell_of_damage(session_id: str) -> None:
     with locked_session(session_id) as session:
         # With a run, the run's own status holds any pause.
         reason = None if session.run_id else session.paused_reason
-    if reason:
+    if reason and first_notice(session_id):
         _ = send_line(f"agent-ops session {session_id} is paused. {reason}")
+
+
+def _without_record(session: SessionState, session_id: str, run_id: str) -> None:
+    """A missing or damaged run is never rebuilt, so detach. One that only
+    cannot be read may be paused: keep the binding and hold this session."""
+    if run_read_failed(run_id):
+        path = paths.run_dir(run_id) / "run.json"
+        session.paused_reason = f"{path} cannot be read, so the run may be paused."
+        return
+    log_event("detach", run=run_id, session=session_id, reason="no record")
+    session.run_id = None
 
 
 def _known_run(run_id: str, session_id: str) -> str | None:
@@ -934,6 +946,7 @@ def _known_run(run_id: str, session_id: str) -> str | None:
         return None
     with locked_run(run_id) as run:  # session lock first, then run: allowed
         usable = run is not None and run.status != "ended"
+    usable = usable or run_read_failed(run_id)  # bound, then held
     return run_id if usable else None
 
 

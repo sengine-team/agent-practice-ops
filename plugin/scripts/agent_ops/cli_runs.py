@@ -16,6 +16,7 @@ from agent_ops.runs import (
     locked_run,
     locked_session,
     log_event,
+    session_problem,
 )
 
 if TYPE_CHECKING:
@@ -92,7 +93,7 @@ def resume(ident: str, now: float) -> int:
         return _resume_run(ident, now)
     session = load_session(ident)
     if session is None:
-        _err(f"No run or session {ident}.")
+        _err(session_problem(ident) or f"No run or session {ident}.")
         return 1
     run = load_run(session.run_id) if session.run_id is not None else None
     if run is not None and run.status in RESUMABLE:

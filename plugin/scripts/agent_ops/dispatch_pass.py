@@ -67,6 +67,7 @@ class TickResult:
     backlog_fp: str = ""
     closed: bool = False
     external_hold: bool = False
+    held: str = ""
 
 
 @dataclass(frozen=True)
