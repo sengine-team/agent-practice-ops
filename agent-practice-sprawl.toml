@@ -53,12 +53,6 @@ max_expiry_days = 90
 # Lead + expert PASS b-20261220-1503-c4a5 (classes 1 and 2 under b-20261214-0919-81d3) raises max_accepted 70 -> 252 for the 250 residual boundary-edges expiring 2027-03-20 (plan ops-boundary-charter-narrow).
 max_accepted = 252
 
-[[exception]]
-edge = "agent_ops.codex_trust -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py"
-reason = "Lead decision b-20261215-1925-6e2e and expert brief b-20261215-1924-3c93 approve reuse of the shared Codex config lock."
-since = 2026-12-15
-expires = 2027-03-14
-
 [sections.boundary]
 severity = "fail"
 
@@ -867,6 +861,7 @@ consumers = [
     "agent_ops.division_status",
     "agent_ops.executor_recovery",
     "agent_ops.garden",
+    "agent_ops.garden_division_findings",
     "agent_ops.garden_docs",
     "agent_ops.garden_host",
     "agent_ops.garden_prune",
@@ -911,6 +906,7 @@ consumers = [
     "agent_ops.workspace_layout",
     "agent_ops.worktree_records",
 ]
+public = ["plugin/scripts/agent_ops/divisions.py"]
 
 [[module]]
 name = "tests.clean"

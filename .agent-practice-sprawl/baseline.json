@@ -37,12 +37,6 @@
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 2
       },
-      "agent_ops.chat->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 3
-      },
       "agent_ops.chat->agent_ops.interactive": {
         "accepted": "2026-12-20",
         "expires": "2027-03-20",
@@ -66,12 +60,6 @@
         "expires": "2027-03-20",
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 3
-      },
-      "agent_ops.clean->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 9
       },
       "agent_ops.clean->agent_ops.executor_recovery": {
         "accepted": "2026-12-20",
@@ -126,12 +114,6 @@
         "expires": "2027-03-20",
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 1
-      },
-      "agent_ops.cli->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 5
       },
       "agent_ops.cli->agent_ops.executor_recovery": {
         "accepted": "2026-12-20",
@@ -199,12 +181,6 @@
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 7
       },
-      "agent_ops.codex_hook_incidents->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 3
-      },
       "agent_ops.codex_hook_incidents->agent_ops.leader_guard": {
         "accepted": "2026-12-20",
         "expires": "2027-03-20",
@@ -216,12 +192,6 @@
         "expires": "2027-03-20",
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 2
-      },
-      "agent_ops.codex_launch->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 3
       },
       "agent_ops.codex_launch->agent_ops.grok_startup": {
         "accepted": "2026-12-20",
@@ -241,12 +211,6 @@
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 1
       },
-      "agent_ops.codex_trust->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 2
-      },
       "agent_ops.dashboard_actions->agent_ops.base": {
         "accepted": "2026-12-20",
         "expires": "2027-03-20",
@@ -265,12 +229,6 @@
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 1
       },
-      "agent_ops.dashboard_snapshot->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 1
-      },
       "agent_ops.dashboard_snapshot->agent_ops.list_views": {
         "accepted": "2026-12-20",
         "expires": "2027-03-20",
@@ -282,12 +240,6 @@
         "expires": "2027-03-20",
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 1
-      },
-      "agent_ops.decision_observation->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 3
       },
       "agent_ops.decision_observation->agent_ops.herdr_launch": {
         "accepted": "2026-12-20",
@@ -301,12 +253,6 @@
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 14
       },
-      "agent_ops.decisions->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 20
-      },
       "agent_ops.decisions->agent_ops.handoffs": {
         "accepted": "2026-12-20",
         "expires": "2027-03-20",
@@ -318,12 +264,6 @@
         "expires": "2027-03-20",
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 3
-      },
-      "agent_ops.desks->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 13
       },
       "agent_ops.desks->agent_ops.handoffs": {
         "accepted": "2026-12-20",
@@ -360,18 +300,6 @@
         "expires": "2027-03-20",
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 2
-      },
-      "agent_ops.dirty_report->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 6
-      },
-      "agent_ops.dispatch->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 4
       },
       "agent_ops.dispatch->agent_ops.herdr_launch": {
         "accepted": "2026-12-20",
@@ -451,12 +379,6 @@
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 3
       },
-      "agent_ops.dispatch_queue->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 7
-      },
       "agent_ops.dispatch_queue->agent_ops.preempt": {
         "accepted": "2026-12-20",
         "expires": "2027-03-20",
@@ -469,31 +391,7 @@
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 1
       },
-      "agent_ops.dispatch_worktree->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 8
-      },
-      "agent_ops.division_pause->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 2
-      },
-      "agent_ops.division_status->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 14
-      },
       "agent_ops.executor_recovery->agent_ops.decision_observation": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 3
-      },
-      "agent_ops.executor_recovery->agent_ops.divisions": {
         "accepted": "2026-12-20",
         "expires": "2027-03-20",
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
@@ -541,12 +439,6 @@
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 2
       },
-      "agent_ops.garden->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 28
-      },
       "agent_ops.garden->agent_ops.guards": {
         "accepted": "2026-12-20",
         "expires": "2027-03-20",
@@ -576,12 +468,6 @@
         "expires": "2027-03-20",
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 1
-      },
-      "agent_ops.garden_prune->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 4
       },
       "agent_ops.garden_usage_signals->agent_ops.token_usage": {
         "accepted": "2026-12-20",
@@ -619,12 +505,6 @@
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 1
       },
-      "agent_ops.handoff_messages->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 1
-      },
       "agent_ops.handoff_messages->agent_ops.handoffs": {
         "accepted": "2026-12-20",
         "expires": "2027-03-20",
@@ -643,23 +523,11 @@
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 6
       },
-      "agent_ops.handoffs->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 9
-      },
       "agent_ops.handoffs->agent_ops.inbox_cutover": {
         "accepted": "2026-12-20",
         "expires": "2027-03-20",
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 8
-      },
-      "agent_ops.herdr_launch->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 5
       },
       "agent_ops.herdr_launch->agent_ops.pane_tmp": {
         "accepted": "2026-12-20",
@@ -739,12 +607,6 @@
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 7
       },
-      "agent_ops.host_clean->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 1
-      },
       "agent_ops.host_clean->agent_ops.interactive": {
         "accepted": "2026-12-20",
         "expires": "2027-03-20",
@@ -762,12 +624,6 @@
         "expires": "2027-03-20",
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 1
-      },
-      "agent_ops.inbox_cutover->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 2
       },
       "agent_ops.inbox_delivery->agent_ops.base": {
         "accepted": "2026-12-20",
@@ -805,23 +661,11 @@
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 1
       },
-      "agent_ops.leader_guard->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 3
-      },
       "agent_ops.leader_guard->agent_ops.handoffs": {
         "accepted": "2026-12-20",
         "expires": "2027-03-20",
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 1
-      },
-      "agent_ops.leader_lifecycle->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 7
       },
       "agent_ops.leader_lifecycle->agent_ops.herdr_launch": {
         "accepted": "2026-12-20",
@@ -865,12 +709,6 @@
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 2
       },
-      "agent_ops.list_views->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 9
-      },
       "agent_ops.list_views->agent_ops.handoffs": {
         "accepted": "2026-12-20",
         "expires": "2027-03-20",
@@ -882,18 +720,6 @@
         "expires": "2027-03-20",
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 1
-      },
-      "agent_ops.merge_holds->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 5
-      },
-      "agent_ops.message->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 8
       },
       "agent_ops.message->agent_ops.herdr_launch": {
         "accepted": "2026-12-20",
@@ -912,12 +738,6 @@
         "expires": "2027-03-20",
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 3
-      },
-      "agent_ops.offload->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 1
       },
       "agent_ops.offload->agent_ops.herdr_launch": {
         "accepted": "2026-12-20",
@@ -949,23 +769,11 @@
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 1
       },
-      "agent_ops.offload_return->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 7
-      },
       "agent_ops.oversee->agent_ops.dispatch": {
         "accepted": "2026-12-20",
         "expires": "2027-03-20",
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 2
-      },
-      "agent_ops.oversee->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 9
       },
       "agent_ops.oversee->agent_ops.herdr_launch": {
         "accepted": "2026-12-20",
@@ -997,12 +805,6 @@
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 2
       },
-      "agent_ops.pipeline->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 5
-      },
       "agent_ops.pipeline->agent_ops.herdr_launch": {
         "accepted": "2026-12-20",
         "expires": "2027-03-20",
@@ -1021,12 +823,6 @@
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 1
       },
-      "agent_ops.preempt->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 4
-      },
       "agent_ops.preempt->agent_ops.rules": {
         "accepted": "2026-12-20",
         "expires": "2027-03-20",
@@ -1038,12 +834,6 @@
         "expires": "2027-03-20",
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 1
-      },
-      "agent_ops.prompts->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 2
       },
       "agent_ops.prompts->agent_ops.leader_guard": {
         "accepted": "2026-12-20",
@@ -1062,12 +852,6 @@
         "expires": "2027-03-20",
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 3
-      },
-      "agent_ops.recipe_exec->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 4
       },
       "agent_ops.rules->agent_ops.base": {
         "accepted": "2026-12-20",
@@ -1093,23 +877,11 @@
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 2
       },
-      "agent_ops.sprawl_approvals->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 6
-      },
       "agent_ops.standing_desk->agent_ops.base": {
         "accepted": "2026-12-20",
         "expires": "2027-03-20",
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 1
-      },
-      "agent_ops.stop_defer->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 3
       },
       "agent_ops.summary->agent_ops.base": {
         "accepted": "2026-12-20",
@@ -1153,19 +925,7 @@
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 7
       },
-      "agent_ops.token_usage->agent_ops.divisions": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 8
-      },
       "agent_ops.units->agent_ops.base": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 5
-      },
-      "agent_ops.verification->agent_ops.divisions": {
         "accepted": "2026-12-20",
         "expires": "2027-03-20",
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
@@ -1178,12 +938,6 @@
         "value": 3
       },
       "agent_ops.wake->agent_ops.inbox_cutover": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 1
-      },
-      "agent_ops.worker_models->agent_ops.divisions": {
         "accepted": "2026-12-20",
         "expires": "2027-03-20",
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
@@ -1243,16 +997,6 @@
         "reason": "lead grant b-20261214-0009-87a9 (agent-practice overseer, delegation b-20261213-2136-2d1b, expert b-20261214-0008-d5ef, recorded in sprawl-approvals.json): agent_ops.chat edges for owner chats keyed by subject",
         "value": 1
       },
-      "agent_ops.chat -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "expires": "2027-03-13",
-        "reason": "lead grant b-20261214-0009-87a9 (agent-practice overseer, delegation b-20261213-2136-2d1b, expert b-20261214-0008-d5ef, recorded in sprawl-approvals.json): agent_ops.chat edges for owner chats keyed by subject",
-        "value": 1
-      },
-      "agent_ops.chat -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
-        "expires": "2027-03-13",
-        "reason": "lead grant b-20261214-0009-87a9 (agent-practice overseer, delegation b-20261213-2136-2d1b, expert b-20261214-0008-d5ef, recorded in sprawl-approvals.json): agent_ops.chat edges for owner chats keyed by subject",
-        "value": 1
-      },
       "agent_ops.chat -> agent_ops.interactive : plugin/scripts/agent_ops/interactive.py": {
         "expires": "2027-03-13",
         "reason": "lead grant b-20261214-0009-87a9 (agent-practice overseer, delegation b-20261213-2136-2d1b, expert b-20261214-0008-d5ef, recorded in sprawl-approvals.json): agent_ops.chat edges for owner chats keyed by subject",
@@ -1298,17 +1042,6 @@
       "agent_ops.clean -> agent_ops.dirty_report : plugin/scripts/agent_ops/dirty_report.py": {
         "expires": "2027-03-13",
         "reason": "practice:ovr dispatch d-20261213-1255-4ace: clean reports dirty pane cwds through the one shared dirty_report module (edge anticipated by review b-20261213-1230-c91f, grant b-20261213-1231-e68c)",
-        "value": 1
-      },
-      "agent_ops.clean -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "expires": "2027-03-14",
-        "reason": "practice:ovr lead decision b-20261214-0416-6cb1 (expert b-20261214-0422-8a61): clean keeps worker panes open while they wait on an open lead brief or an unmerged branch, reading never-merge holds and reporting a 24h expiry by brief (bug b-20261214-0351-55e1)",
-        "value": 1
-      },
-      "agent_ops.clean -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "value": 1
-      },
-      "agent_ops.clean -> agent_ops.divisions : plugin/scripts/agent_ops/garden_report.py": {
         "value": 1
       },
       "agent_ops.clean -> agent_ops.interactive : plugin/scripts/agent_ops/interactive.py": {
@@ -1401,9 +1134,6 @@
         "value": 1
       },
       "agent_ops.cli -> agent_ops.division_status : plugin/scripts/agent_ops/division_status.py": {
-        "value": 1
-      },
-      "agent_ops.cli -> agent_ops.divisions : plugin/scripts/agent_ops/cli_divisions.py": {
         "value": 1
       },
       "agent_ops.cli -> agent_ops.executor_recovery : plugin/scripts/agent_ops/executor_recovery.py": {
@@ -1512,22 +1242,7 @@
       "agent_ops.codex_hook_incidents -> agent_ops.decision_observation : plugin/scripts/agent_ops/decision_scan.py": {
         "value": 1
       },
-      "agent_ops.codex_hook_incidents -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "value": 1
-      },
-      "agent_ops.codex_hook_incidents -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "value": 1
-      },
       "agent_ops.codex_launch -> agent_ops.codex_trust : plugin/scripts/agent_ops/codex_hook_gate.py": {
-        "value": 1
-      },
-      "agent_ops.codex_launch -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "value": 1
-      },
-      "agent_ops.codex_launch -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "value": 1
-      },
-      "agent_ops.codex_launch -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
         "value": 1
       },
       "agent_ops.codex_launch -> agent_ops.grok_prompt : plugin/scripts/agent_ops/grok_prompt.py": {
@@ -1583,23 +1298,12 @@
         "reason": "Lead grant b-20261216-2018-e89d and expert brief b-20261216-2017-45a7 approve these dashboard read crossings.",
         "value": 1
       },
-      "agent_ops.dashboard_snapshot -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "expires": "2027-03-15",
-        "reason": "Lead grant b-20261216-2018-e89d and expert brief b-20261216-2017-45a7 approve these dashboard read crossings.",
-        "value": 1
-      },
       "agent_ops.dashboard_snapshot -> agent_ops.list_views : plugin/scripts/agent_ops/decision_dashboard.py": {
         "expires": "2027-03-15",
         "reason": "Lead grant b-20261216-2018-e89d and expert brief b-20261216-2017-45a7 approve this dashboard read crossing.",
         "value": 1
       },
       "agent_ops.decision_observation -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
-        "value": 1
-      },
-      "agent_ops.decision_observation -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "value": 1
-      },
-      "agent_ops.decision_observation -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
         "value": 1
       },
       "agent_ops.decision_observation -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_trust.py": {
@@ -1614,15 +1318,6 @@
         "value": 1
       },
       "agent_ops.decisions -> agent_ops.decision_observation : plugin/scripts/agent_ops/decision_scan.py": {
-        "value": 1
-      },
-      "agent_ops.decisions -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "value": 1
-      },
-      "agent_ops.decisions -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "value": 1
-      },
-      "agent_ops.decisions -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
         "value": 1
       },
       "agent_ops.decisions -> agent_ops.handoffs : plugin/scripts/agent_ops/handoffs.py": {
@@ -1663,11 +1358,6 @@
       "agent_ops.desks -> agent_ops.division_pause : plugin/scripts/agent_ops/division_pause.py": {
         "expires": "2027-03-13",
         "reason": "Desk sleep reads the owner pause before counting division work, per lead grant b-20261214-0355-cd83 and expert b-20261214-0353-7b6a.",
-        "value": 1
-      },
-      "agent_ops.desks -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "expires": "2027-03-13",
-        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
         "value": 1
       },
       "agent_ops.desks -> agent_ops.handoffs : plugin/scripts/agent_ops/handoffs.py": {
@@ -1770,28 +1460,7 @@
         "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
         "value": 1
       },
-      "agent_ops.dirty_report -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "expires": "2027-03-13",
-        "reason": "practice:ovr grant per review b-20261213-1230-c91f (division brief and repo resolution edges)",
-        "value": 1
-      },
-      "agent_ops.dirty_report -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "expires": "2027-03-13",
-        "reason": "practice:ovr grant per review b-20261213-1230-c91f (division brief and repo resolution edges)",
-        "value": 1
-      },
-      "agent_ops.dirty_report -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
-        "expires": "2027-03-13",
-        "reason": "practice:ovr grant per review b-20261213-1230-c91f (division brief and repo resolution edges)",
-        "value": 1
-      },
       "agent_ops.dispatch -> agent_ops.codex_launch : plugin/scripts/agent_ops/herdr_verify.py": {
-        "value": 1
-      },
-      "agent_ops.dispatch -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "value": 1
-      },
-      "agent_ops.dispatch -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
         "value": 1
       },
       "agent_ops.dispatch -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
@@ -1851,21 +1520,6 @@
         "reason": "the gate and drain launch through dispatch_worker and rebuild permissions by mode (grant b-20261213-1505-2596)",
         "value": 1
       },
-      "agent_ops.dispatch_queue -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "expires": "2027-03-13",
-        "reason": "the queue files briefs, reuses file_lock and atomic_write, and resolves a dispatch's division (grant b-20261213-1505-2596)",
-        "value": 1
-      },
-      "agent_ops.dispatch_queue -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "expires": "2027-03-13",
-        "reason": "the queue files briefs, reuses file_lock and atomic_write, and resolves a dispatch's division (grant b-20261213-1505-2596)",
-        "value": 1
-      },
-      "agent_ops.dispatch_queue -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
-        "expires": "2027-03-13",
-        "reason": "the queue files briefs, reuses file_lock and atomic_write, and resolves a dispatch's division (grant b-20261213-1505-2596)",
-        "value": 1
-      },
       "agent_ops.dispatch_queue -> agent_ops.offload : plugin/scripts/agent_ops/dispatch_offload.py": {
         "expires": "2027-03-13",
         "reason": "admission retries a short auto dispatch as --machine offload (grant b-20261213-1505-2596)",
@@ -1916,37 +1570,12 @@
         "reason": "Owner decision b-20261213-2337-6533 approved the division pause module and these edges per expert brief b-20261213-2336-467f.",
         "value": 1
       },
-      "agent_ops.dispatch_worktree -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "value": 1
-      },
-      "agent_ops.dispatch_worktree -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "value": 1
-      },
       "agent_ops.dispatch_worktree -> agent_ops.token_usage : plugin/scripts/agent_ops/token_usage.py": {
         "value": 1
       },
       "agent_ops.division_pause -> agent_ops.desk_hook : plugin/scripts/agent_ops/desk_hook.py": {
         "expires": "2027-03-13",
         "reason": "A committed division resume starts its sleeping desk through the existing wake hook, per lead grant b-20261214-0355-cd83 and expert b-20261214-0353-7b6a.",
-        "value": 1
-      },
-      "agent_ops.division_pause -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "expires": "2027-03-13",
-        "reason": "Owner decision b-20261213-2337-6533 approved the division pause module and these edges per expert brief b-20261213-2336-467f.",
-        "value": 1
-      },
-      "agent_ops.division_pause -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
-        "expires": "2027-03-13",
-        "reason": "Owner decision b-20261213-2337-6533 approved the division pause module and these edges per expert brief b-20261213-2336-467f.",
-        "value": 1
-      },
-      "agent_ops.division_status -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "value": 1
-      },
-      "agent_ops.division_status -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
-        "value": 1
-      },
-      "agent_ops.division_status -> agent_ops.divisions : plugin/scripts/agent_ops/garden_report.py": {
         "value": 1
       },
       "agent_ops.divisions -> agent_ops.desk_hook : plugin/scripts/agent_ops/desk_hook.py": {
@@ -1987,16 +1616,6 @@
       "agent_ops.executor_recovery -> agent_ops.division_pause : plugin/scripts/agent_ops/division_pause.py": {
         "expires": "2027-03-14",
         "reason": "Lead decision b-20261215-2241-5eb6 and expert b-20261215-2242-43f8 approve the executor recovery imports. Decision b-20261215-2259-14e0 and expert b-20261215-2301-eb33 approve the bounded cap.",
-        "value": 1
-      },
-      "agent_ops.executor_recovery -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "expires": "2027-03-14",
-        "reason": "Lead decision b-20261215-2241-5eb6 and expert b-20261215-2242-43f8 approve the executor recovery imports. Decision b-20261215-2259-14e0 and expert b-20261215-2301-eb33 approve the bounded cap.",
-        "value": 1
-      },
-      "agent_ops.executor_recovery -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "expires": "2027-03-14",
-        "reason": "Lead decision b-20261215-2241-5eb6 and expert b-20261215-2242-43f8 approve the division state, Herdr launch, and runner imports. Decision b-20261215-2259-14e0 and expert b-20261215-2301-eb33 approve the bounded cap.",
         "value": 1
       },
       "agent_ops.executor_recovery -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
@@ -2053,15 +1672,6 @@
         "reason": "garden previews or applies the same bounded cleanup pass",
         "value": 1
       },
-      "agent_ops.garden -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "value": 1
-      },
-      "agent_ops.garden -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "value": 1
-      },
-      "agent_ops.garden -> agent_ops.divisions : plugin/scripts/agent_ops/garden_report.py": {
-        "value": 1
-      },
       "agent_ops.garden -> agent_ops.garden_determinism : plugin/scripts/agent_ops/garden_determinism.py": {
         "expires": "2027-03-15",
         "reason": "Lead grant b-20261215-1752-b40e (expert b-20261215-1754-e0f3) covers Garden's use of the determinism audit and digest renderer.",
@@ -2092,12 +1702,6 @@
       "agent_ops.garden -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
         "value": 1
       },
-      "agent_ops.garden_prune -> agent_ops.divisions : plugin/scripts/agent_ops/brief_records.py": {
-        "value": 1
-      },
-      "agent_ops.garden_prune -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "value": 1
-      },
       "agent_ops.garden_prune -> agent_ops.handoff_records : plugin/scripts/agent_ops/handoff_records.py": {
         "value": 1
       },
@@ -2117,9 +1721,6 @@
         "value": 1
       },
       "agent_ops.grok_startup -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_trust.py": {
-        "value": 1
-      },
-      "agent_ops.handoff_messages -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
         "value": 1
       },
       "agent_ops.handoff_messages -> agent_ops.handoff_records : plugin/scripts/agent_ops/handoff_records.py": {
@@ -2153,12 +1754,6 @@
         "reason": "Owner decision b-20261213-2337-6533 approved the division pause module and these edges per expert brief b-20261213-2336-467f.",
         "value": 1
       },
-      "agent_ops.handoffs -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "value": 1
-      },
-      "agent_ops.handoffs -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "value": 1
-      },
       "agent_ops.handoffs -> agent_ops.handoff_cli_parser : plugin/scripts/agent_ops/handoff_cli_parser.py": {
         "value": 1
       },
@@ -2181,12 +1776,6 @@
         "value": 1
       },
       "agent_ops.herdr_launch -> agent_ops.codex_launch : plugin/scripts/agent_ops/herdr_verify.py": {
-        "value": 1
-      },
-      "agent_ops.herdr_launch -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "value": 1
-      },
-      "agent_ops.herdr_launch -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
         "value": 1
       },
       "agent_ops.herdr_launch -> agent_ops.host_perms : plugin/scripts/agent_ops/host_perms.py": {
@@ -2312,11 +1901,6 @@
         "reason": "Owner answer b-20261214-0220-db16 on b-20261214-0015-60d0: chartered host-clean module edges and weakening digest dd00d8bb90a6.",
         "value": 1
       },
-      "agent_ops.host_clean -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "expires": "2027-03-13",
-        "reason": "Owner answer b-20261214-0220-db16 on b-20261214-0015-60d0: chartered host-clean module edges and weakening digest dd00d8bb90a6.",
-        "value": 1
-      },
       "agent_ops.host_clean -> agent_ops.interactive : plugin/scripts/agent_ops/interactive_store.py": {
         "expires": "2027-03-13",
         "reason": "Owner answer b-20261214-0220-db16 on b-20261214-0015-60d0: chartered host-clean module edges and weakening digest dd00d8bb90a6.",
@@ -2335,9 +1919,6 @@
         "value": 1
       },
       "agent_ops.inbox_cutover -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
-        "value": 1
-      },
-      "agent_ops.inbox_cutover -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
         "value": 1
       },
       "agent_ops.inbox_cutover -> agent_ops.handoff_records : plugin/scripts/agent_ops/handoff_records.py": {
@@ -2384,9 +1965,6 @@
       "agent_ops.leader_guard -> agent_ops.division_status : plugin/scripts/agent_ops/division_status_collect.py": {
         "value": 1
       },
-      "agent_ops.leader_guard -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "value": 1
-      },
       "agent_ops.leader_guard -> agent_ops.handoffs : plugin/scripts/agent_ops/handoffs.py": {
         "value": 1
       },
@@ -2394,12 +1972,6 @@
         "value": 1
       },
       "agent_ops.leader_lifecycle -> agent_ops.context_usage : plugin/scripts/agent_ops/context_usage.py": {
-        "value": 1
-      },
-      "agent_ops.leader_lifecycle -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "value": 1
-      },
-      "agent_ops.leader_lifecycle -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
         "value": 1
       },
       "agent_ops.leader_lifecycle -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
@@ -2437,12 +2009,6 @@
       "agent_ops.leader_lifecycle -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
         "value": 1
       },
-      "agent_ops.list_views -> agent_ops.divisions : plugin/scripts/agent_ops/brief_records.py": {
-        "value": 1
-      },
-      "agent_ops.list_views -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "value": 1
-      },
       "agent_ops.list_views -> agent_ops.handoffs : plugin/scripts/agent_ops/handoff_identity.py": {
         "value": 1
       },
@@ -2468,16 +2034,6 @@
         "reason": "owner grant b-20261213-2235-09d2 (digest 24045e8c031a): the new agent_ops.merge_holds module keeps structured merge holds so owner review and live-config changes are not merged on prose alone (h-20261213-2210-732c, 96186e5)",
         "value": 1
       },
-      "agent_ops.merge_holds -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "expires": "2027-03-13",
-        "reason": "owner grant b-20261213-2235-09d2 (digest 24045e8c031a): the new agent_ops.merge_holds module keeps structured merge holds so owner review and live-config changes are not merged on prose alone (h-20261213-2210-732c, 96186e5)",
-        "value": 1
-      },
-      "agent_ops.merge_holds -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "expires": "2027-03-13",
-        "reason": "owner grant b-20261213-2235-09d2 (digest 24045e8c031a): the new agent_ops.merge_holds module keeps structured merge holds so owner review and live-config changes are not merged on prose alone (h-20261213-2210-732c, 96186e5)",
-        "value": 1
-      },
       "agent_ops.merge_holds -> agent_ops.sidecars : plugin/scripts/agent_ops/sidecars.py": {
         "expires": "2027-03-13",
         "reason": "owner grant b-20261213-2235-09d2 (digest 24045e8c031a): the new agent_ops.merge_holds module keeps structured merge holds so owner review and live-config changes are not merged on prose alone (h-20261213-2210-732c, 96186e5)",
@@ -2489,17 +2045,6 @@
       "agent_ops.message -> agent_ops.desk_hook : plugin/scripts/agent_ops/desk_hook.py": {
         "expires": "2027-03-13",
         "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
-        "value": 1
-      },
-      "agent_ops.message -> agent_ops.divisions : plugin/scripts/agent_ops/brief_records.py": {
-        "value": 1
-      },
-      "agent_ops.message -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "value": 1
-      },
-      "agent_ops.message -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "expires": "2027-03-14",
-        "reason": "lead grant b-20261214-0306-f48f (expert b-20261214-0308-3da9): lead-to-worker messaging ownership check, bug b-20261214-0211-be8a",
         "value": 1
       },
       "agent_ops.message -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
@@ -2539,11 +2084,6 @@
       "agent_ops.offload -> agent_ops.dispatch : plugin/scripts/agent_ops/dispatch_worker.py": {
         "expires": "2027-03-12",
         "reason": "Placed worker start reuses dispatch launch verification",
-        "value": 1
-      },
-      "agent_ops.offload -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "expires": "2027-03-12",
-        "reason": "Offload enable and disable require the orchestrator guard",
         "value": 1
       },
       "agent_ops.offload -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
@@ -2626,28 +2166,12 @@
         "reason": "Owner decision b-20261213-2337-6533 approved the division pause module and these edges per expert brief b-20261213-2336-467f.",
         "value": 1
       },
-      "agent_ops.offload_return -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "expires": "2027-03-13",
-        "reason": "practice:ovr grant b-20261213-1737-1fe9 on b-20261213-1736-d2f2 (limit-weakening digest 39b442320a40): the new agent_ops.offload_guard and agent_ops.offload_return modules import existing internal modules, no cycle (d-20261213-1705-9e39)",
-        "value": 1
-      },
-      "agent_ops.offload_return -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "expires": "2027-03-13",
-        "reason": "practice:ovr grant b-20261213-1737-1fe9 on b-20261213-1736-d2f2 (limit-weakening digest 39b442320a40): the new agent_ops.offload_guard and agent_ops.offload_return modules import existing internal modules, no cycle (d-20261213-1705-9e39)",
-        "value": 1
-      },
       "agent_ops.oversee -> agent_ops.dispatch : plugin/scripts/agent_ops/dispatch_worker.py": {
         "value": 1
       },
       "agent_ops.oversee -> agent_ops.dispatch_queue : plugin/scripts/agent_ops/dispatch_gate.py": {
         "expires": "2027-03-13",
         "reason": "dispatch_cli, in oversee, sends every dispatch through RAM admission (grant b-20261213-1505-2596)",
-        "value": 1
-      },
-      "agent_ops.oversee -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "value": 1
-      },
-      "agent_ops.oversee -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
         "value": 1
       },
       "agent_ops.oversee -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
@@ -2672,12 +2196,6 @@
         "value": 1
       },
       "agent_ops.pipeline -> agent_ops.dispatch : plugin/scripts/agent_ops/dispatch_worker.py": {
-        "value": 1
-      },
-      "agent_ops.pipeline -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "value": 1
-      },
-      "agent_ops.pipeline -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
         "value": 1
       },
       "agent_ops.pipeline -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
@@ -2708,11 +2226,6 @@
         "reason": "Reuse run records, host-aware dispatch lookup, worktree state, and division pause state (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
         "value": 1
       },
-      "agent_ops.preempt -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "expires": "2027-03-14",
-        "reason": "Resolve division and fleet state and reuse the pause decision rules (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
-        "value": 1
-      },
       "agent_ops.preempt -> agent_ops.fleet : plugin/scripts/agent_ops/fleet.py": {
         "expires": "2027-03-14",
         "reason": "Resolve division and fleet state and reuse the pause decision rules (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
@@ -2729,9 +2242,6 @@
         "value": 1
       },
       "agent_ops.prompts -> agent_ops.division_status : plugin/scripts/agent_ops/division_status.py": {
-        "value": 1
-      },
-      "agent_ops.prompts -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
         "value": 1
       },
       "agent_ops.prompts -> agent_ops.leader_guard : plugin/scripts/agent_ops/handoff_carry.py": {
@@ -2754,16 +2264,6 @@
         "value": 1
       },
       "agent_ops.recipe_exec -> agent_ops.dispatch_queue : plugin/scripts/agent_ops/dispatch_queue_store.py": {
-        "expires": "2027-03-16",
-        "reason": "Recipe Runner Step 2b uses the dispatch queue, brief store and division state under b-20261216-0958-3d18 and b-20261216-0959-856a. Cap 61 approved by b-20261216-1001-eb6e and b-20261216-1003-81b6.",
-        "value": 1
-      },
-      "agent_ops.recipe_exec -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "expires": "2027-03-16",
-        "reason": "Recipe Runner Step 2b uses the dispatch queue, brief store and division state under b-20261216-0958-3d18 and b-20261216-0959-856a. Cap 61 approved by b-20261216-1001-eb6e and b-20261216-1003-81b6.",
-        "value": 1
-      },
-      "agent_ops.recipe_exec -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
         "expires": "2027-03-16",
         "reason": "Recipe Runner Step 2b uses the dispatch queue, brief store and division state under b-20261216-0958-3d18 and b-20261216-0959-856a. Cap 61 approved by b-20261216-1001-eb6e and b-20261216-1003-81b6.",
         "value": 1
@@ -2813,29 +2313,10 @@
         "reason": "Lead grant b-20261216-2343-483e and expert review b-20261216-2342-4394 cover the skeleton-stall guardrail imports.",
         "value": 1
       },
-      "agent_ops.sprawl_approvals -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "value": 1
-      },
-      "agent_ops.sprawl_approvals -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "value": 1
-      },
-      "agent_ops.sprawl_approvals -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
-        "value": 1
-      },
       "agent_ops.standing_desk -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
         "value": 1
       },
       "agent_ops.standing_desk -> agent_ops.divisions_io : plugin/scripts/agent_ops/divisions_io.py": {
-        "value": 1
-      },
-      "agent_ops.stop_defer -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "expires": "2027-03-13",
-        "reason": "practice:ovr grant b-20261213-1814-cc58 on b-20261213-1814-183a: the new agent_ops.stop_defer module holds the end-of-turn notice while a worker has background work (h-20261213-1739-ed23, d-20261213-1750-3a16)",
-        "value": 1
-      },
-      "agent_ops.stop_defer -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "expires": "2027-03-13",
-        "reason": "practice:ovr grant b-20261213-1814-cc58 on b-20261213-1814-183a: the new agent_ops.stop_defer module holds the end-of-turn notice while a worker has background work (h-20261213-1739-ed23, d-20261213-1750-3a16)",
         "value": 1
       },
       "agent_ops.summary -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
@@ -2868,12 +2349,6 @@
       "agent_ops.token_usage -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
         "value": 1
       },
-      "agent_ops.token_usage -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "value": 1
-      },
-      "agent_ops.token_usage -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
-        "value": 1
-      },
       "agent_ops.units -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
         "value": 1
       },
@@ -2896,9 +2371,6 @@
         "value": 1
       },
       "agent_ops.wake -> agent_ops.inbox_cutover : plugin/scripts/agent_ops/inbox_cutover.py": {
-        "value": 1
-      },
-      "agent_ops.worker_models -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
         "value": 1
       },
       "agent_ops.workers -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
@@ -2964,13 +2436,7 @@
         "value": 1
       }
     },
-    "exceptions": {
-      "agent_ops.codex_trust -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "accepted": "2026-12-15",
-        "reason": "Lead decision b-20261215-1925-6e2e and expert brief b-20261215-1924-3c93 grant these exact Codex trust imports.",
-        "value": 1
-      }
-    },
+    "exceptions": {},
     "fork-or-upstream": {},
     "functions": {},
     "module-capability": {},
