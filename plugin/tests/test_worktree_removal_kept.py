@@ -179,6 +179,36 @@ def test_a_removal_names_the_ignored_folders_it_dropped(
     assert repr(top) in brief.summary
 
 
+@pytest.mark.parametrize(
+    ("name", "title", "wakes"),
+    [
+        ("build/notes.txt", "Ignored folders removed with a merged worktree", False),
+        ("secret.env", "Worktree kept after merge", True),
+    ],
+)
+def test_only_a_kept_worktree_wakes_the_desk(
+    *,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    title: str,
+    wakes: bool,
+) -> None:
+    woken: list[str] = []
+
+    def record(_division: str, reason: str) -> str:
+        woken.append(reason)
+        return "started"
+
+    monkeypatch.setattr("agent_ops.desk_hook.wake", record)
+
+    _repo, state, _rec = _merge_holding(tmp_path, monkeypatch, name)
+
+    rows = briefs.list_briefs(state_dir=state)
+    (brief,) = [b for b in rows if b.title.startswith(title)]
+    assert any(brief.id in reason for reason in woken) is wakes
+
+
 def test_a_host_setting_cannot_hide_an_untracked_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -193,10 +193,21 @@ def merge_readiness(
 
 
 def _inform(
-    rec: DispatchWorktree, title: str, summary: str, state_dir: Path | None
+    rec: DispatchWorktree,
+    title: str,
+    summary: str,
+    state_dir: Path | None,
+    *,
+    work: str = "",
 ) -> None:
     item = briefs.BriefInput(
-        rec.division, title, summary, "info", Path(rec.repo).name, rec.dispatch_id
+        rec.division,
+        title,
+        summary,
+        "info",
+        Path(rec.repo).name,
+        rec.dispatch_id,
+        work=work,
     )
     _ = briefs.file_or_escalate(
         rec.division,
@@ -238,5 +249,5 @@ def removal_refusal(
     if dropped:
         title = f"Ignored folders removed with a merged worktree ({rec.dispatch_id})"
         summary = f"`{rec.worktree}` was removed after its merge. It held ignored files in {dropped}, treated as disposable, and they went with it."
-        _inform(rec, title, summary, state_dir)
+        _inform(rec, title, summary, state_dir, work="history")
     return ""
