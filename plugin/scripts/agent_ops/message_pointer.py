@@ -20,7 +20,6 @@ from agent_ops.message_focus_idle import (
     idle_hold as idle_hold,
 )
 from agent_ops.message_screen import claude_queued as claude_queued
-from agent_ops.message_screen import composer_known as composer_known
 from agent_ops.message_screen import draft_in_composer as draft_in_composer
 from agent_ops.message_screen import force_observed as force_observed
 from agent_ops.message_screen import history_count as history_count
