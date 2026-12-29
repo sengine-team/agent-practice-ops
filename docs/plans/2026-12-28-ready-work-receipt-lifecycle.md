@@ -214,6 +214,9 @@ expert-recommended modules go ahead without asking. Under it, an independent rev
 2026-12-28 recommended `ready_work_receipts.py` and approved the four charter findings under
 digest `76e388b73d26`.
 
+That digest no longer matches. The `agent_ops.garden_prune` to `agent_ops.briefs` edge, added
+after the review, changes it and adds three charter findings. The review did not cover them.
+
 ## Library search
 
 not needed: the change narrows matching in existing brief, evidence, digest and consolidation

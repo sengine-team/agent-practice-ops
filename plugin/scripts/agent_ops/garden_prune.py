@@ -181,22 +181,6 @@ def _prune_briefs_file(
     return len(archived_rows), kept_count, len(stale_items), stale_items
 
 
-def _unreadable_archives(
-    state_dir: Path, allowed: frozenset[str] | None
-) -> list[tuple[str, str]]:
-    """One finding per division whose brief archive cannot be read in full."""
-    return [
-        (
-            path.stem,
-            f"unreadable brief archive [{path.stem}] archive/briefs/{path.name}: "
-            "its ready-work receipts stay open until it is repaired",
-        )
-        for path in sorted((state_dir / "archive" / "briefs").glob("*.jsonl"))
-        if (allowed is None or path.stem in allowed)
-        and briefs.archived_briefs(path.stem, state_dir) is None
-    ]
-
-
 def append_markdown(markdown: str, upkeep: PruneSummary | None) -> str:
     """Append the upkeep section when pruning ran."""
     return markdown if upkeep is None else upkeep.append_markdown(markdown)
@@ -269,7 +253,7 @@ def run_upkeep(
         briefs_kept += b_kept
         briefs_stale += b_stale
         stale_pairs.extend(b_items)
-    stale_pairs.extend(_unreadable_archives(state_dir, allowed_divisions))
+    stale_pairs.extend(briefs.unreadable_archives(state_dir, allowed_divisions))
     dec = garden_prune_decisions.prune_decisions(
         state_dir, now, policy, allowed_divisions
     )

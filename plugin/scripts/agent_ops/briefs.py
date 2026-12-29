@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 from agent_ops.brief_evidence import archived_briefs as archived_briefs
 from agent_ops.brief_evidence import canonical_handoffs as canonical_handoffs
 from agent_ops.brief_evidence import pending_handoff as pending_handoff
+from agent_ops.brief_evidence import unreadable_archives as unreadable_archives
 from agent_ops.brief_evidence import work_evidence as work_evidence
 from agent_ops.brief_store import add_brief as add_brief
 from agent_ops.brief_store import briefs_dir as briefs_dir

@@ -124,6 +124,22 @@ def archived_briefs(division: str, state_dir: Path) -> list[Brief] | None:
     return found
 
 
+def unreadable_archives(
+    state_dir: Path, allowed: frozenset[str] | None
+) -> list[tuple[str, str]]:
+    """One finding per division whose brief archive cannot be read in full."""
+    return [
+        (
+            path.stem,
+            f"unreadable brief archive [{path.stem}] archive/briefs/{path.name}: "
+            "its ready-work receipts stay open until it is repaired",
+        )
+        for path in sorted((state_dir / "archive" / "briefs").glob("*.jsonl"))
+        if (allowed is None or path.stem in allowed)
+        and archived_briefs(path.stem, state_dir) is None
+    ]
+
+
 def retire_ready_work(existing: list[Brief], created: Brief) -> list[Brief]:
     """Resolve older open ready-work receipts that ``created`` supersedes.
 
