@@ -8,9 +8,6 @@ from typing import TYPE_CHECKING, Protocol
 
 from agent_ops import message_screen as screens
 from agent_ops.message_focus_idle import (
-    FOCUSED_IDLE_SECONDS as FOCUSED_IDLE_SECONDS,
-)
-from agent_ops.message_focus_idle import (
     agent_text as agent_text,
 )
 from agent_ops.message_focus_idle import (
