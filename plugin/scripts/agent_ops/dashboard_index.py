@@ -185,10 +185,6 @@ class DashboardIndex:
             for source_id in removed:
                 self._delete_source(source_id)
 
-    def fact_checkpoint(self, lookup_key: str) -> FactCheckpoint | None:
-        """Return the durable pre-parse checkpoint for one logical source."""
-        return self.fact_checkpoints((lookup_key,)).get(lookup_key)
-
     def fact_checkpoints(self, lookup_keys: Iterable[str]) -> dict[str, FactCheckpoint]:
         """Return durable pre-parse checkpoints in bounded SQLite reads."""
         keys = tuple(dict.fromkeys(lookup_keys))
