@@ -56,8 +56,10 @@ def _records_for_write(path: Path) -> list[PreemptionRecord]:
 
 
 def require_readable() -> None:
-    """Raise before a change that this ledger would have to record."""
+    """Raise before a change that the ledger or a pause store would have to record."""
     _ = _records_for_write(store_path())
+    for name in ("paused-divisions.json", "preempted-divisions.json"):
+        _ = read_json_list_strict(store_path().with_name(name))
 
 
 def _read_records(path: Path) -> list[PreemptionRecord]:

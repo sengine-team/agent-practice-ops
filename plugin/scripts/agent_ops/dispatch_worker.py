@@ -221,6 +221,13 @@ def dispatch_brief(
     return wake.send_worker_message(name, "Deliver dispatch brief", brief, o).error
 
 
+def require_launch_state(division: str) -> None:
+    """Raise before a launch that could not be recorded or reported."""
+    from agent_ops import dispatch_worktree
+
+    dispatch_worktree.require_launch_state(division)
+
+
 def dispatch_worker(
     opts: DispatchOptions,
     *,

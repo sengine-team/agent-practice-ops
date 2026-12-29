@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from agent_ops.jsontypes import JsonObject, is_list
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Mapping
     from pathlib import Path
 
 
@@ -65,6 +66,27 @@ def object_to_update(path: Path) -> JsonObject | None:
 
         logging.getLogger(__name__).error("%s", exc)
         return None
+
+
+def rows_to_save(
+    path: Path,
+    items: Iterable[Mapping[str, object]],
+    known: frozenset[str],
+    decodes: Callable[[JsonObject], bool],
+) -> list[dict[str, object]]:
+    """``items``, plus whatever in ``path`` this version cannot read.
+
+    Rows that do not decode come back unchanged, and so do the unknown fields of
+    the rows that do, matched by ``id``.
+    """
+    unread: list[dict[str, object]] = []
+    extras: dict[object, dict[str, object]] = {}
+    for row in read_json_list_strict(path):
+        if decodes(row):
+            extras[row.get("id")] = {k: v for k, v in row.items() if k not in known}
+        else:
+            unread.append(dict(row))
+    return [*unread, *({**extras.get(item.get("id"), {}), **item} for item in items)]
 
 
 def alert_operator(message: str) -> None:

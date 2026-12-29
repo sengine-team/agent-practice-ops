@@ -194,7 +194,6 @@ def apply_below(opts: PreemptOptions) -> PreemptResult:
     moment = time.time() if opts.now is None else opts.now
     if not opts.dry_run:
         preempt_store.require_readable()
-        division_pause.require_readable()
     reason = opts.reason.strip() or f"preempted for {opts.below}-priority work"
     existing = preempt_store.load_records()
     if opts.trigger_id:

@@ -51,20 +51,14 @@ _KNOWN = frozenset(item.name for item in fields(Brief))
 
 
 def save_briefs(path: Path, items: Iterable[Brief]) -> None:
-    """Replace a live queue under its lock, keeping what this version cannot read.
-
-    Rows that do not decode are written back unchanged, and so are the unknown
-    fields of the rows that do.
-    """
-    unread: list[dict[str, object]] = []
-    extras: dict[str, dict[str, object]] = {}
-    for row in divisions.read_json_list_strict(path):
-        if (old := brief_from_json(row)) is None:
-            unread.append(dict(row))
-        else:
-            extras[old.id] = {k: v for k, v in row.items() if k not in _KNOWN}
-    rows = ({**extras.get(item.id, {}), **item.to_dict()} for item in items)
-    divisions.write_json_list(path, [*unread, *rows])
+    """Replace a live queue under its lock, keeping what this version cannot read."""
+    rows = divisions.rows_to_save(
+        path,
+        (item.to_dict() for item in items),
+        _KNOWN,
+        lambda row: brief_from_json(row) is not None,
+    )
+    divisions.write_json_list(path, rows)
 
 
 def wake_brief(

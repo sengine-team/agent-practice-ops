@@ -10,7 +10,6 @@ from agent_ops import (
     briefs,
     dispatch_queue_release,
     dispatch_worker,
-    dispatch_worktree_store,
     divisions,
     preempt,
     preempt_admission,
@@ -18,6 +17,7 @@ from agent_ops import (
     priority,
 )
 from agent_ops import dispatch_queue_store as store
+from agent_ops.dispatch_queue_cli import mark_fenced, waiting
 
 report_unreadable = briefs.report_unreadable
 
@@ -88,6 +88,7 @@ def write_brief(
 def _announce(
     entry: store.QueuedDispatch, title: str, summary: str, *, bad: bool
 ) -> bool:
+    """File a brief about work already done; a bad queue sends it to oversee."""
     return briefs.file_or_escalate(
         entry.division,
         title,
@@ -125,13 +126,13 @@ def _claim_launch(
     from agent_ops import merge_holds
 
     if merge_holds.fenced(entry.reserved_dispatch):
-        _mark_fenced(entry, now)
+        mark_fenced(entry, now)
         return "waiting"
     if entry.launching_pid:
         _brief_stale(entry, now)
         return "skipped"
     try:
-        dispatch_worktree_store.require_launch_state(entry.division)
+        dispatch_worker.require_launch_state(entry.division)
     except divisions.StateReadError as exc:
         briefs.report_unreadable(exc)
         return "waiting"
@@ -151,10 +152,10 @@ def launch_one(
     if isinstance(claimed, str):
         return claimed
     if not _permitted(claimed, release):
-        return _waiting(claimed, now, "held by a work pause or priority cutoff")
+        return waiting(claimed, now, "held by a work pause or priority cutoff")
     result, error = _run_launch(claimed, perm_fn, launch)
     if result is not None and result.queued:
-        return _waiting(claimed, now, result.policy_note)
+        return waiting(claimed, now, result.policy_note)
     if release and (error or result is None or not result.dispatch_id):
         # Release the claim first: a brief that cannot be filed must not keep it.
         store.unclaim_unstarted(claimed.id, os.getpid(), now, result)
@@ -169,26 +170,6 @@ def launch_one(
     return _announce_launch(
         claimed, now=now, release=release, result=result, error=error
     )
-
-
-def _mark_fenced(entry: store.QueuedDispatch, now: float) -> None:
-    if not entry.launching_pid:
-        store.mark(
-            entry.id,
-            last_reason="reserved dispatch is fenced for retirement",
-            last_attempt_at=now,
-        )
-
-
-def _waiting(entry: store.QueuedDispatch, now: float, reason: str) -> str:
-    store.mark(
-        entry.id,
-        launching_pid=0,
-        launching_at=0.0,
-        last_reason=reason or entry.reason,
-        last_attempt_at=now,
-    )
-    return "waiting"
 
 
 def _permitted(

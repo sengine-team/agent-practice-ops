@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import briefs
 from agent_ops.commands import make_runner
-from agent_ops.dispatch_worktree_store import require_launch_state
+from agent_ops.dispatch_worktree import require_launch_state
 from agent_ops.division_pause import paused as paused_divisions
 from agent_ops.divisions import StateReadError
 from agent_ops.jsontypes import JsonObject, is_list

@@ -22,6 +22,26 @@ class _SubParsers(Protocol):
     def add_parser(self, name: str, *, help: str = ...) -> argparse.ArgumentParser: ...
 
 
+def mark_fenced(entry: store.QueuedDispatch, now: float) -> None:
+    if not entry.launching_pid:
+        store.mark(
+            entry.id,
+            last_reason="reserved dispatch is fenced for retirement",
+            last_attempt_at=now,
+        )
+
+
+def waiting(entry: store.QueuedDispatch, now: float, reason: str) -> str:
+    store.mark(
+        entry.id,
+        launching_pid=0,
+        launching_at=0.0,
+        last_reason=reason or entry.reason,
+        last_attempt_at=now,
+    )
+    return "waiting"
+
+
 def _launch_state(entry: store.QueuedDispatch, now: float) -> str:
     if not entry.launching_pid:
         return ""

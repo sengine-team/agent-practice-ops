@@ -58,6 +58,7 @@ from agent_ops.sidecars import require_orchestrator as require_orchestrator
 from agent_ops.sidecars import xdg_path as xdg_path
 from agent_ops.state_reads import alert_operator as alert_operator
 from agent_ops.state_reads import read_json_object_strict as read_json_object_strict
+from agent_ops.state_reads import rows_to_save as rows_to_save
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
