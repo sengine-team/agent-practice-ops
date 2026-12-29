@@ -9,6 +9,7 @@ from agent_ops.herdr_trust import (
     is_agy_ready_or_banner,
     is_folder_trust_prompt,
     read_startup_pane,
+    repo_trust_dialog,
     trust_keys,
 )
 
@@ -27,6 +28,18 @@ def send_trust_and_wait(herdr: Runner, name: str, output: str) -> tuple[bool, bo
     if not keys or herdr(["agent", "send-keys", name, *keys]).returncode != 0:
         return False, False
     return herdr(["agent", "wait", name, *_WAIT_READY]).returncode == 0, True
+
+
+def decline_repo_trust(herdr: Runner, name: str, output: str) -> bool:
+    """Take the default No on the repository trust dialog and see it go away."""
+    if repo_trust_dialog(output) != "no":
+        return False
+    if herdr(["agent", "send-keys", name, "enter"]).returncode != 0:
+        return False
+    if herdr(["agent", "wait", name, *_WAIT_READY]).returncode != 0:
+        return False
+    again = read_startup_pane(herdr, name)
+    return again.returncode == 0 and not repo_trust_dialog(again.stdout)
 
 
 def _settle_banner(
@@ -54,6 +67,9 @@ def settle_startup_screen(
         return "wait", kind == "agy" and idle_ready(), False
     if is_agy_consent_prompt(read.stdout, kind):
         return "consent", False, False
+    if kind == "claude" and repo_trust_dialog(read.stdout):
+        ok = decline_repo_trust(herdr, name, read.stdout)
+        return "wait" if ok else "repo-trust", ok, False
     if is_folder_trust_prompt(read.stdout, kind):
         ok, approved = send_trust_and_wait(herdr, name, read.stdout)
         return "wait", ok, approved

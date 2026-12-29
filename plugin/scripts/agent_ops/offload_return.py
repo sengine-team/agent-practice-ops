@@ -117,17 +117,27 @@ def record_prompt_blocker(division: str, repo: str, did: str, err: str) -> None:
     _ = briefs.add_brief(briefs.BriefInput(division, title, body, "blocker", repo, did))
 
 
+def record_undelivered(division: str, repo: str, did: str, why: str) -> None:
+    """File a blocker for a launch whose brief is not confirmed delivered.
+
+    It names no run, so ``_completion`` cannot take it for the worker's result.
+    """
+    title = f"Dispatch brief not confirmed delivered for {did}"
+    _ = briefs.add_brief(briefs.BriefInput(division, title, why, "blocker", repo))
+
+
 def track_launch(
     ids: _Quad,
     where: _Quad,
     task: str,
     *,
-    save: bool = True,
+    record_as: str = "active",
     plan: tuple[str, str, str] = ("", "", ""),
 ) -> str:
     """Track a remote launch so its work returns, and return the worker's note.
 
-    ``plan`` is ``(scope, design, base_commit)``.
+    ``plan`` is ``(scope, design, base_commit)``. ``record_as`` is the stored
+    status, or empty to store nothing.
     """
     rec = RemoteDispatch(
         *ids,
@@ -136,7 +146,8 @@ def track_launch(
         created_at=time.time(),
         scope=plan[0],
         design=plan[1],
+        status=record_as,
     )
-    if save:
+    if record_as:
         remember(rec)
     return remote_note(rec, task)

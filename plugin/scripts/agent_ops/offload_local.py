@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops.commands import PEER_SSH, git_common_dir, make_runner
 from agent_ops.offload_probe import PROBE_BODY, ProbeResult, parse_probe
+from agent_ops.offload_sync import sync_base
 
 if TYPE_CHECKING:
     from agent_ops.commands import Runner
@@ -175,6 +176,17 @@ _REMOTE_CODEX_TRUST = (
     "except BaseException:\n"
     " Path(tmp).unlink(missing_ok=True); raise\n"
 )
+
+
+def sync_landed(host: OffloadHost, repo: Path, base: str) -> None:
+    """Bring the warm clone up to the part of ``base`` that has landed here."""
+    git = make_runner("git")
+    for branch in ("master", "main"):
+        args = ["-C", str(repo), "merge-base", base, f"refs/heads/{branch}"]
+        tip = git(args)
+        if tip.returncode == 0:
+            sync_base(host, (branch, tip.stdout.strip()), repo)
+            return
 
 
 def preapprove_remote_trust(

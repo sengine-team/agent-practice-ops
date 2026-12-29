@@ -27,6 +27,9 @@ AGY_CONSENT_ERROR = _trust.AGY_CONSENT_ERROR
 is_agy_consent_prompt = _trust.is_agy_consent_prompt
 is_folder_trust_prompt = _trust.is_folder_trust_prompt
 is_hook_review_prompt = _trust.is_hook_review_prompt
+repo_trust_dialog = _trust.repo_trust_dialog
+is_trust_dialog = _trust.is_trust_dialog
+REPO_TRUST_ERROR = _trust.REPO_TRUST_ERROR
 DEFAULT_PERMISSIONS = _perms.DEFAULT_PERMISSIONS
 PERMISSION_LEVELS = _perms.PERMISSION_LEVELS
 PermSpec = _perms.PermSpec
@@ -114,7 +117,12 @@ def host_args(
 def approve_trust_screen(
     herdr: Runner, name: str, output: str, renamed: str = ""
 ) -> LaunchResult:
-    """Send keys for a verified folder-trust dialog and wait for idle."""
+    """Answer a verified trust dialog and wait for idle.
+
+    Folder trust is approved. Repository trust only ever takes the default No.
+    """
+    if repo_trust_dialog(output):
+        return _approve_folder_trust(herdr, name, "claude", renamed)
     ok, approved = _startup.send_trust_and_wait(herdr, name, output)
     return LaunchResult(ok, not ok, trust_approved=approved, name=renamed)
 
@@ -125,10 +133,9 @@ def _approve_folder_trust(
     outcome, ready, approved = _startup.settle_startup_screen(
         herdr, name, kind, lambda: _panes.agent_is_idle_ready(herdr, name)
     )
-    if outcome == "consent":
-        return LaunchResult(
-            False, error=AGY_CONSENT_BLOCKER, name=renamed, error_code=AGY_CONSENT_ERROR
-        )
+    if blocker := _trust.STARTUP_BLOCKERS.get(outcome):
+        error, code = blocker
+        return LaunchResult(False, error=error, name=renamed, error_code=code)
     return LaunchResult(ready, not ready, approved, name=renamed)
 
 

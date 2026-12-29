@@ -20,7 +20,8 @@ type EntryCtx = tuple[set[str], Path, Runner, dict[str, str], Probe]
 def finished(
     row: JsonObject, worktree: DispatchWorktree | None, reported: bool
 ) -> bool:
-    if row.get("agent_kind") == "failed":
+    # A failed launch that still names an agent left its pane open; check it is gone.
+    if row.get("agent_kind") == "failed" and not row.get("agent"):
         return True
     if worktree is not None:
         return worktree.status in {"merged", "reaped"}

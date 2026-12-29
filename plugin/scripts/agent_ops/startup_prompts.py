@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from typing import Literal
 
 _AGY_CONSENT_MARKERS = (
     "terms of service & data use",
@@ -125,6 +126,37 @@ def _matches_grok_dialog(screen: str) -> bool:
     return _grok_yes_shortcut(screen) or (
         legacy is not None and bool(_DIALOG_END.fullmatch(screen[legacy.end() :]))
     )
+
+
+_REPO_TRUST_TITLE = "Trust this repository?"
+_REPO_TRUST_END = (
+    "\u276f No, continue without its permissions",
+    "Yes, I trust this repository",
+    "enter to confirm · esc to cancel",
+)
+
+
+def repo_trust_dialog(screen: str) -> Literal["", "no", "unsafe"]:
+    """Classify Claude's repository trust dialog at the end of ``screen``.
+
+    ``no`` means the whole dialog is recognized with the cursor on No, so Enter
+    grants nothing. ``unsafe`` is the dialog in any other state. Never add this
+    wording to the folder-trust markers: that path chooses Yes.
+    """
+    lines = [line.strip() for line in screen.splitlines() if line.strip()]
+    if _REPO_TRUST_TITLE not in lines:
+        return ""
+    if not lines[-1].lower().startswith("enter to confirm"):
+        return ""
+    at = len(lines) - 1 - lines[::-1].index(_REPO_TRUST_TITLE)
+    head = lines[at + 1 : at + 3]
+    known = (
+        tuple(lines[-3:]) == _REPO_TRUST_END
+        and len(head) == 2
+        and head[0].startswith("/")
+        and head[1].startswith("Opened from /")
+    )
+    return "no" if known else "unsafe"
 
 
 def is_folder_trust_prompt(output: str, kind: str) -> bool:

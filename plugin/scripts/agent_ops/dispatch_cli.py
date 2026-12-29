@@ -83,7 +83,9 @@ def _write_batch_result(res: dispatch_worker.DispatchResult) -> None:
     if os.environ.get("AGENT_OPS_BATCH_RESULT") != "1":
         return
     status = "launched"
-    if res.error:
+    if res.undelivered:
+        status = "undelivered"
+    elif res.error:
         status = "refused"
     elif res.dry_run:
         status = "dry-run"
