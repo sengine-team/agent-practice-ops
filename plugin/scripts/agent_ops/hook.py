@@ -86,12 +86,12 @@ from agent_ops.runs import (
     locked_session,
     log_event,
     note_new_session,
+    read_run,
     record_child,
     remember_marker,
     reset_for_run,
     resolve_session,
     retire_pending,
-    run_read_failed,
     session_unreadable,
 )
 from agent_ops.tiers import parse_mode
@@ -120,6 +120,8 @@ ON_STOP: list[Callable[[Event, SessionState, Run], None]] = []
 # Work queued during one hook call, run once its locks are released, still
 # within the call's git budget. ``handle`` empties it on every call.
 AFTER_LOCKS: list[Callable[[], None]] = []
+# Ends the reason of a session held only because its run record cannot be read.
+_HELD_UNREAD = "restore read access if this lasts."
 
 _ANY = frozenset({"tool", "gate", "subagent", "turn-end", "result"})
 # Judged on every event with an outcome, whatever its kind.
@@ -330,6 +332,8 @@ def _held_text(
         reason = session.paused_reason or "The run is paused."
         if decision is not None and decision.action == "pause":
             reason = decision.reason
+        if reason.endswith(_HELD_UNREAD):  # no prompt from the owner frees it
+            return deny_text(ident, reason, report, resume="")
         return deny_text(ident, reason, report)
     if status == "wrapping-up":
         reason = "The deadline has passed."
@@ -597,7 +601,8 @@ def _turn_event(
     if call.name == "Stop" and call.cron_prompts is not None and not call.agent_id:
         session.cron_prompts = list(call.cron_prompts)
     _note_turn(call, session, session_id)
-    if run is not None and run.status != "paused":
+    stale = (session.paused_reason or "").endswith(_HELD_UNREAD)
+    if run is not None and (run.status != "paused" or stale):
         session.paused_reason = None  # resumed elsewhere, e.g. agent-ops resume
         session.paused_at = None
     return event_from(
@@ -925,29 +930,50 @@ def _tell_of_damage(session_id: str) -> None:
     with locked_session(session_id) as session:
         # With a run, the run's own status holds any pause.
         reason = None if session.run_id else session.paused_reason
-    if reason and first_notice(session_id):
+    if reason and first_notice(paths.session_file(session_id)):
         _ = send_line(f"agent-ops session {session_id} is paused. {reason}")
+
+
+def _alert(line: str) -> None:
+    _ = send_line(line)
 
 
 def _without_record(session: SessionState, session_id: str, run_id: str) -> None:
     """A missing or damaged run is never rebuilt, so detach. One that only
     cannot be read may be paused: keep the binding and hold this session."""
-    if run_read_failed(run_id):
+    found, failed = read_run(run_id)
+    # A record that loads now failed only for a moment: hold this one call.
+    if failed or found is not None:
         path = paths.run_dir(run_id) / "run.json"
-        session.paused_reason = f"{path} cannot be read, so the run may be paused."
+        held = (
+            f"{path} cannot be read, so the run may be paused. The session "
+            f"continues once it can be read; {_HELD_UNREAD}"
+        )
+        if session.paused_reason == held and first_notice(path):  # a second call
+            line = f"agent-ops session {session_id} is held. {held}"
+            AFTER_LOCKS.append(partial(_alert, line))
+        session.paused_reason = held
         return
     log_event("detach", run=run_id, session=session_id, reason="no record")
     session.run_id = None
 
 
 def _known_run(run_id: str, session_id: str) -> str | None:
-    if not (paths.run_dir(run_id) / "run.json").is_file():
+    try:
+        present = (paths.run_dir(run_id) / "run.json").is_file()
+    except PermissionError:
+        return run_id  # its folder cannot be read: bound, then held
+    if not present:
         log_event("unknown-run", session=session_id, run=run_id)
         return None
     with locked_run(run_id) as run:  # session lock first, then run: allowed
-        usable = run is not None and run.status != "ended"
-    usable = usable or run_read_failed(run_id)  # bound, then held
-    return run_id if usable else None
+        found = run
+    failed = False
+    if found is None:  # the first read may have failed only for a moment
+        found, failed = read_run(run_id)
+    if found is not None:
+        return run_id if found.status != "ended" else None
+    return run_id if failed else None  # bound, then held
 
 
 def _headless(environ: Mapping[str, str], now: float) -> Run | None:
@@ -1009,6 +1035,8 @@ def _rebind_on_start(
     with locked_run(old) as previous:
         if previous is not None and previous.status == "paused":
             return
+        if previous is None and read_run(old) != (None, False):
+            return  # it may be paused
         if previous is not None:
             previous.sessions = [s for s in previous.sessions if s != session_id]
     reset_for_run(session, started)

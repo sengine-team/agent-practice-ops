@@ -455,11 +455,13 @@ def to_event(
 # ------------------------------------------------------------------- replies
 
 
-def deny_text(run_id: str, reason: str, report: str) -> str:
+def deny_text(
+    run_id: str, reason: str, report: str, *, resume: str = "The owner resumes it. "
+) -> str:
     return (
         f"Run {run_id} paused: {reason.rstrip('.')}. Write what you finished, "
         f"what is left, and what you need to {report}, then stop. "
-        "The owner resumes it. Edit only that file or append with this single "
+        f"{resume}Edit only that file or append with this single "
         "command. Replace the placeholder and run checks separately.\n"
         f"cat >> {shlex.quote(report)} <<'HANDOFF'\n[handoff]\nHANDOFF"
     )

@@ -14,7 +14,7 @@ import json
 import os
 import re
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -184,9 +184,17 @@ def _read_any(path: Path) -> dict[str, object] | None:
     return _read_saved(path)[0]
 
 
-def run_read_failed(run_id: str) -> bool:
-    """Whether a run's record is there but cannot be read, so may be paused."""
-    return _read_saved(paths.run_dir(run_id) / "run.json")[1]
+def read_run(run_id: str) -> tuple[Run | None, bool]:
+    """One read of a run record: the run, and whether it is there but could
+    not be read. Both answers come from the same read, so a passing fault
+    cannot make a record look missing."""
+    data, failed = _read_saved(paths.run_dir(run_id) / "run.json")
+    if data is None or data.get("version") != VERSION:
+        return None, failed
+    try:
+        return _run_from(data), False
+    except ValueError:
+        return None, False
 
 
 def _read_json(path: Path) -> dict[str, object] | None:
@@ -432,7 +440,12 @@ def locked_run(run_id: str) -> Generator[Run | None]:
     limits, and a newer agent-ops' record is never overwritten.
     """
     path = paths.run_dir(_check_id("run", run_id)) / "run.json"
-    with _flock(path):
+    with ExitStack() as held:
+        try:
+            held.enter_context(_flock(path))
+        except PermissionError:  # the run's folder cannot be read
+            yield None
+            return
         data = _read_any(path)
         run: Run | None = None
         if data is not None and data.get("version") == VERSION:
@@ -456,13 +469,7 @@ def load_run(run_id: str) -> Run | None:
     """
     if _SAFE_ID.fullmatch(run_id) is None:
         return None
-    data = _read_json(paths.run_dir(run_id) / "run.json")
-    if data is None:
-        return None
-    try:
-        return _run_from(data)
-    except ValueError:
-        return None
+    return read_run(run_id)[0]
 
 
 def all_runs() -> list[Run]:
@@ -542,11 +549,16 @@ def session_problem(session_id: str) -> str:
     )
 
 
-def first_notice(session_id: str) -> bool:
-    """True the first time this is asked for one version of a session's file."""
+def first_notice(path: Path) -> bool:
+    """True the first time this is asked for one version of a saved record."""
     try:
-        stamp = paths.session_file(session_id).stat().st_mtime_ns
-        marker = paths.state_dir() / "alerts" / f"session-{session_id}-{stamp}"
+        stamp = path.stat().st_mtime_ns
+    except OSError:
+        stamp = 0  # its folder cannot be read: tell once
+    try:
+        marker = (
+            paths.state_dir() / "alerts" / f"{path.parent.name}-{path.stem}-{stamp}"
+        )
         _mkdir(marker.parent)
         marker.touch(exist_ok=False)
     except FileExistsError:
