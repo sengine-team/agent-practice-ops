@@ -19,7 +19,6 @@ if TYPE_CHECKING:
 
 from agent_ops.division_commands import apply_reconcile as _apply_reconcile
 from agent_ops.division_commands import cmd_divisions as cmd_divisions
-from agent_ops.division_commands import configure_brief_parser as configure_brief_parser
 from agent_ops.division_commands import (
     configure_divisions_parser as configure_divisions_parser,
 )
