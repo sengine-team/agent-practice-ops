@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING
 
 from agent_ops import clean_archive, divisions
@@ -35,6 +35,7 @@ class Kept:
     key: str = ""
     body: str = ""
     owed: str = ""  # earlier notices that never sent
+    closing: bool = False  # the close failed; a later attempt reuses the ref
 
 
 def _text(row: JsonObject, key: str) -> str:
@@ -57,6 +58,7 @@ def _decode(row: JsonObject) -> Kept:
         _text(row, "key"),
         _text(row, "body"),
         _text(row, "owed"),
+        row.get("closing") is True,
     )
 
 
@@ -87,17 +89,7 @@ def put(state_dir: Path, dispatch: str, item: Kept | None) -> None:
         else:
             items[dispatch] = item
         rows = [
-            {
-                "dispatch": k.dispatch,
-                "ref": k.ref,
-                "worktree": k.worktree,
-                "branch": k.branch,
-                "retry": k.retry,
-                "told": k.told,
-                "key": k.key,
-                "body": k.body,
-                "owed": k.owed,
-            }
+            {name: value for name, value in asdict(k).items() if name != "saved"}
             | ({} if k.saved is None else asdict(k.saved))
             for k in items.values()
         ]
@@ -133,6 +125,8 @@ def begin(
     """Record the tree before its pane closes, so an interruption still reports it."""
     note = f"Work saved at {ref}." if ref else "Nothing needed saving."
     old = load(state_dir).get(rec.dispatch_id)
+    if old is not None and old.closing and (old.ref, old.saved) == (ref, saved):
+        return old  # nothing changed, so there is nothing new to say
     item = Kept(
         rec.dispatch_id,
         ref,
@@ -150,6 +144,16 @@ def begin(
     )
     put(state_dir, item.dispatch, item)
     return item
+
+
+def prior(item: Kept | None) -> tuple[str, clean_archive.WorkState | None]:
+    return ("", None) if item is None else (item.ref, item.saved)
+
+
+def unclosed(item: Kept, old: Kept | None, *, timed_out: bool) -> Kept | None:
+    """What to store after a failed close, which may have acted or saved a new ref."""
+    known = {""} if old is None else {"", old.ref}
+    return replace(item, closing=True) if timed_out or item.ref not in known else old
 
 
 class Watched:

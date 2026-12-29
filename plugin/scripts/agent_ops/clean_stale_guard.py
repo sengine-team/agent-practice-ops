@@ -35,6 +35,14 @@ LOCKED = "dispatch lock busy"
 RETRYABLE = (BUSY, LOCKED)
 
 
+def moved(rec: DispatchWorktree | None, worktree: str, branch: str) -> bool:
+    """True when the dispatch record no longer describes this tree."""
+    want = ("active", worktree, branch)
+    if rec is None or (rec.status, rec.worktree, rec.branch) != want:
+        return True
+    return not Path(rec.worktree).is_dir()
+
+
 def batched(rec: DispatchWorktree, git: Runner) -> bool:
     """True when the dispatch is, or may be, in a pending verification batch."""
     members = cleanup_guard.batch_members(Path(rec.repo), git)

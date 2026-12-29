@@ -236,8 +236,12 @@ def run_upkeep(
             garden_prune_handoffs.handoff_queue_files(state_dir / "handoffs"),
         )
     except (ValueError, OSError, OverflowError) as exc:
+        unread = tuple(briefs.unreadable_archives(state_dir, allowed_divisions))
         return PruneSummary(
-            dry_run=True, stale_findings=(str(exc),), consolidation=consolidation
+            dry_run=True,
+            stale_findings=(str(exc), *dict(unread).values()),
+            stale_by_division=unread,
+            consolidation=consolidation,
         )
     briefs_archived = 0
     briefs_kept = 0

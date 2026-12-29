@@ -919,3 +919,18 @@ def test_upkeep_reports_each_unreadable_brief_archive(tmp_path: Path) -> None:
         tmp_path, now=1.0, allowed_divisions=frozenset({"beta"})
     )
     assert limited.stale_by_division == ()
+
+
+def test_upkeep_keeps_unreadable_archives_when_retention_fails(tmp_path: Path) -> None:
+    folder = tmp_path / "archive" / "briefs"
+    folder.mkdir(parents=True)
+    _ = (folder / "alpha.jsonl").write_text("{\n", encoding="utf-8")
+
+    with patch.object(
+        brief_records.Retention, "load", side_effect=ValueError("bad store")
+    ):
+        summary = garden_prune.run_upkeep(tmp_path, now=1.0)
+
+    ((division, line),) = summary.stale_by_division
+    assert division == "alpha"
+    assert summary.stale_findings == ("bad store", line)

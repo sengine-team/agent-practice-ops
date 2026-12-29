@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, replace
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import (
@@ -22,6 +21,7 @@ from agent_ops import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
     from agent_ops.commands import Runner
     from agent_ops.dispatch_worktree import DispatchWorktree
@@ -59,7 +59,7 @@ def _settle(
     clean_stale_store.put(
         state_dir,
         item.dispatch,
-        item if item.retry or clean_stale_store.owing(item) else None,
+        item if item.retry or item.closing or clean_stale_store.owing(item) else None,
     )
     return item
 
@@ -85,7 +85,8 @@ def keep(
         f"{why}. {saved} Repository: {rec.repo}. {after}"
     )
     # A second pane of an already reported, still retrying tree adds no news.
-    item = replace(item, retry=retry, body="" if retry and item.told else body)
+    body = "" if retry and item.told else body
+    item = replace(item, retry=retry, closing=False, body=body)
     _ = _settle(state_dir, item, rec.division, notify)
 
 
@@ -105,6 +106,7 @@ def report_removed(
     item = replace(
         item,
         retry=False,
+        closing=False,
         key=f"clean-reap:{rec.dispatch_id}",
         body=body if item.ref else "",
     )
@@ -149,19 +151,16 @@ def _retry_item(
     """Send what is pending, then retry if the record still describes this tree."""
     division = "" if rec is None else rec.division
     item = _settle(sweep.state_dir, item, division, sweep.notify)
+    if not (item.retry or item.closing):
+        return ""
+    if rec is None or clean_stale_guard.moved(rec, item.worktree, item.branch):
+        item = replace(item, retry=False, closing=False)
+        _ = _settle(sweep.state_dir, item, division, sweep.notify)
+        return ""
     if not item.retry:
         return ""
     # A notice still unsent is owed; this retry may write a new one.
     item = replace(item, owed=clean_stale_store.owing(item), body="")
-    if (
-        rec is None
-        or rec.status != "active"
-        or (rec.worktree, rec.branch) != (item.worktree, item.branch)
-        or not Path(rec.worktree).is_dir()
-    ):
-        item = replace(item, retry=False)
-        _ = _settle(sweep.state_dir, item, division, sweep.notify)
-        return ""
     return _retry_one(sweep, rec, item)
 
 

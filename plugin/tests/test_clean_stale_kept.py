@@ -307,13 +307,6 @@ def _refused(rig: Rig, code: int) -> None:
     assert herdr.closed
 
 
-def test_refused_close_leaves_no_entry(rig: Rig) -> None:
-    _refused(rig, 1)
-    assert DID not in (rig.state / STORE).read_text(encoding="utf-8")
-    rig.again()
-    assert rig.hooks.notices == []
-
-
 def test_refused_close_restores_the_tree_awaiting_retry(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -412,3 +405,50 @@ def test_unreadable_store_skips_retries_until_repaired(
     _ = (rig.state / STORE).write_text(saved, encoding="utf-8")
     rig.again()
     assert not rig.wt.exists()
+
+
+def test_close_that_keeps_timing_out_reuses_the_ref_and_notices_once(rig: Rig) -> None:
+    for _ in range(4):
+        _refused(rig, TIMED_OUT)
+    [ref] = rig.refs()
+    [(_, _, body)] = rig.hooks.notices
+    assert ref in body
+    _ = (rig.wt / "late.txt").write_text("late", encoding="utf-8")
+    for _ in range(3):
+        _refused(rig, TIMED_OUT)
+    assert len(rig.refs()) == len(rig.hooks.notices) == len(("first", "changed"))
+    assert all(any(r in body for _, _, body in rig.hooks.notices) for r in rig.refs())
+    assert rig.close() == []
+    assert not rig.wt.exists()
+
+
+def test_close_that_keeps_timing_out_does_not_grow_an_unsent_notice(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    up: list[str] = []
+    sent = _notify_only(rig, monkeypatch, up)
+    for _ in range(4):
+        _refused(rig, TIMED_OUT)
+    up.append("oversee")
+    rig.again()
+    rig.again()
+    [(_, body)] = sent
+    assert body.count(rig.refs()[0]) == 1
+
+
+def test_timed_out_entry_is_dropped_once_the_record_moves(rig: Rig) -> None:
+    _refused(rig, TIMED_OUT)
+    dispatch_worktree.finish_records(DID, "reaped", rig.state)
+    rig.again()
+    rig.again()
+    assert DID not in (rig.state / STORE).read_text(encoding="utf-8")
+    assert len(rig.hooks.notices) == 1
+
+
+def test_refused_close_reports_the_ref_it_saved_once(rig: Rig) -> None:
+    for _ in range(3):
+        _refused(rig, 1)
+    rig.again()
+    [ref] = rig.refs()
+    [(_, _, body)] = rig.hooks.notices
+    assert ref in body

@@ -112,7 +112,9 @@ def _reapable(sweep: Sweep, rec: DispatchWorktree) -> bool:
     return check(rec, rec.dispatch_id, clean_receipt.waiting_briefs(state))
 
 
-def _save_work(sweep: Sweep, plan: _Plan) -> tuple[bool, str]:
+def _save_work(
+    sweep: Sweep, plan: _Plan, old: clean_stale_store.Kept | None
+) -> tuple[bool, str]:
     """Return ``(ok, archive ref)``; an empty ref means nothing needed saving."""
     rec, git = plan.rec, sweep.env.hold.git
     if rec is None:
@@ -120,7 +122,9 @@ def _save_work(sweep: Sweep, plan: _Plan) -> tuple[bool, str]:
     if sweep.opts.dry_run:
         plan.notes.append(clean_stale_save.preview(git, rec))
         return True, ""
-    found = clean_stale_save.save(git, rec, sweep.env.moment)
+    found = clean_stale_save.save(
+        git, rec, sweep.env.moment, clean_stale_store.prior(old)
+    )
     if found is None:
         sweep.acc.errors.append(f"{plan.pid}: could not archive {rec.dispatch_id}")
         return False, ""
@@ -159,12 +163,12 @@ def _finish(
 
 
 def _act(sweep: Sweep, plan: _Plan, hooks: ReapHooks) -> None:
-    ok, ref = _save_work(sweep, plan)
+    item, state = None, sweep.env.hold.state_dir
+    old = clean_stale_store.load(state).get(plan.rec.dispatch_id) if plan.rec else None
+    ok, ref = _save_work(sweep, plan, old)
     if not ok:
         return
-    item, old, state = None, None, sweep.env.hold.state_dir
     if plan.rec is not None and not sweep.opts.dry_run:
-        old = clean_stale_store.load(state).get(plan.rec.dispatch_id)
         item = clean_stale_store.begin(state, plan.rec, ref, plan.saved)
     if plan.groups:
         if sweep.opts.dry_run:
@@ -182,8 +186,9 @@ def _act(sweep: Sweep, plan: _Plan, hooks: ReapHooks) -> None:
         _ = hold.reasons.pop(plan.pid, None)
         if item is not None:
             _finish(sweep, plan, item, hooks)
-    elif item is not None and not close.timed_out:  # else it may have closed
-        clean_stale_store.put(state, item.dispatch, old)
+    elif item is not None:
+        keep = clean_stale_store.unclosed(item, old, timed_out=close.timed_out)
+        clean_stale_store.put(state, item.dispatch, keep)
 
 
 def reap_stale(
