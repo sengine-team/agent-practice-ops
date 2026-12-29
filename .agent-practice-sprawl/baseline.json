@@ -157,12 +157,6 @@
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 3
       },
-      "agent_ops.cli->agent_ops.token_usage": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 2
-      },
       "agent_ops.cli->agent_ops.units": {
         "accepted": "2026-12-20",
         "expires": "2027-03-20",
@@ -445,23 +439,11 @@
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 1
       },
-      "agent_ops.garden->agent_ops.token_usage": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 3
-      },
       "agent_ops.garden_prune->agent_ops.consolidate": {
         "accepted": "2026-12-20",
         "expires": "2027-03-20",
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 1
-      },
-      "agent_ops.garden_usage_signals->agent_ops.token_usage": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 2
       },
       "agent_ops.grok_prompt->agent_ops.grok_startup": {
         "accepted": "2026-12-20",
@@ -564,12 +546,6 @@
         "expires": "2027-03-20",
         "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
         "value": 6
-      },
-      "agent_ops.hook->agent_ops.token_usage": {
-        "accepted": "2026-12-20",
-        "expires": "2027-03-20",
-        "reason": "Measured crossing into a non-public file; importers of this target use different file sets and Sprawl 0.2.0 has no caller-scoped public contract. Remove by giving callers a shared entry point or by an exact caller-scoped contract (plan ops-boundary-charter-narrow).",
-        "value": 1
       },
       "agent_ops.hook->agent_ops.units": {
         "accepted": "2026-12-20",
@@ -1174,9 +1150,6 @@
       "agent_ops.cli -> agent_ops.summary : plugin/scripts/agent_ops/titles.py": {
         "value": 1
       },
-      "agent_ops.cli -> agent_ops.token_usage : plugin/scripts/agent_ops/token_usage.py": {
-        "value": 1
-      },
       "agent_ops.cli -> agent_ops.units : plugin/scripts/agent_ops/ledger.py": {
         "value": 1
       },
@@ -1235,11 +1208,6 @@
       "agent_ops.dashboard_actions -> agent_ops.landing : plugin/scripts/agent_ops/integrate.py": {
         "expires": "2027-03-15",
         "reason": "Lead grant b-20261216-2138-8c7f and expert brief b-20261216-2143-2334 cover these dashboard crossings.",
-        "value": 1
-      },
-      "agent_ops.dashboard_index -> agent_ops.token_usage : plugin/scripts/agent_ops/token_usage.py": {
-        "expires": "2027-03-15",
-        "reason": "Lead grant b-20261216-2018-e89d and expert brief b-20261216-2017-45a7 approve these dashboard read crossings.",
         "value": 1
       },
       "agent_ops.dashboard_snapshot -> agent_ops.decisions : plugin/scripts/agent_ops/decision_records.py": {
@@ -1489,9 +1457,6 @@
         "reason": "Owner decision b-20261213-2337-6533 approved the division pause module and these edges per expert brief b-20261213-2336-467f.",
         "value": 1
       },
-      "agent_ops.dispatch_worktree -> agent_ops.token_usage : plugin/scripts/agent_ops/token_usage.py": {
-        "value": 1
-      },
       "agent_ops.division_pause -> agent_ops.desk_hook : plugin/scripts/agent_ops/desk_hook.py": {
         "expires": "2027-03-13",
         "reason": "A committed division resume starts its sleeping desk through the existing wake hook, per lead grant b-20261214-0355-cd83 and expert b-20261214-0353-7b6a.",
@@ -1613,9 +1578,6 @@
         "value": 1
       },
       "agent_ops.garden -> agent_ops.sprawl_approvals : plugin/scripts/agent_ops/sprawl_approvals.py": {
-        "value": 1
-      },
-      "agent_ops.garden -> agent_ops.token_usage : plugin/scripts/agent_ops/token_usage.py": {
         "value": 1
       },
       "agent_ops.garden -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
@@ -1781,9 +1743,6 @@
       "agent_ops.hook -> agent_ops.stop_defer : plugin/scripts/agent_ops/stop_defer.py": {
         "expires": "2027-03-13",
         "reason": "practice:ovr grant b-20261213-1814-cc58 on b-20261213-1814-183a: the new agent_ops.stop_defer module holds the end-of-turn notice while a worker has background work (h-20261213-1739-ed23, d-20261213-1750-3a16)",
-        "value": 1
-      },
-      "agent_ops.hook -> agent_ops.token_usage : plugin/scripts/agent_ops/token_usage.py": {
         "value": 1
       },
       "agent_ops.hook -> agent_ops.units : plugin/scripts/agent_ops/ledger.py": {

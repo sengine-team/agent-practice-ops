@@ -1530,7 +1530,6 @@ may_import = [
     "agent_ops.division_pause",
     "agent_ops.divisions",
     "agent_ops.merge_holds",
-    "agent_ops.token_usage",
     "agent_ops.tools",
     "agent_ops.verification",
     "agent_ops.verification_batch",
@@ -2966,13 +2965,18 @@ may_import = [
 consumers = [
     "agent_ops.cli",
     "agent_ops.dashboard_sources",
-    "agent_ops.dispatch_worktree",
     "agent_ops.garden",
     "agent_ops.garden_usage_inputs",
     "agent_ops.garden_usage_signals",
     "agent_ops.hook",
     "agent_ops.parallel_cli",
     "agent_ops.worktree_records",
+]
+public = [
+    "plugin/scripts/agent_ops/token_usage.py",
+    "plugin/scripts/agent_ops/token_usage_loader.py",
+    "plugin/scripts/agent_ops/token_usage_parsers.py",
+    "plugin/scripts/agent_ops/token_usage_store.py",
 ]
 
 [[module]]
