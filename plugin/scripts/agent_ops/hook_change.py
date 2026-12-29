@@ -1,7 +1,7 @@
 """Grant one reviewed project hook change, and use the grant up when it merges.
 
-The route exists only for repositories listed in ``hook-change.toml``, which is
-absent by default. Its records stop mistakes and unreviewed changes. A process
+The route exists only for repositories on the account's allow list, which is absent
+by default. Its records stop mistakes and unreviewed changes. A process
 running as the same user can forge them.
 """
 
@@ -9,15 +9,21 @@ from __future__ import annotations
 
 import json
 import time
-import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import divisions, divisions_match
-from agent_ops.hook_change_files import HookChangeError
-from agent_ops.hook_change_judge import change_for, judge, protected
+from agent_ops.hook_change_files import GRANTABLE, PROFILE, HookChangeError
+from agent_ops.hook_change_judge import (
+    change_for,
+    forbidden,
+    hook_files,
+    judge,
+    profile_hook_paths,
+    protected,
+)
+from agent_ops.hook_change_list import ListError, account_home, listed
 from agent_ops.hook_change_review import check_review
-from agent_ops.jsontypes import is_list
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -30,34 +36,28 @@ GRANTS = "hook-change-grants.json"
 _HOME_HOOKS = (".claude/settings.json", ".codex/hooks.json", ".grok/hooks")
 
 
-def listed(repo: str) -> bool:
-    """Whether the owner's config lets this repository use the route."""
-    path = divisions.config_path().parent / "hook-change.toml"
-    try:
-        text = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return False
-    try:
-        repos = tomllib.loads(text).get("repos", [])
-    except tomllib.TOMLDecodeError as exc:
-        raise HookChangeError(f"{path} is not valid TOML") from exc
-    if not is_list(repos):
-        raise HookChangeError(f"{path}: repos must be a list")
-    return Path(repo).resolve() in {Path(str(r)).expanduser().resolve() for r in repos}
+def _listable(git: Runner, repo: str, target: str) -> None:
+    covered = {*GRANTABLE, "agent_verify", "agent_verify/"}
+    if extra := [p for p in profile_hook_paths(git, repo, target) if p not in covered]:
+        raise HookChangeError(
+            f"{repo} cannot be listed: {PROFILE} protects {', '.join(extra)}, "
+            "which no grant covers"
+        )
 
 
-def check_scope(repo: str) -> str:
+def check_scope(git: Runner, repo: str, target: str) -> str:
     """Return the owning division, or refuse the repository."""
     root = Path(repo).resolve()
-    if not listed(repo):
+    if not listed(git, repo):
         raise HookChangeError(f"{root} is not listed in hook-change.toml")
     division = divisions_match.resolve_division(root, divisions.load_divisions())
     if division.standalone:
         raise HookChangeError(f"{root} belongs to no division")
-    home = Path.home().resolve()
+    home = account_home().resolve()
     reached = [(home / name).resolve() for name in _HOME_HOOKS]
     if root == home or any(path.is_relative_to(root) for path in reached):
         raise HookChangeError("user-wide hook files stay with the owner")
+    _listable(git, repo, target)
     return division.name
 
 
@@ -88,7 +88,7 @@ def record(row: dict[str, object], change: Change, state: Path) -> None:
 
 
 def _verify(git: Runner, change: Change, target: str, state: Path) -> None:
-    division = check_scope(change.repo)
+    division = check_scope(git, change.repo, target)
     rows = _rows(state)
     if _used(rows, change):
         raise HookChangeError(_USED)
@@ -130,9 +130,19 @@ def merge_refusal(
     """
     state = state_dir or divisions.state_path()
     try:
-        if not listed(where[1]):
+        try:
+            if not listed(git, where[1]):
+                return ""
+        except ListError as exc:
+            # The list cannot say which repositories are on it, so no hook file merges.
+            if hook_files(git, change_for(git, where, diff), diff[0]):
+                raise HookChangeError(
+                    f"{exc}; no hook file may merge until it is fixed"
+                ) from exc
             return ""
         change = change_for(git, where, diff)
+        if other := forbidden(git, change):
+            raise HookChangeError(f"no grant covers {', '.join(other)}")
         if not protected(git, change, diff[0]):
             return ""
         with divisions.file_lock(state / GRANTS):

@@ -7,11 +7,23 @@ import json
 import subprocess
 import time
 from pathlib import Path
-from typing import NamedTuple
 
 import pytest
+from _hook_change_helpers import (
+    AUTHOR,
+    GIT,
+    PROFILE,
+    REVIEWER,
+    Repo,
+    allow_list,
+    file_briefs,
+    grant,
+    herdr_with_caller_in,
+    make_repo,
+    settings,
+    task_for,
+)
 from agent_ops import (
-    briefs,
     dispatch_worker,
     dispatch_worktree_store,
     divisions,
@@ -26,162 +38,12 @@ from agent_ops import (
 from agent_ops import (
     hook_change_files as files,
 )
-from agent_ops.commands import make_runner
 from agent_ops.hook_change import HookChangeError
-
-GIT = make_runner("git")
-AUTHOR, REVIEWER = "d-20260101-0000-aaaa", "d-20260101-0000-bbbb"
-CHECK = "MODE = 1\n"
-PROFILE = (
-    'base = "master"\nmode = "enforce"\n[inner]\npython = "typecheck"\npaths = ["src/"]\n'
-    'timeout_seconds = 60\n[deny]\noutside_venv = true\nhook_paths = ["agent_verify/", '
-    '"agent-verify.toml", ".claude/settings.json", ".codex/hooks.json"]\n'
-)
-
-
-def settings(path: str, extra: dict[str, object] | None = None) -> str:
-    events = ("PreToolUse", "Stop", "SubagentStop")
-    hooks = {e: [files.required_group(path, e, "master")] for e in events}
-    return json.dumps(
-        {"permissions": {"allow": ["Read"]}, "hooks": hooks, **(extra or {})}
-    )
-
-
-class Repo(NamedTuple):
-    path: Path
-    state: Path
-
-    def git(self, *args: str) -> str:
-        done = subprocess.run(
-            ["git", "-C", str(self.path), *args],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        return done.stdout.strip()
-
-    def commit(self, changes: dict[str, str]) -> str:
-        for name, text in changes.items():
-            (self.path / name).parent.mkdir(parents=True, exist_ok=True)
-            _ = (self.path / name).write_text(text, encoding="utf-8")
-        _ = self.git("add", "-A")
-        _ = self.git("commit", "-qm", "change")
-        return self.git("rev-parse", "HEAD")
-
-    def branch(self, changes: dict[str, str]) -> hook_change_judge.Change:
-        _ = self.git("checkout", "-qB", "work", "master")
-        tip = self.commit(changes)
-        _ = self.git("checkout", "-q", "master")
-        return hook_change_judge.change_for(
-            GIT, (AUTHOR, str(self.path)), ("master", tip)
-        )
-
-    def launch(self, dispatch: str, mode: str, pane: str) -> None:
-        folder = self.state / "dispatches"
-        folder.mkdir(parents=True, exist_ok=True)
-        row = {
-            "dispatch_id": dispatch,
-            "repo": str(self.path),
-            "mode": mode,
-            "pane": pane,
-        }
-        _ = (folder / f"{dispatch}.json").write_text(json.dumps(row), encoding="utf-8")
-
-    def allow(self, *repos: Path) -> None:
-        path = divisions.config_path().parent / "hook-change.toml"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        _ = path.write_text(
-            f"repos = {json.dumps([str(r) for r in repos])}\n", encoding="utf-8"
-        )
-
-    def merge_refusal(
-        self, change: hook_change_judge.Change, *, use: bool = False
-    ) -> str:
-        where = (change.dispatch, change.repo)
-        return hook_change.merge_refusal(
-            GIT, where, ("master", change.tip), self.state, use=use
-        )
 
 
 @pytest.fixture
 def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Repo:
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    for key in ("GIT_AUTHOR", "GIT_COMMITTER"):
-        monkeypatch.setenv(f"{key}_NAME", "t")
-        monkeypatch.setenv(f"{key}_EMAIL", "t@invalid")
-    root = tmp_path / "project"
-    root.mkdir()
-    made = Repo(root, divisions.state_path())
-    _ = made.git("init", "-qb", "master")
-    _ = made.commit(
-        {
-            files.CHECKER: CHECK,
-            files.PROFILE: PROFILE,
-            files.CLAUDE: settings(files.CLAUDE),
-            files.CODEX: settings(files.CODEX),
-        }
-    )
-    conf = divisions.config_path()
-    conf.parent.mkdir(parents=True, exist_ok=True)
-    _ = conf.write_text(
-        f'[divisions.practice]\nshort = "pr"\nrepos = ["{root}"]\n', encoding="utf-8"
-    )
-    made.allow(root)
-    made.launch(AUTHOR, "build", "p-author")
-    made.launch(REVIEWER, "review", "p-review")
-    return made
-
-
-def file_briefs(
-    repo: Repo,
-    change: hook_change_judge.Change,
-    weakens: list[str],
-    *,
-    decided_by: str = "",
-    verdict: str = "approve",
-    reviewer: str = REVIEWER,
-) -> tuple[str, str]:
-    where = str(repo.path)
-    decision = briefs.BriefInput(
-        "practice",
-        "Grant",
-        "\n".join([change.grant_line, *weakens]),
-        "decision",
-        repo=where,
-        run_id=decided_by,
-    )
-    line = f"hook-change-review: {verdict} {change.tip}"
-    expert = briefs.BriefInput(
-        "practice",
-        "Review",
-        "\n".join([line, *weakens]),
-        "info",
-        repo=where,
-        run_id=reviewer,
-    )
-    return briefs.add_brief(decision).id, briefs.add_brief(expert).id
-
-
-def grant(
-    repo: Repo, change: hook_change_judge.Change, *, lead: str = "p-lead"
-) -> None:
-    weakens = hook_change_judge.judge(GIT, change, change.base)
-    pair = file_briefs(repo, change, weakens)
-    _ = hook_change_review.check_review(
-        change, "practice", pair, weakens=weakens, state=repo.state
-    )
-    row: dict[str, object] = {
-        "repo": change.repo,
-        "dispatch": change.dispatch,
-        "base": change.base,
-        "tip": change.tip,
-        "decision": pair[0],
-        "expert": pair[1],
-        "lead_pane": lead,
-        "weakens": weakens,
-    }
-    hook_change.record(row, change, repo.state)
+    return make_repo(tmp_path, monkeypatch)
 
 
 def test_granted_change_passes_once_and_stays_used_after_a_reset(repo: Repo) -> None:
@@ -232,7 +94,7 @@ def test_unlisted_repo_is_untouched_but_cannot_be_granted(repo: Repo) -> None:
     repo.allow()
     assert repo.merge_refusal(change) == ""
     with pytest.raises(HookChangeError, match="not listed"):
-        _ = hook_change.check_scope(str(repo.path))
+        _ = hook_change.check_scope(GIT, str(repo.path), "master")
 
 
 def test_bad_config_and_missing_records_refuse(repo: Repo) -> None:
@@ -240,23 +102,23 @@ def test_bad_config_and_missing_records_refuse(repo: Repo) -> None:
     grant(repo, change)
     (repo.state / "dispatches" / f"{REVIEWER}.json").unlink()
     assert "refused" in repo.merge_refusal(change)
-    path = divisions.config_path().parent / "hook-change.toml"
+    path = allow_list()
     _ = path.write_text("repos = [", encoding="utf-8")
-    assert "not valid TOML" in repo.merge_refusal(change)
+    assert "cannot be read as TOML" in repo.merge_refusal(change)
 
 
 def test_standalone_repo_and_user_wide_hooks_refuse(repo: Repo) -> None:
     stranger = repo.path.parent / "stranger"
     stranger.mkdir()
-    _ = subprocess.run(["git", "init", "-q", str(stranger)], check=True)
+    _ = subprocess.run(["git", "init", "-qb", "master", str(stranger)], check=True)
     repo.allow(stranger, repo.path)
     with pytest.raises(HookChangeError, match="no division"):
-        _ = hook_change.check_scope(str(stranger))
+        _ = hook_change.check_scope(GIT, str(stranger), "master")
     home = Path.home() / ".claude"
     home.mkdir(parents=True)
     (home / "settings.json").symlink_to(repo.path / files.CLAUDE)
     with pytest.raises(HookChangeError, match="user-wide"):
-        _ = hook_change.check_scope(str(repo.path))
+        _ = hook_change.check_scope(GIT, str(repo.path), "master")
 
 
 @pytest.mark.parametrize(
@@ -272,6 +134,7 @@ def test_review_must_be_independent(
     repo: Repo, kwargs: dict[str, str], why: str
 ) -> None:
     change = repo.branch({files.CHECKER: "MODE = 2\n"})
+    repo.launch(REVIEWER, "review", "p-review", task_for(change))
     weakens = hook_change_judge.judge(GIT, change, change.base)
     pair = file_briefs(repo, change, weakens, **kwargs)
     with pytest.raises(HookChangeError, match=why):
@@ -284,7 +147,7 @@ def test_expert_in_the_author_or_lead_pane_refuses(repo: Repo) -> None:
     change = repo.branch({files.CHECKER: "MODE = 2\n"})
     grant(repo, change, lead="p-review")
     assert "expert is the lead" in repo.merge_refusal(change)
-    repo.launch(REVIEWER, "review", "p-author")
+    repo.launch(REVIEWER, "review", "p-author", task_for(change))
     assert "expert is the author" in repo.merge_refusal(change)
 
 
@@ -299,6 +162,7 @@ def test_old_briefs_expire(repo: Repo, monkeypatch: pytest.MonkeyPatch) -> None:
 def test_weakenings_are_named_in_both_briefs(repo: Repo) -> None:
     weaker = PROFILE.replace('"enforce"', '"observe"').replace("true", "false")
     change = repo.branch({files.PROFILE: weaker})
+    repo.launch(REVIEWER, "review", "p-review", task_for(change))
     weakens = hook_change_judge.judge(GIT, change, change.base)
     assert weakens == [
         "hook-change-weakens: mode goes from enforce to observe",
@@ -351,26 +215,28 @@ def test_only_the_division_lead_may_grant(
     repo: Repo, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     change = repo.branch({files.CHECKER: "MODE = 2\n"})
+    repo.launch(REVIEWER, "review", "p-review", task_for(change))
     records = {AUTHOR: (str(repo.path), str(repo.path), "work", files.GRANTABLE)}
     monkeypatch.setattr(hook_change_cli, "_record", records.__getitem__)
     pair = file_briefs(repo, change, hook_change_judge.judge(GIT, change, change.base))
     target = f"{AUTHOR}@{change.base}..{change.tip}"
     agents = {"name": "", "label": ""}
+    herdr = herdr_with_caller_in("p-lead")
     monkeypatch.setattr(divisions, "live_agents", lambda _h: [])
     monkeypatch.setattr(divisions, "pane_agent_name", lambda *_a: agents["name"])
     monkeypatch.setattr(divisions, "live_workspace_label", lambda *_a: agents["label"])
     monkeypatch.setenv("HERDR_PANE_ID", "p-lead")
     monkeypatch.setenv("HERDR_WORKSPACE_ID", "w1")
     with pytest.raises(HookChangeError, match="division lead"):
-        _ = hook_change_cli.grant(target, pair, GIT)  # an independent session
+        _ = hook_change_cli.grant(target, pair, herdr)  # an independent session
     lead = divisions.load_divisions()["practice"]
     agents["name"] = divisions.agent_name(lead)
     agents["label"] = divisions.leader_workspace_labels(lead)[0]
     monkeypatch.setenv("AGENT_OPS_DISPATCH_ID", REVIEWER)
     with pytest.raises(HookChangeError, match="worker sessions"):
-        _ = hook_change_cli.grant(target, pair, GIT)
+        _ = hook_change_cli.grant(target, pair, herdr)
     monkeypatch.delenv("AGENT_OPS_DISPATCH_ID")
-    assert hook_change_cli.grant(target, pair, GIT).startswith("granted")
+    assert hook_change_cli.grant(target, pair, herdr).startswith("granted")
     assert repo.merge_refusal(change) == ""
 
 

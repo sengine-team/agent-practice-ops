@@ -23,6 +23,14 @@ CODEX = ".codex/hooks.json"
 GRANTABLE = (CHECKER, PROFILE, CLAUDE, CODEX)
 _EVENTS = ("PreToolUse", "Stop", "SubagentStop")
 _MATCHER = "Bash|Edit|Write|write|search_replace|apply_patch"
+# Hook and permission files, and the folders themselves, that no grant covers.
+_HOOK_SOURCE = re.compile(
+    r"/(\.claude|\.codex|\.grok|agent_verify)$"
+    r"|/\.(claude|codex|grok)/hooks(/|$)"
+    r"|/\.claude/settings[^/]*$"
+    r"|/\.codex/config\.toml$"
+    r"|/hooks\.json$"
+)
 # Any launcher of the checker, so that an older agent-verify group can be replaced.
 _LAUNCHER = re.compile(
     r"""bash -c '(cd "\$\{CLAUDE_PROJECT_DIR:\?\}" && )?cd "\$\(git rev-parse """
@@ -40,6 +48,14 @@ class HookChangeError(ValueError):
 
 def is_table(value: object) -> TypeGuard[dict[str, object]]:
     return isinstance(value, dict)
+
+
+def other_source(path: str) -> bool:
+    """Whether ``path``, in any case, is a hook file that no grant covers."""
+    if path in GRANTABLE:
+        return False
+    folded = path.casefold()
+    return folded in GRANTABLE or _HOOK_SOURCE.search(f"/{folded}") is not None
 
 
 def command_for(path: str, branch: str) -> str:

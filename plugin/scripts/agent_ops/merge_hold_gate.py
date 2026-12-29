@@ -123,14 +123,19 @@ def refusal_for(
     return (
         held
         or receipt_refusal(keys[0], repo, diff, git)
-        or _hook_refusal(keys[0], repo, diff, git, state_dir)
+        or _hook_refusal(keys[0], (repo, diff), git, state_dir=state_dir)
     )
 
 
 def _hook_refusal(
-    key: str, repo: str, diff: tuple[str, str], git: Runner, state_dir: Path | None
+    key: str,
+    where: tuple[str, tuple[str, str]],
+    git: Runner,
+    *,
+    state_dir: Path | None,
 ) -> Hold | None:
     """A refusal no lead can release, checked again each time and never stored."""
+    repo, diff = where
     why = hook_change.merge_refusal(git, (key, repo), diff, state_dir)
     if not why:
         return None

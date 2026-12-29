@@ -59,15 +59,25 @@ def _changed(git: Runner, change: Change) -> list[str]:
     return [name for name in out.split("\0") if name]
 
 
+def profile_hook_paths(git: Runner, repo: str, commit: str) -> list[str]:
+    """The ``deny.hook_paths`` of the profile committed at ``commit``."""
+    text = _show(git, repo, commit, files.PROFILE)
+    if text is None:
+        return []
+    deny = tomllib.loads(text).get("deny", {})
+    return [str(p) for p in deny.get("hook_paths", [])]
+
+
+def forbidden(git: Runner, change: Change) -> list[str]:
+    """The changed hook files that no grant covers."""
+    return [path for path in _changed(git, change) if files.other_source(path)]
+
+
 def protected(git: Runner, change: Change, target: str) -> list[str]:
     """The changed paths that need a grant, or none when there is no checker yet."""
     if _show(git, change.repo, target, files.CHECKER) is None:
         return []
-    text = _show(git, change.repo, target, files.PROFILE)
-    extra: list[str] = []
-    if text is not None:
-        deny = tomllib.loads(text).get("deny", {})
-        extra = [str(p) for p in deny.get("hook_paths", [])]
+    extra = profile_hook_paths(git, change.repo, target)
     return [
         path
         for path in _changed(git, change)
@@ -76,13 +86,11 @@ def protected(git: Runner, change: Change, target: str) -> list[str]:
     ]
 
 
-def _other_hook_source(path: str) -> bool:
-    name = path.rsplit("/", 1)[-1]
-    return (
-        name == "hooks.json"
-        or ".grok/hooks/" in f"/{path}"
-        or (name.startswith("settings") and f"/{path}".endswith(f"/.claude/{name}"))
-    ) and path not in files.GRANTABLE
+def hook_files(git: Runner, change: Change, target: str) -> list[str]:
+    """Every changed hook file, whether or not a grant could cover it."""
+    named = [p for p in _changed(git, change) if p in files.GRANTABLE]
+    found = [*forbidden(git, change), *named, *protected(git, change, target)]
+    return list(dict.fromkeys(found))
 
 
 def _check_file(git: Runner, change: Change, path: str, branch: str) -> list[str]:
@@ -110,10 +118,11 @@ def _check_entry(git: Runner, change: Change, path: str, target: str) -> None:
 def judge(git: Runner, change: Change, target: str) -> list[str]:
     """Check the content of a change and return its weakening lines."""
     paths = protected(git, change, target)
+    if other := forbidden(git, change):
+        raise HookChangeError(f"not grantable: {', '.join(other)}")
     if not paths:
         raise HookChangeError("the commits change no hook file")
     wrong = [p for p in paths if p not in files.GRANTABLE]
-    wrong += [p for p in _changed(git, change) if _other_hook_source(p)]
     if wrong:
         raise HookChangeError(f"not grantable: {', '.join(wrong)}")
     profile = _show(git, change.repo, change.tip, files.PROFILE)

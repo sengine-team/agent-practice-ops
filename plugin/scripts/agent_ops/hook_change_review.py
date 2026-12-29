@@ -37,6 +37,15 @@ def launch(dispatch: str, state: Path, repo: str, mode: str) -> JsonObject:
     return row
 
 
+def require_launched_for(reviewer: JsonObject, tip: str) -> None:
+    """Refuse a review dispatch whose task does not name this exact commit."""
+    if f"hook-change-review:{tip}" not in str(reviewer.get("task", "")).split():
+        raise HookChangeError(
+            f"the review dispatch was not launched to review {tip}; its task needs "
+            f"hook-change-review:{tip}"
+        )
+
+
 @dataclass(frozen=True)
 class Review:
     """Who reviewed and granted, from the two briefs and the launch records."""
@@ -90,6 +99,11 @@ def check_review(
         raise HookChangeError(f"{decision.id} is not from division {division}")
     author = launch(change.dispatch, state, change.repo, "build")
     reviewer = launch(expert.run_id, state, change.repo, "review")
+    if expert.filed_by != expert.run_id:
+        raise HookChangeError(f"{expert.id} was not filed by the review dispatch")
+    if expert.entries:
+        raise HookChangeError(f"{expert.id} was refiled; file a new review")
+    require_launched_for(reviewer, change.tip)
     if expert.run_id == change.dispatch or reviewer.get("pane") == author.get("pane"):
         raise HookChangeError("the expert is the author")
     if decision.run_id in {change.dispatch, expert.run_id}:

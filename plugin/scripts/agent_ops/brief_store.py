@@ -83,6 +83,7 @@ def _created(item: BriefInput, moment: float) -> Brief:
         key=item.key,
         source_division=item.source_division,
         backfill=item.backfill,
+        filed_by=item.filed_by,
         work=item.work,
         handoff_id=item.handoff_id,
         id=divisions.make_id("b", moment),

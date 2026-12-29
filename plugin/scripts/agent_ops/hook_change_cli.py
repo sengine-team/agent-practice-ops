@@ -9,13 +9,18 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
 
-from agent_ops import divisions, hook_change
+from agent_ops import briefs, divisions, hook_change
 from agent_ops import hook_change_files as files
 from agent_ops.commands import make_runner
 from agent_ops.dispatch_worktree_store import load_worktrees, state_root
+from agent_ops.hook_change_caller import in_pane
 from agent_ops.hook_change_files import HookChangeError
 from agent_ops.hook_change_judge import Change, change_for, judge
-from agent_ops.hook_change_review import check_review, launch
+from agent_ops.hook_change_review import (
+    check_review,
+    launch,
+    require_launched_for,
+)
 
 if TYPE_CHECKING:
     import argparse
@@ -48,6 +53,15 @@ def register(commands: _Commands) -> None:
     _ = stage_cmd.add_argument("--message", required=True)
     show_cmd = sub.add_parser("show", help="print the lines a review must quote")
     _ = show_cmd.add_argument("dispatch")
+    review_cmd = sub.add_parser("review", help="the review dispatch's own verdict")
+    _ = review_cmd.add_argument("dispatch", help="the build dispatch under review")
+    verdict = review_cmd.add_mutually_exclusive_group(required=True)
+    _ = verdict.add_argument(
+        "--approve", action="store_const", const="approve", dest="verdict"
+    )
+    _ = verdict.add_argument(
+        "--reject", action="store_const", const="reject", dest="verdict"
+    )
     grant_cmd = sub.add_parser("grant", help="record a lead's grant for one commit")
     _ = grant_cmd.add_argument(
         "--target", required=True, help="<dispatch>@<base>..<tip>"
@@ -99,10 +113,10 @@ def stage(chosen: Mapping[str, str], message: str, cwd: Path) -> str:
         raise HookChangeError("run this from the dispatch worktree, on its own branch")
     if not set(files.GRANTABLE) <= set(write_paths):
         raise HookChangeError("the dispatch was not started with --hook-change")
-    _ = hook_change.check_scope(repo)
     _ = launch(dispatch, divisions.state_path(), repo, "build")
     contents = _scratch(chosen, tree)
     head = _git(git, *at, "rev-parse", "HEAD")
+    _ = hook_change.check_scope(git, repo, head)
     with tempfile.TemporaryDirectory(prefix="hook-change-") as folder:
         index = make_runner("git", env={"GIT_INDEX_FILE": str(Path(folder) / "index")})
         _ = _git(index, *at, "read-tree", head)
@@ -163,11 +177,36 @@ def show(dispatch: str) -> str:
             "decision brief lines:",
             change.grant_line,
             *weakens,
-            "review brief lines (or reject instead of approve):",
-            f"hook-change-review: approve {change.tip}",
-            *weakens,
+            "review dispatch task must contain:",
+            f"hook-change-review:{change.tip}",
+            "which then runs:",
+            f"agent-ops hook-change review {dispatch} --approve (or --reject)",
         ]
     )
+
+
+def review(dispatch: str, verdict: str, herdr: Runner) -> str:
+    """File the review dispatch's own verdict, which no one else can file."""
+    own = os.environ.get("AGENT_OPS_DISPATCH_ID", "")
+    git = make_runner("git")
+    change = _current(git, dispatch)
+    state = divisions.state_path()
+    record = launch(own, state, change.repo, "review")
+    require_launched_for(record, change.tip)
+    if not in_pane(herdr, str(record["pane"])):
+        raise HookChangeError("this is not running in the pane of that review dispatch")
+    division = hook_change.check_scope(git, change.repo, change.base)
+    weakens = judge(git, change, change.base) if verdict == "approve" else []
+    item = briefs.BriefInput(
+        division,
+        f"Hook change review: {verdict}",
+        "\n".join([f"hook-change-review: {verdict} {change.tip}", *weakens]),
+        "info",
+        repo=change.repo,
+        run_id=own,
+        filed_by=own,
+    )
+    return f"filed {briefs.add_brief(item).id}"
 
 
 def _require_lead(division: str, herdr: Runner) -> str:
@@ -182,6 +221,7 @@ def _require_lead(division: str, herdr: Runner) -> str:
         and workspace
         and divisions.pane_agent_name(divisions.live_agents(herdr), pane, workspace)
         == divisions.agent_name(owner)
+        and in_pane(herdr, pane)
         and divisions.live_workspace_label(herdr, workspace)
         in divisions.leader_workspace_labels(owner)
     ):
@@ -198,7 +238,7 @@ def grant(target: str, pair: tuple[str, str], herdr: Runner) -> str:
     change = _current(git, match["dispatch"])
     if (change.base, change.tip) != (match["base"], match["tip"]):
         raise HookChangeError(f"the branch is now {change.grant_line}")
-    division = hook_change.check_scope(change.repo)
+    division = hook_change.check_scope(git, change.repo, change.base)
     lead = _require_lead(division, herdr)
     weakens = judge(git, change, change.base)
     state = divisions.state_path()
@@ -231,6 +271,9 @@ def cmd_args(args: argparse.Namespace) -> int:
             text = stage(chosen, values["message"], Path.cwd())
         elif values["hook_cmd"] == "show":
             text = show(values["dispatch"])
+        elif values["hook_cmd"] == "review":
+            herdr = make_runner("herdr")
+            text = review(values["dispatch"], values["verdict"], herdr)
         else:
             pair = values["decision"], values["expert"]
             text = grant(values["target"], pair, make_runner("herdr"))

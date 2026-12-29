@@ -44,6 +44,7 @@ class BriefInput:
     key: str = ""
     source_division: str = ""
     backfill: bool = False
+    filed_by: str = ""
 
 
 @dataclass(frozen=True)
@@ -68,6 +69,7 @@ class Brief:
     key: str = ""
     source_division: str = ""
     backfill: bool = False
+    filed_by: str = ""
 
     @property
     def status(self) -> str:
@@ -162,6 +164,7 @@ class Brief:
                 else {}
             ),
             **({"backfill": True} if self.backfill else {}),
+            **({"filed_by": self.filed_by} if self.filed_by else {}),
             **({"work": self.work} if self.work else {}),
             **({"handoff_id": self.handoff_id} if self.handoff_id else {}),
         }
@@ -212,6 +215,7 @@ def brief_from_json(raw: JsonObject) -> Brief | None:
         key=str(raw.get("key", "")),
         source_division=str(raw.get("source_division", "")),
         backfill=raw.get("backfill") is True,
+        filed_by=str(raw.get("filed_by", "")),
         work=str(raw.get("work", "")),
         handoff_id=str(raw.get("handoff_id", "")),
     )

@@ -8901,11 +8901,16 @@ paths = [
     "plugin/scripts/agent_ops/hook_change.py",
     "plugin/scripts/agent_ops/hook_change_files.py",
     "plugin/scripts/agent_ops/hook_change_judge.py",
+    "plugin/scripts/agent_ops/hook_change_list.py",
     "plugin/scripts/agent_ops/hook_change_profile.py",
     "plugin/scripts/agent_ops/hook_change_review.py",
 ]
-tests = ["plugin/tests/test_hook_change.py"]
-budget_lines = 476
+tests = [
+    "plugin/tests/_hook_change_helpers.py",
+    "plugin/tests/test_hook_change.py",
+    "plugin/tests/test_hook_change_gate.py",
+]
+budget_lines = 685
 reason = "New code for the reviewed hook change route, kept out of the full grant and merge modules. None of it is moved from another charter."
 owns = "Judging, granting and using up one reviewed project hook change."
 capabilities = []
@@ -8927,15 +8932,22 @@ public = [
     "plugin/scripts/agent_ops/hook_change.py",
     "plugin/scripts/agent_ops/hook_change_files.py",
     "plugin/scripts/agent_ops/hook_change_judge.py",
+    "plugin/scripts/agent_ops/hook_change_list.py",
     "plugin/scripts/agent_ops/hook_change_profile.py",
     "plugin/scripts/agent_ops/hook_change_review.py",
 ]
 
 [[module]]
 name = "agent_ops.hook_change_cli"
-paths = ["plugin/scripts/agent_ops/hook_change_cli.py"]
-tests = ["plugin/tests/test_hook_change.py"]
-budget_lines = 235
+paths = [
+    "plugin/scripts/agent_ops/hook_change_caller.py",
+    "plugin/scripts/agent_ops/hook_change_cli.py",
+]
+tests = [
+    "plugin/tests/test_hook_change.py",
+    "plugin/tests/test_hook_change_gate.py",
+]
+budget_lines = 318
 reason = "New code for the reviewed hook change route, kept out of the full grant and merge modules. None of it is moved from another charter."
 owns = "The hook-change stage, show and grant commands."
 capabilities = []
