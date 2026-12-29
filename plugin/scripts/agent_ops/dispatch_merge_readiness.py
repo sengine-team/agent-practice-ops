@@ -3,16 +3,15 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs
+from agent_ops import briefs, clean_caches
 from agent_ops.dispatch_worktree_churn import diff_paths
 from agent_ops.dispatch_worktree_store import state_root, worker_reports
 from agent_ops.jsontypes import is_list, loads_object
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from agent_ops.commands import Runner
     from agent_ops.dispatch_worktree_store import DispatchWorktree, IntegrateResult
 
@@ -122,3 +121,21 @@ def commit_refusal(
     else:
         detail = f"gate brief {head.id} records no commit SHA"
     return rec.result("pending", detail, brief_id=head.id)
+
+
+def ignored_refusal(rec: DispatchWorktree, git_run: Runner) -> str:
+    """Why removal would destroy an ignored file that is not a cache; else empty."""
+    tree = Path(rec.worktree)
+    if not tree.is_dir():
+        return ""
+    listed = git_run(
+        ["-C", rec.worktree, "ls-files", "-oi", "--exclude-standard", "-z"]
+    )
+    if listed.returncode != 0:
+        return f"its ignored files could not be listed ({listed.stderr.strip()})"
+    is_cache = clean_caches.checker(tree)
+    found = [n for n in listed.stdout.split("\0") if n and not is_cache(Path(n))]
+    if not found:
+        return ""
+    names = ", ".join(found[:5])
+    return f"removal would delete {len(found)} ignored file(s), including {names}"

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import briefs, token_usage, verification_gates
 from agent_ops import dispatch_worktree_store as _store
+from agent_ops.dispatch_merge_readiness import ignored_refusal
 from agent_ops.dispatch_worktree_plan import plan_claims
 from agent_ops.dispatch_worktree_readiness import (
     is_tracked_clean,
@@ -124,7 +125,9 @@ def keeps_nested_tree(rec: DispatchWorktree, state_dir: Path | None) -> bool:
 
 
 def removal_refusal(rec: DispatchWorktree, ref: str, git_run: Runner) -> str:
-    """Remove the worktree without force; return git's reason when it stays."""
+    """Remove the worktree without force; say why when it stays."""
+    if why := ignored_refusal(rec, git_run):
+        return why
     done = git_run(["-C", rec.repo, "worktree", "remove", rec.worktree])
     if done.returncode == 0:
         return ""

@@ -5690,6 +5690,7 @@ may_import = [
     "agent_ops.brief_records",
     "agent_ops.briefs",
     "agent_ops.claims",
+    "agent_ops.clean_caches",
     "agent_ops.commands",
     "agent_ops.dispatch_churn",
     "agent_ops.dispatch_registry",
@@ -8842,6 +8843,7 @@ capabilities = []
 may_import = []
 consumers = [
     "agent_ops.clean_ignored",
+    "agent_ops.worktree_records",
 ]
 
 [[module]]
