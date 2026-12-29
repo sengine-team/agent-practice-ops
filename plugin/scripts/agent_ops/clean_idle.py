@@ -88,6 +88,14 @@ def dispatch_id_for_pane(
     )
 
 
+def dispatch_for_pane(
+    ctx: IdleContext, pane: JsonObject, ag: JsonObject | None
+) -> tuple[str, dispatch_worktree.DispatchWorktree | None]:
+    """Return a worker pane's dispatch ID and worktree record."""
+    did = dispatch_id_for_pane(ctx, pane, ag)
+    return did, dispatch_record_for_pane(ctx, pane, ag, launch_id=did)
+
+
 def _has_deleted_worktree(
     cwds: Sequence[str], rec: dispatch_worktree.DispatchWorktree | None
 ) -> bool:

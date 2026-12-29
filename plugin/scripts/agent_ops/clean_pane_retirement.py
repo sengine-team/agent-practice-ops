@@ -101,8 +101,7 @@ def _close(sweep: _Sweep, row: JsonObject, brief: str) -> bool:
     """Close the pane when every check passes; False keeps the original hold."""
     ctx, pid = sweep.env.idle_ctx, field(row, "pane_id")
     agent = sweep.env.agents_by_pane.get(pid)
-    did = clean_idle.dispatch_id_for_pane(ctx, row, agent)
-    record = clean_idle.dispatch_record_for_pane(ctx, row, agent, launch_id=did)
+    did, record = clean_idle.dispatch_for_pane(ctx, row, agent)
     did = record.dispatch_id if record else did
     if agent is None or clean_receipt.waiting_briefs(ctx.state_dir).get(did) != brief:
         return False

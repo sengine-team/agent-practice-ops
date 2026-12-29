@@ -43,8 +43,7 @@ def refusal(
     if sweep.opts.force or sweep.env.machine:
         return ""
     ctx, git = sweep.env.idle_ctx, sweep.env.hold.git
-    did = clean_idle.dispatch_id_for_pane(ctx, row, agent)
-    rec = clean_idle.dispatch_record_for_pane(ctx, row, agent, launch_id=did)
+    _, rec = clean_idle.dispatch_for_pane(ctx, row, agent)
     if rec and (issue := _dispatch_reason(sweep, rec, field(row, "pane_id"))):
         return issue
     cwds = clean_idle.pane_cwds(row, agent)

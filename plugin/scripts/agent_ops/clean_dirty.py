@@ -79,8 +79,7 @@ def _inspect(
 ) -> None:
     (row, agent), (loaded, closing) = pane, context
     git, env = sweep.env.hold.git, sweep.env
-    did = clean_idle.dispatch_id_for_pane(env.idle_ctx, row, agent)
-    rec = clean_idle.dispatch_record_for_pane(env.idle_ctx, row, agent, launch_id=did)
+    did, rec = clean_idle.dispatch_for_pane(env.idle_ctx, row, agent)
     cwds = env.hold.cwd_filter(rec, did, clean_idle.pane_cwds(row, agent))
     for cwd in dict.fromkeys(cwds):
         hit = live_run_target(cwd, env.idle_ctx.live_runs)

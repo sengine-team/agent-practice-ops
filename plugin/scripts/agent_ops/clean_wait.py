@@ -146,8 +146,7 @@ def stale_disposition(sweep: Sweep, row: JsonObject, agent: JsonObject) -> str:
     ):
         return ""
     ctx = env.idle_ctx
-    did = clean_idle.dispatch_id_for_pane(ctx, row, agent)
-    rec = clean_idle.dispatch_record_for_pane(ctx, row, agent, launch_id=did)
+    did, rec = clean_idle.dispatch_for_pane(ctx, row, agent)
     if (
         rec is None
         or rec.agent != _field(agent, "name")

@@ -164,8 +164,7 @@ def _held(sweep: Sweep, row: JsonObject, agent: JsonObject | None, status: str) 
     if reason := live_run_hold_reason(ctx, env.hold.git, row, agent, env.run_panes):
         sweep.acc.hold.hold_pane(key, reason)
         return True
-    did = clean_idle.dispatch_id_for_pane(ctx, row, agent)
-    rec = clean_idle.dispatch_record_for_pane(ctx, row, agent, launch_id=did)
+    did, rec = clean_idle.dispatch_for_pane(ctx, row, agent)
     if not clean_hold.is_auto_reapable(env.hold, rec, did):
         if _receipt_held(sweep, row, agent, (rec, did), status):
             return True
@@ -216,8 +215,7 @@ def _idle_like(
     sweep: Sweep, row: JsonObject, ag: JsonObject | None, status: str
 ) -> bool:
     ctx = sweep.env.idle_ctx
-    did = clean_idle.dispatch_id_for_pane(ctx, row, ag)
-    rec = clean_idle.dispatch_record_for_pane(ctx, row, ag, launch_id=did)
+    _, rec = clean_idle.dispatch_for_pane(ctx, row, ag)
     ended = clean_idle.has_deleted_worktree(row, ag, rec)
     ended = ended or getattr(rec, "status", "") in {"merged", "reaped", "failed"}
     tag = {"idle": "i", "unknown": "u"}.get(status, status)
