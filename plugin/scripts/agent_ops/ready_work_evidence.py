@@ -146,43 +146,47 @@ def _classify_deferral(
     return ("wait", "", 0.0)
 
 
-def deferrals(division: str, root: Path, *, moment: float = 0.0) -> Deferrals:
-    """A decision may defer only named items while the cited record stays open."""
-    waiting: set[str] = set()
-    edges: dict[str, list[str]] = defaultdict(list)
-    dependents: set[str] = set()
-    retry: dict[str, float] = {}
-    resolved: dict[str, float] = {}
-    rows = briefs.list_briefs(division, state_dir=root, include_resolved=True)
-    records = [b for b in rows if b.division == division]
-    lines = _decisions(records)
-    reasons = {f[1] for b, f in lines if b.resolved is None}
-    evidence = _sources(records, reasons, root, division)
-    kinds = ("handoff ", "blocker ", "brief ", "plan ", "garden fixes for ")
-    lines = [(b, f) for b, f in lines if f[3].startswith(kinds)]
-    newest, confirmed = _replacements(division, root, lines)
-    ended: dict[str, list[tuple[str, float, bool]]] = defaultdict(list)
-    for brief, fields in lines:
+@dataclass
+class _Tally:
+    """What the defer lines of one division add up to."""
+
+    waiting: set[str] = field(default_factory=set[str])
+    edges: dict[str, list[str]] = field(
+        default_factory=lambda: defaultdict[str, list[str]](list)
+    )
+    dependents: set[str] = field(default_factory=set[str])
+    retry: dict[str, float] = field(default_factory=dict[str, float])
+    resolved: dict[str, float] = field(default_factory=dict[str, float])
+    ended: dict[str, list[tuple[str, float, bool]]] = field(
+        default_factory=lambda: defaultdict[str, list[tuple[str, float, bool]]](list)
+    )
+
+    def retry_at(self, item: str, ts: float) -> None:
+        self.retry[item] = max(self.retry.get(item, 0), ts)
+
+    def add(
+        self,
+        brief: briefs.Brief,
+        fields: list[str],
+        evidence: ReadySources,
+        confirmed: bool,
+        moment: float,
+    ) -> None:
         item = fields[3]
-        if _replaced(brief, item, newest):
-            if brief.resolved is None:
-                ended[brief.id].append((item, newest[item], True))
-            continue
         kind, src, ts = _classify_deferral(brief, fields, evidence)
         if not confirmed and brief.is_ready_work and kind != "retry":
             # Like other unreadable evidence, it neither holds work nor closes.
-            kind, ts = "retry", brief.created
-            retry[item] = max(retry.get(item, 0), ts)
-            continue
+            self.retry_at(item, brief.created)
+            return
         if kind == "wait":
-            waiting.add(item)
-            continue
-        retry[item] = max(retry.get(item, 0), ts)
+            self.waiting.add(item)
+            return
+        self.retry_at(item, ts)
         if kind == "edge":
-            edges[src].append(item)
-            dependents.add(item)
+            self.edges[src].append(item)
+            self.dependents.add(item)
         elif brief.resolved is not None:
-            resolved[item] = max(resolved.get(item, 0), brief.resolved)
+            self.resolved[item] = max(self.resolved.get(item, 0), brief.resolved)
         elif fields[1] in evidence.active:
             reason, ref = fields[1:3]
             vanished = all(
@@ -191,13 +195,34 @@ def deferrals(division: str, root: Path, *, moment: float = 0.0) -> Deferrals:
                     ref not in evidence.retired.get(reason, {}),
                 )
             )
-            ended[brief.id].append((item, max(ts, moment) if vanished else ts, False))
-    _retire_dispositions(records, ended, root, moment, (retry, resolved))
-    cyclic = _propagate(edges, waiting, dependents)
-    for item in waiting:
+            stamp = max(ts, moment) if vanished else ts
+            self.ended[brief.id].append((item, stamp, False))
+
+
+def deferrals(division: str, root: Path, *, moment: float = 0.0) -> Deferrals:
+    """A decision may defer only named items while the cited record stays open."""
+    rows = briefs.list_briefs(division, state_dir=root, include_resolved=True)
+    records = [b for b in rows if b.division == division]
+    lines = _decisions(records)
+    reasons = {f[1] for b, f in lines if b.resolved is None}
+    evidence = _sources(records, reasons, root, division)
+    kinds = ("handoff ", "blocker ", "brief ", "plan ", "garden fixes for ")
+    lines = [(b, f) for b, f in lines if f[3].startswith(kinds)]
+    newest, confirmed = _replacements(division, root, lines)
+    tally = _Tally()
+    for brief, fields in lines:
+        item = fields[3]
+        if not _replaced(brief, item, newest):
+            tally.add(brief, fields, evidence, confirmed, moment)
+        elif brief.resolved is None:
+            tally.ended[brief.id].append((item, newest[item], True))
+    retry, resolved = tally.retry, tally.resolved
+    _retire_dispositions(records, tally.ended, root, moment, (retry, resolved))
+    cyclic = _propagate(tally.edges, tally.waiting, tally.dependents)
+    for item in tally.waiting:
         retry.pop(item, None)
         resolved.pop(item, None)
-    return Deferrals(frozenset(waiting), retry, cyclic, resolved)
+    return Deferrals(frozenset(tally.waiting), retry, cyclic, resolved)
 
 
 def _retire_dispositions(
