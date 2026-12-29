@@ -21,7 +21,6 @@ from .store import (
     FindingRecord,
     RepoState,
     StateRejected,
-    dump_state,
     empty_state,
     file_lock,
     load_state,
@@ -180,11 +179,6 @@ def dumps_reports(reports: Sequence[RepoReport]) -> str:
     """Encode run reports as JSON."""
     payload = {"repos": [_repo_payload(report) for report in reports]}
     return json.dumps(payload, indent=1, sort_keys=True) + "\n"
-
-
-def dumps_status(state: RepoState) -> str:
-    """Encode stored state as JSON."""
-    return dump_state(state)
 
 
 def _evaluate(

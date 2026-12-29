@@ -193,8 +193,3 @@ class GitHub:
 def _github_url(url: str) -> bool:
     parsed = urlparse(url)
     return parsed.scheme == "https" and parsed.netloc == "api.github.com"
-
-
-def github_headers(token: str | None) -> Mapping[str, str]:
-    """Expose header construction for tests that inspect credentials stay off URLs."""
-    return _headers(token)

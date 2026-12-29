@@ -16,11 +16,11 @@ from .service import (
     acknowledge,
     config_files,
     dumps_reports,
-    dumps_status,
     load_config_file,
     read_status,
     run_repo,
 )
+from .store import dump_state
 
 if TYPE_CHECKING:
     import argparse
@@ -125,7 +125,7 @@ def _status(args: argparse.Namespace, *, roots: Roots) -> int:
     if not bool(getattr(args, "json_out", False)):
         raise ValueError("maintenance status needs --json")
     repo = _repo(args)
-    sys.stdout.write(dumps_status(read_status(repo, roots=roots)))
+    sys.stdout.write(dump_state(read_status(repo, roots=roots)))
     return 0
 
 
