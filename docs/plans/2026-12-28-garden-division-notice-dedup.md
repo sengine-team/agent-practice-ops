@@ -49,28 +49,39 @@ behavior the tests require, so the plan splits the file.
 Moving those functions alone leaves `garden_obsolete.py` at 51, still one over the limit.
 Two small changes bring it to 47, a margin of 3. Both are described in the steps below.
 
-## Behavior that must not change
+## Behavior after the split and its review fixes
 
-The split is a move. Every rule below comes from `b-20261228-2203-1955` and the review fixes
-in `45d82fd`, and each stays exactly as written there:
+The split started as a move of `45d82fd`. An independent review of the split (`853d45e`) found
+lost and repeated notices, and the rules below include the fixes.
 
 - A division is told only of a new finding identity or a rising Sprawl fail count. A rise is
   stated with its delta, for example `se-llm: sprawl fails 669->672 (+3)`.
-- Warning-only changes, `xN` occurrence counters and falling fail counts update the record
-  without a notice.
-- Identity blanks only whole-number tokens and `xN` counters, so names such as `x-c1` and
-  `x-c2` stay distinct.
+- Warning-only changes, counter changes and falling fail counts update the record without a
+  notice.
+- Identity blanks only the fields detectors count with: `xN` occurrences, decision ages,
+  unpushed commit counts, archive totals, stall seconds, loop-health and cache figures and
+  similar, listed in `_COUNTERS`. Other numbers, such as a PR number, stay distinct. A new
+  detector with a counter needs a pattern there.
+- Repositories with the same directory name share one Sprawl identity, and their fail counts
+  are summed. While one of them is unavailable, the stored total does not fall.
+- A repository this scan checked and found clean loses its stored fail count, so a later fail
+  is new. A check that timed out or was unavailable keeps the count.
 - The notice key is `garden-div:<division>:<generation>:<digest>`. It has no day, so
-  unchanged findings do not re-send at midnight. The per-division generation rises with each
-  sent notice, so the same rise after a fall is sent again, while a retry reuses its key.
-- The record lock is held across compare, queue and store.
+  unchanged findings do not re-send at midnight. The generation rises with every queued
+  notice, while a retry reuses its key. A missing or damaged record restarts the generation
+  from the clock in epoch seconds, so it cannot match an older key.
+- Lock order: the `unpushed-told.lock` file first, then `division-findings.lock`. Both are held
+  across compare, queue and store, and `unpushed-told` is reloaded under its lock.
 - A failed queue keeps the old record for new identities and risen counts, so the next run
   retries.
-- An identity unseen for 7 days (`FORGET_AFTER = 7 * 86400`) is forgotten. A partial scan,
-  such as a timed-out repository check, keeps its baseline until then.
+- An identity unseen for 7 days (`FORGET_AFTER = 7 * 86400`) is forgotten and is no longer
+  compared. A partial scan keeps its baseline until then.
 - An unpushed row its recipient has not had is sent even when the finding was seen before.
-- The record stays at `<state>/garden/division-findings.json` with the same JSON shape, so a
-  record written by `45d82fd` loads after the split.
+- The record stays at `<state>/garden/division-findings.json` with the same JSON shape. A
+  record with a damaged row is now discarded whole.
+
+The oversee digest in `garden.py` still reads `unpushed-told` outside the lock, so two
+overlapping runs can both alert oversee. `garden.py` is outside this plan's files.
 
 No warn-growth threshold is added, as `b-20261228-2203-1955` recommended. No live install is
 part of this plan.
@@ -194,7 +205,7 @@ Insert this block immediately before `[[module]]` / `name = "agent_ops.garden_sp
 name = "agent_ops.garden_division_findings"
 paths = ["plugin/scripts/agent_ops/garden_division_findings.py"]
 tests = ["plugin/tests/test_garden_division_notice.py"]
-budget_lines = 408
+budget_lines = 776
 reason = "Finding identity and the durable division record do not fit garden_obsolete under the file-complexity limit; budget is the measured size, source plus tests, plus 15%."
 owns = "Per-division Garden finding identities, last Sprawl fail counts and notice generation, stored in garden/division-findings.json."
 capabilities = []
@@ -219,10 +230,12 @@ If listing the test under `agent_ops.garden` pushes that module over its `budget
 1851, stop and ask the lead for a grant in the same approval as the digest below. Do not
 drop the test from either module to fit.
 
-`budget_lines = 408` is the measured 152 source lines plus 202 test lines, times 1.15,
-rounded up. If the implemented file sizes differ, recompute with the same rule. `paths.py`
-belongs to `agent_ops.runtime_paths` and `divisions.py` to `agent_ops.divisions`, which is why
-those two are the only imports.
+`budget_lines = 776` is the measured 221 source lines plus 453 test lines after the review
+fixes, times 1.15, rounded up. `paths.py` belongs to `agent_ops.runtime_paths` and
+`divisions.py` to `agent_ops.divisions`, which is why those two are the only imports.
+
+The numbered steps above describe the original move. The review fixes then changed the moved
+code and its tests, as listed under the behavior section.
 
 ## Files the implementer edits
 
