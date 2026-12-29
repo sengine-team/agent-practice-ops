@@ -71,24 +71,6 @@ def current_handoff_ready(
     return started is not None and handoff_ready(slug, started, state_dir=state_dir)
 
 
-def leader_handoff_ready(agent: str, *, state_dir: Path | None = None) -> bool:
-    """Resolve a standing leader's session label from its canonical agent name."""
-    if agent == "oversee":
-        return current_handoff_ready(agent, "oversee", state_dir=state_dir)
-    if not agent.startswith("ovr-"):
-        return False
-    div = next(
-        (
-            d
-            for d in divisions.load_divisions().values()
-            if divisions.agent_name(d) == agent
-        ),
-        None,
-    )
-    label = divisions.workspace_label(div.tag if div is not None else agent[4:])
-    return current_handoff_ready(agent, label, state_dir=state_dir)
-
-
 def archive_handoff(slug: str, *, state_dir: Path | None = None) -> Path | None:
     src = handoff_path(slug, state_dir=state_dir)
     if not src.is_file():
