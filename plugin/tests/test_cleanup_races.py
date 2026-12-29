@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import json
 import shutil
 import time
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
+import pytest
 from agent_ops import (
+    briefs,
     cleanup,
     cleanup_stale_dirty,
     cleanup_worktrees,
@@ -18,8 +22,6 @@ from agent_ops.commands import CommandResult, Runner, make_runner
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
-
-    import pytest
 
 
 from cleanup_worktree_helpers import add_worktree as _add_worktree
@@ -374,3 +376,63 @@ def test_reaper_reuses_only_identical_dispatch_rows(
     assert calls == 2
     _ = path.write_text("broken")
     assert cleanup_state.protected_dispatch_ids(tmp_path, cache) is None
+
+
+@pytest.mark.parametrize(
+    ("late", "reason"),
+    [
+        ("pane", "live pane or agent"),
+        ("brief", "open brief"),
+        ("damaged", "briefs unreadable"),
+        ("herdr", "herdr unavailable"),
+    ],
+)
+def test_sweep_rechecks_panes_and_briefs_before_deleting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, late: str, reason: str
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    state, repo = tmp_path / "state", tmp_path / "demo"
+    base = _init_repo(repo)
+    tree = _dw(repo, "d-late", "late.txt")
+    _ = _git(repo, "merge", "--ff-only", "dispatch/d-late")
+    dispatch_worktree_store.upsert_record(_rec("d-late", repo, tree, base), state)
+    panes: list[dict[str, str]] = []
+    down: list[bool] = []
+
+    def herdr(args: Sequence[str]) -> CommandResult:
+        if down:
+            return CommandResult(1, "", "down")
+        key = f"{args[0]}s"
+        rows = panes if key == "panes" else []
+        return CommandResult(0, json.dumps({"result": {key: rows}}))
+
+    def change() -> None:
+        if late == "pane":
+            panes.append({"pane_id": "p1", "cwd": str(tree)})
+        elif late == "brief":
+            item = briefs.BriefInput(
+                "ap", "needs the tree", "keep", "blocker", run_id="d-late"
+            )
+            _ = briefs.add_brief(replace(item, notify=False), state_dir=state)
+        elif late == "damaged":
+            (state / "briefs").mkdir(parents=True, exist_ok=True)
+            _ = (state / "briefs" / "bad.json").write_text("{", encoding="utf-8")
+        else:
+            down.append(True)
+
+    # The first tip check follows every earlier live read.
+    git = _racing_git_runner([("late", ("symbolic-ref",), change)], [])
+    result = cleanup.run_cleanup(
+        cleanup.CleanupOptions(
+            dry_run=False,
+            apply=True,
+            state_dir=state,
+            host=host_config.HostConfig(projects=(repo,), tmp_root=tmp_path / "tmp"),
+            git=git,
+            herdr=herdr,
+        )
+    )
+
+    assert tree.is_dir()
+    assert result.worktrees_reaped == ()
+    assert any(reason in item for item in result.worktrees_refused), result

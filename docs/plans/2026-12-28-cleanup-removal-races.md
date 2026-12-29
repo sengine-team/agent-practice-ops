@@ -146,7 +146,9 @@ not needed: the existing locks, ledgers, stores and Git runners supply every rea
 
 - A brief filed after the last read and before the removal is missed, because filing takes
   no lock.
-- The worktree reaper still uses the live panes read before it took the dispatch lock.
+- Resolved for worktree removal: the reaper reads Herdr and the briefs again just before
+  each removal. An unreadable answer keeps the tree. Branch pruning and record closing
+  still use the pass's first read.
 
 ## Proof
 
