@@ -118,11 +118,11 @@ def record_prompt_blocker(division: str, repo: str, did: str, err: str) -> None:
 
 
 def record_undelivered(division: str, repo: str, did: str, why: str) -> None:
-    """File a blocker for a launch whose brief never reached the worker.
+    """File a blocker for a launch whose brief is not confirmed delivered.
 
     It names no run, so ``_completion`` cannot take it for the worker's result.
     """
-    title = f"Dispatch brief not delivered for {did}"
+    title = f"Dispatch brief not confirmed delivered for {did}"
     _ = briefs.add_brief(briefs.BriefInput(division, title, why, "blocker", repo))
 
 

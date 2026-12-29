@@ -59,41 +59,60 @@ def _deliver_brief(
 
 
 def _undelivered(
-    ctx: dc.DispatchContext, result: DispatchResult, why: str
+    ctx: dc.DispatchContext,
+    result: DispatchResult,
+    why: str,
+    *,
+    pane: tuple[str, str] = ("", ""),
 ) -> DispatchResult:
-    """Record a launch with no delivered brief as failed and raise a blocker."""
-    dc.record_launch(ctx, "", "failed", "", None)
+    """Record a brief that was certainly not delivered as failed, with a blocker.
+
+    ``pane`` is ``(agent, pane)`` when the pane is still open, so it stays tracked
+    and overlapping dispatches are refused while the agent is live.
+    """
+    dc.record_launch(ctx, pane[0], "failed", pane[1], None)
     did = ctx.dispatch_id
     offload_return.record_undelivered(ctx.div.name, ctx.repo.name, did, why)
     return replace(result, error=why, dispatch_id=did)
 
 
 def _failed_start(
-    herdr: Runner,
-    ctx: dc.DispatchContext,
-    result: DispatchResult,
-    launched: VerifiedLaunch,
+    herdr: Runner, ctx: dc.DispatchContext, result: DispatchResult, error: str
 ) -> DispatchResult:
+    """Close the pane of a worker that never got its brief."""
     herdr_launch.close_superseded_panes(herdr, [result.pane])
-    if ctx.launch_cwd or launched.error_code == herdr_launch.REPO_TRUST_ERROR:
-        return _undelivered(ctx, result, launched.error)
-    return replace(result, error=launched.error)
+    return _undelivered(ctx, result, error)
 
 
-def _left_waiting(
-    ctx: dc.DispatchContext, result: DispatchResult, error: str
+def _left_open(
+    ctx: dc.DispatchContext, result: DispatchResult, error: str, *, waiting: bool
 ) -> DispatchResult:
-    """Report a started worker whose brief was not delivered; keep its pane."""
+    """Report a brief that is not confirmed delivered to a worker whose pane is open.
+
+    A worker stopped at a startup prompt did not get it. Otherwise it may have, so
+    its launch record stays and its work is still collected.
+    """
+    did = ctx.dispatch_id
+    state = (
+        "is stopped at a startup prompt, so the launch is recorded as failed"
+        if waiting
+        else "may have it, so the launch still counts as running"
+    )
     why = (
         f"{error} Pane {result.pane} ({result.agent}) on {ctx.machine or 'local'} was "
-        f"left open and {ctx.dispatch_id} is not recorded as active."
+        f"left open. The worker {state}. Check the pane before dispatching again."
     )
-    if ctx.launch_cwd:
+    if ctx.launch_cwd and waiting:
         why += (
             " After delivering the brief by hand, collect the work with"
-            f" `agent-ops offload return {ctx.dispatch_id}`."
+            f" `agent-ops offload return {did}`."
         )
-    return replace(_undelivered(ctx, result, why), undelivered=True)
+    if waiting:
+        failed = _undelivered(ctx, result, why, pane=(result.agent, result.pane))
+        return replace(failed, undelivered=True)
+    offload_return.record_undelivered(ctx.div.name, ctx.repo.name, did, why)
+    _ = track_remote(ctx, result.agent)
+    return replace(result, error=why, undelivered=True, dispatch_id=did)
 
 
 def _remote_hook_error(ctx: dc.DispatchContext, kind: str, cwd: Path) -> str:
@@ -132,9 +151,7 @@ def start_and_brief(
         else dispatch_worktree.preapprove_folder_trust(result.kind, cwd, environ=env)
     )
     if error := _remote_hook_error(ctx, result.kind, cwd):
-        dc.record_launch(ctx, "", "failed", "", None)
-        herdr_launch.close_superseded_panes(herdr, [result.pane])
-        return replace(result, error=error, dispatch_id=ctx.dispatch_id)
+        return _failed_start(herdr, ctx, result, error)
     try:
         launched = dispatch_worker.start_agent_verified(
             scoped_herdr(herdr, scope),
@@ -143,13 +160,12 @@ def start_and_brief(
             (pick, "", not ctx.launch_cwd),
         )
     except CatalogError as exc:
-        herdr_launch.close_superseded_panes(herdr, [result.pane])
-        return replace(result, error=str(exc))
+        return _failed_start(herdr, ctx, result, str(exc))
     who, chosen = launched.name or result.agent, launched.kind
     ws_id, pane = where(launched, result.workspace, result.pane)
     result = replace(result, agent=who, workspace=ws_id, pane=pane, kind=chosen)
     if launched.error:
-        return _failed_start(herdr, ctx, result, launched)
+        return _failed_start(herdr, ctx, result, launched.error)
     dc.record_launch(ctx, who, chosen, pane, launched.model)
     if ctx.launch_cwd:
         _ = track_remote(ctx, who, record_as="undelivered")
@@ -165,7 +181,8 @@ def start_and_brief(
     trusted = (pre_trust and chosen == l_opts.kind) or launched.trust_approved
     result = replace(result, trust_approved=trusted)
     if prompt_err:
-        return _left_waiting(ctx, replace(result, brief=brief), prompt_err)
+        sent = replace(result, brief=brief)
+        return _left_open(ctx, sent, prompt_err, waiting=launched.waiting_on_prompt)
     if ctx.launch_cwd:
         _ = track_remote(ctx, who)
     return replace(

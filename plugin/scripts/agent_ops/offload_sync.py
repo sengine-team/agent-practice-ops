@@ -53,7 +53,7 @@ def fast_forward(host: OffloadHost, ssh: Runner | None, target: str) -> None:
         raise ValueError(
             f"offload host {host.name!r} warm clone has diverged from {target}"
         )
-    _ = _git(host, ssh, f"merge --ff-only {rev}")
+    _ = _git(host, ssh, f"merge --ff-only --no-overwrite-ignore {rev}")
 
 
 def sync_base(
@@ -79,7 +79,8 @@ def sync_base(
             raise ValueError(f"offload host {host.name!r} lacks {target}: {err}")
         fast_forward(host, ssh, target)
     except ValueError as exc:
-        raise LaunchRefusedError(f"offload launch refused: {exc}") from exc
+        why = f"offload launch refused, warm clone not updated: {exc}"
+        raise LaunchRefusedError(why) from exc
     _ = ssh_run(host, ssh, f"git -C {repo} update-ref -d refs/offload/{rev}")
 
 

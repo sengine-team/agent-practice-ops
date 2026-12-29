@@ -338,7 +338,7 @@ def test_launch_fast_forwards_stale_warm_master_to_the_base(
     assert git(warm, "rev-parse", "master") == landed
 
 
-@pytest.mark.parametrize("state", ["dirty", "diverged"])
+@pytest.mark.parametrize("state", ["dirty", "diverged", "not on master"])
 def test_launch_refuses_dirty_or_diverged_warm_clone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: str
 ) -> None:
@@ -346,6 +346,9 @@ def test_launch_refuses_dirty_or_diverged_warm_clone(
     _ = _commit(tmp_path / "repo", "next.txt", "next\n")
     _ = git(tmp_path / "repo", "push", "origin", "master")
     if state == "diverged":
+        _ = _commit(warm, "mine.txt", "mine\n")
+    elif state == "not on master":
+        _ = git(warm, "checkout", "-q", "-b", "topic")
         _ = _commit(warm, "mine.txt", "mine\n")
     else:
         _ = (warm / "mine.txt").write_text("mine\n", encoding="utf-8")
@@ -391,3 +394,56 @@ def test_refused_launch_does_not_fall_back_to_local(
         _ = dispatch_offload.prepare_launch_target(
             _place(tmp_path), (run, run), tmp_path, ("d-x", "review"), ("a", "b")
         )
+
+
+def test_launch_never_overwrites_an_ignored_file_in_the_warm_clone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _origin, warm = _warm_clone(tmp_path)
+    _ = (warm / ".git" / "info" / "exclude").write_text("local.env\n", "utf-8")
+    _ = (warm / "local.env").write_text("mine\n", "utf-8")
+    _ = _commit(tmp_path / "repo", "local.env", "theirs\n")
+    _ = git(tmp_path / "repo", "push", "origin", "master")
+    before = git(warm, "rev-parse", "HEAD")
+    with pytest.raises(offload.LaunchRefusedError, match=r"warm clone.*overwritten"):
+        _ = _launch(tmp_path, monkeypatch, warm)
+    assert git(warm, "rev-parse", "HEAD") == before
+    assert (warm / "local.env").read_text("utf-8") == "mine\n"
+
+
+def _read_only_launch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, warm: Path
+) -> Path:
+    from agent_ops import dispatch_offload, offload_guard
+
+    ssh = _ssh_local()
+    monkeypatch.setattr(offload_guard, "master_error", lambda *_a: "")
+    for name in ("offload_sync", "offload_cleanup"):
+        monkeypatch.setattr(f"agent_ops.{name}.ssh_run", lambda _h, _s, c: ssh([c]))
+    host = offload.OffloadHost("desk-a", "desk-a.example", repo_root=str(warm))
+    place = offload.Placement(host, str(warm), "", True)
+    ids = ("d-ro", "review")
+    return dispatch_offload.placed_cwd(place, None, tmp_path / "repo", ids)
+
+
+def test_read_only_launch_fast_forwards_the_warm_clone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _origin, warm = _warm_clone(tmp_path)
+    landed = _commit(tmp_path / "repo", "next.txt", "next\n")
+    _ = git(tmp_path / "repo", "push", "origin", "master")
+    assert _read_only_launch(tmp_path, monkeypatch, warm) == warm
+    assert git(warm, "rev-parse", "master") == landed
+
+
+def test_read_only_launch_refuses_an_unloadable_checker_hook(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _origin, warm = _warm_clone(tmp_path)
+    seed = tmp_path / "repo"
+    (seed / ".claude").mkdir()
+    hook = "git show master:agent_verify/check.py"
+    _ = _commit(seed, ".claude/settings.json", hook)
+    _ = git(seed, "push", "origin", "master")
+    with pytest.raises(offload.LaunchRefusedError, match="master:agent_verify"):
+        _ = _read_only_launch(tmp_path, monkeypatch, warm)

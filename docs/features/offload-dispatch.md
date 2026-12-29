@@ -227,7 +227,8 @@ at `workspace_max_gb` refuses a new workspace after cleanup of eligible trees.
 
 Before launch, dispatch fast-forwards the warm clone's `master` (or `main`) to the merge base of the dispatch base and
 this machine's integration branch. A base that has landed here is used exactly; commits that have not landed never move
-the remote branch. A dirty clone, one not on that branch, or a diverged one refuses the launch. So does a workspace whose
+the remote branch. A dirty clone, one not on that branch, a diverged one, or one where the update would overwrite an ignored file
+refuses the launch. So does a workspace whose
 `.claude` or `.codex` hook file names a `<ref>:agent_verify/check.py` that Git cannot load there. A refused launch does
 not fall back to `local`, and nothing is reset or discarded. A workspace created before a hook refusal is left for
 cleanup.
@@ -236,9 +237,19 @@ Claude's `Trust this repository?` dialog is answered with its default `No, conti
 when the whole dialog is recognized at the end of the screen with the cursor on that row. Agent Ops never chooses Yes on
 it. Any other form of the dialog stops the launch with a blocker brief.
 
-A launch whose brief was not delivered is recorded as failed, not active, and files a blocker brief. A pane that started
-is left open and batch output reports `undelivered`, so do not dispatch it again. After delivering the brief by hand, run
-`agent-ops offload return DISPATCH_ID` to collect the work.
+Dispatch files a blocker brief whenever a started worker's brief is not confirmed delivered. It separates two cases:
+
+- **Certainly not delivered:** the worker is stopped at a startup prompt, or its pane was closed. The launch is recorded
+  as failed. An open pane keeps its agent and pane in the record, so an overlapping dispatch is refused while that agent
+  is live. After delivering the brief by hand, run `agent-ops offload return DISPATCH_ID` to collect remote work.
+- **Delivery not verified:** the worker may be running. The record keeps its agent, pane and kind, overlapping
+  dispatches are refused as for any running worker, and a remote worker's briefs and work are still collected.
+
+In both cases batch output reports `undelivered` while the pane is open. Do not dispatch again without checking it.
+
+Claude Code's permissions documentation lists project hooks as still used in an untrusted folder, so the checker should
+run after No. A live test has not confirmed this yet. Its hooks documentation says a hook exit code other than 0 or 2
+lets the tool call proceed, which is why an unloadable checker went unnoticed and why dispatch checks it first.
 
 A remote Grok launch that shows a recognized current-directory trust dialog, including the live path, warning, and
 version footer, approves that prompt and then sends the brief. A waiting remote dispatch does not send or queue
