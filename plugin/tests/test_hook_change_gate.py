@@ -284,6 +284,22 @@ def test_the_review_command_parses(verdict: str) -> None:
     assert cli._parser().parse_args(line).verdict == verdict
 
 
+def test_a_list_of_the_wrong_shape_is_named(repo: Repo) -> None:
+    change = repo.branch(NEW)
+    _ = allow_list().write_text('repos = "x"', encoding="utf-8")
+    assert "must be a list of paths" in repo.merge_refusal(change)
+
+
+def test_a_protected_path_no_grant_covers_is_refused(repo: Repo) -> None:
+    change = repo.branch({"agent_verify/helper.py": "x = 1\n"})
+    assert "cannot be listed" not in repo.merge_refusal(change)
+    assert "no grant" in repo.merge_refusal(change) or "not grantable" in (
+        repo.merge_refusal(change)
+    )
+    with pytest.raises(HookChangeError, match="not grantable: agent_verify/helper"):
+        _ = repo.judge(change)
+
+
 # Content rules.
 
 

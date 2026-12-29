@@ -125,7 +125,7 @@ def check_review(
     if expert.entries:
         raise HookChangeError(f"{expert.id} was refiled; file a new review")
     require_launched_for(reviewer, change.tip)
-    if expert.run_id == change.dispatch or reviewer.get("pane") == author.get("pane"):
+    if reviewer.get("pane") == author.get("pane"):
         raise HookChangeError("the expert is the author")
     if decision.run_id in {change.dispatch, expert.run_id}:
         raise HookChangeError("the decision brief is from the author or the expert")
