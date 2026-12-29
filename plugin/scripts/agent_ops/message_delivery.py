@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import partial
 from typing import TYPE_CHECKING
 
 from agent_ops import (
@@ -85,6 +86,12 @@ def send(req: DeliveryRequest, options: SendOptions | None = None) -> TrackedRes
     rec = _rcpt.open_receipt(
         draft, now=opts.now, root=opts.root, receipt_id=opts.receipt_id
     )
+    # A keyed receipt whose earlier text may have arrived cannot take a new one.
+    if rec.status == "uncertain" and (rec.subject, rec.body) != (req.subject, req.body):
+        digest = _rcpt.new_id(req.target, req.subject, 0.0, req.body)[2:10]
+        rec = _rcpt.open_receipt(
+            draft, now=opts.now, root=opts.root, receipt_id=f"{rec.id}-{digest}"
+        )
     with _rcpt.send_lock(rec.id, opts.root):
         cur = _rcpt.load_receipt(rec.id, root=opts.root) or rec
         st = cur
@@ -104,11 +111,17 @@ def send(req: DeliveryRequest, options: SendOptions | None = None) -> TrackedRes
                 cur = _rcpt.update_receipt(
                     cur, _rcpt.ReceiptUpdate(division=div), root=opts.root
                 )
+            req = replace(
+                req,
+                marker=f"\n\n[notice {cur.id}]",
+                before_prompt=partial(_typing, cur, req, opts.root),
+            )
             res = (
                 _check_arrival(req, cur, opts)
                 if cur.status == "uncertain"
                 else _route(req, mode, cur, opts)
             )
+            cur = _rcpt.load_receipt(cur.id, root=opts.root) or cur
             st = _store_result(cur, res, root=opts.root)
         return TrackedResult(
             res,
@@ -119,6 +132,14 @@ def send(req: DeliveryRequest, options: SendOptions | None = None) -> TrackedRes
             st.escalation_state,
             st.priority,
         )
+
+
+def _typing(rec: MessageReceipt, req: DeliveryRequest, root: Path | None) -> None:
+    """Store what is about to be typed as uncertain, in case this process dies."""
+    detail = "arrival uncertain, not resent; check the pane: stopped while typing"
+    typed = replace(rec, subject=req.subject, body=req.body)
+    update = _rcpt.ReceiptUpdate(state="held", detail=detail, status="uncertain")
+    _ = _rcpt.update_receipt(typed, update, root=root)
 
 
 def _retryable(

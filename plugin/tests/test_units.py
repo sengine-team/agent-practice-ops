@@ -1047,3 +1047,9 @@ def test_done_record_for_another_check_does_not_count(repo: Path, run_id: str) -
     assert done(run_id) == frozenset()
     units.record_done(run_id, "nope", ["true"], NOW)
     assert done(run_id) == frozenset()
+
+
+def test_only_a_program_that_never_started_reports_not_found() -> None:
+    assert make_runner("no-such-program-here")([]).returncode == 127
+    ran = make_runner("printf")(["\\377"])
+    assert ran.returncode not in (0, 127)

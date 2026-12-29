@@ -12,7 +12,7 @@ from agent_ops import divisions, wake
 from agent_ops import message as _msg
 from agent_ops import message_pointer as pointer
 from agent_ops import message_receipts as receipts
-from agent_ops.herdr_launch import prompt_agent
+from agent_ops.herdr_launch import prompt_agent, prompt_refused
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -120,9 +120,8 @@ def uncertain(req: DeliveryRequest, detail: str) -> MessageResult:
 
 
 def prompt_failure(req: DeliveryRequest, error: str) -> MessageResult:
-    if pointer.typed_nothing(error):
-        spec = _msg.FailureSpec(error, status="refused")
-        return _msg.failure(req.target, req.kind, spec)
+    if prompt_refused(error):
+        return _retry(req, error)
     return uncertain(req, f"arrival uncertain, not resent; check the pane: {error}")
 
 
@@ -137,7 +136,7 @@ def check(
         name = _msg.text_field(agent.get("name")) or req.target
         source = ["--source", "recent", "--lines", "1000"]
         seen = herdr(["agent", "read", name, *source])
-        if seen.returncode == 0 and _shows(seen.stdout, _payload(req)):
+        if seen.returncode == 0 and _shows(seen.stdout, req):
             note = f"{name} shows the earlier prompt; not resent"
             return _msg.ok_result(req, "arrival-check", "sent", note)
     elif resolved is not None and resolved.status == "target-gone":
@@ -145,14 +144,21 @@ def check(
     return uncertain(req, detail)
 
 
-def _shows(screen: str, payload: str) -> bool:
-    """Queued or submitted counts; text still sitting in the composer does not."""
-    queued = pointer.claude_queued(screen) and pointer.claude_queued(screen, payload)
-    return queued or pointer.history_count(screen, payload) > 0
+def _shows(screen: str, req: DeliveryRequest) -> bool:
+    """Queued or submitted counts; text still sitting in the composer does not.
+
+    History is searched for the notice's own marker, so other text never matches.
+    """
+    queued = pointer.claude_queued(screen) and pointer.claude_queued(
+        screen, payload(req)
+    )
+    return queued or pointer.history_count(screen, req.marker) > 0
 
 
-def _payload(req: DeliveryRequest) -> str:
-    return f"{_msg.tagged_subject(req.subject, req.priority)}\n\n{req.body}"
+def payload(req: DeliveryRequest) -> str:
+    """The text typed into the pane."""
+    subject = _msg.tagged_subject(req.subject, req.priority)
+    return f"{subject}\n\n{req.body}{req.marker}"
 
 
 def _retry(req: DeliveryRequest, detail: str) -> MessageResult:
@@ -171,15 +177,18 @@ def force_prompt(
         )
     agent, herdr, _machine = resolved
     name = _msg.text_field(agent.get("name")) or req.target
-    payload = _payload(req)
+    text = payload(req)
     read = ["agent", "read", name, "--source", "visible"]
     seen = herdr(read) if held else None
-    if seen is not None and not pointer.force_observed(seen, payload, retry=True):
+    if seen is not None and not pointer.force_observed(seen, text, retry=True):
         return _retry(req, "composer unread")
-    if seen is None or not pointer.claude_queued(seen.stdout, payload):
-        if error := prompt_agent(herdr, name, payload):
+    if seen is None or not pointer.claude_queued(seen.stdout, text):
+        req.before_prompt()
+        if error := prompt_agent(herdr, name, text):
             return prompt_failure(req, error)
         screen = herdr(read)
-        if not pointer.force_observed(screen, payload):
+        if screen.returncode != 0:
+            return uncertain(req, f"arrival uncertain, not resent; {name} unreadable")
+        if not pointer.force_observed(screen, text):
             return _retry(req, f"{name} still shows the unsent prompt")
     return _msg.ok_result(req, "force-prompt", "sent", f"force-prompted pane {name}")

@@ -7,13 +7,23 @@ import stat
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import briefs, cli, dispatch, garden, handoffs, message_receipts, wake
+from agent_ops import (
+    briefs,
+    cli,
+    dispatch,
+    garden,
+    handoffs,
+    message_hold,
+    message_idle,
+    message_receipts,
+    wake,
+)
 from agent_ops.declare import Run
 from agent_ops.garden_report import GardenOptions
 from agent_ops.message import DeliveryRequest, FailureSpec, failure
 from agent_ops.message_composer import owner_division
 from agent_ops.message_delivery import SendOptions, _store_result, send
-from agent_ops.message_stale import check_stale, finding
+from agent_ops.message_stale import check_stale, deliver_held, finding
 from agent_ops.paths import state_dir
 
 if TYPE_CHECKING:
@@ -235,8 +245,13 @@ def test_force_prompts_working_pane_even_with_collie(
 def test_force_holds_when_composer_stays_nonempty(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, screen: str
 ) -> None:
-    logdir = install_herdr(tmp_path, monkeypatch, screen=screen, read_ok=True)
-    result = send(DeliveryRequest(WORKER, SUBJECT, BODY), SendOptions(delivery="force"))
+    marked = f"{BODY}\n\n  [notice m-composer]"
+    shown = screen.replace(BODY, marked) if "Queued" in screen else screen
+    logdir = install_herdr(tmp_path, monkeypatch, screen=shown, read_ok=True)
+    result = send(
+        DeliveryRequest(WORKER, SUBJECT, BODY),
+        SendOptions("force", receipt_id="m-composer"),
+    )
     if screen == QUEUED or screen.endswith("\n\u276f "):
         assert result.receipt_state == "delivered"
         assert prompt_count(logdir)
@@ -245,7 +260,9 @@ def test_force_holds_when_composer_stays_nonempty(
     assert result.receipt_state == "held"
     before = prompt_count(logdir)
     if "Queued" in screen:
-        _ = (logdir / "screen.txt").write_text(QUEUED)
+        _ = (logdir / "screen.txt").write_text(
+            QUEUED.replace(BODY, marked), encoding="utf-8"
+        )
     again = send(
         DeliveryRequest(WORKER, SUBJECT, BODY),
         SendOptions("force", receipt_id=result.receipt_id),
@@ -464,26 +481,36 @@ def test_check_stale_exits_when_scan_errors(
     assert json.loads(jout)["errors"]
 
 
-def _timing_out(tmp_path: Path, *, screen: str) -> None:
-    """Make the fake herdr report a timeout for every prompt."""
+def _prompt_fails(tmp_path: Path, *, code: int = 124, error: str = "") -> None:
+    """Make the fake herdr fail every prompt; 124 is a timeout."""
     fake = tmp_path / "fake-bin" / "herdr"
     old = 'if args[:2] == ["agent", "prompt"]:\n    raise SystemExit(0)'
+    failing = old.replace(
+        "raise SystemExit(0)",
+        f"sys.stderr.write({error!r}); raise SystemExit({code})",
+    )
     text = fake.read_text(encoding="utf-8")
     assert old in text
-    _ = fake.write_text(
-        text.replace(old, old.replace("Exit(0)", "Exit(124)")), encoding="utf-8"
-    )
-    _ = (tmp_path / "fake-log" / "screen.txt").write_text(screen, encoding="utf-8")
+    _ = fake.write_text(text.replace(old, failing), encoding="utf-8")
+
+
+def _screen(logdir: Path, screen: str, receipt_id: str = "") -> None:
+    text = screen.replace("MARK", f"[notice {receipt_id}]")
+    _ = (logdir / "screen.txt").write_text(text, encoding="utf-8")
+
+
+TYPED = f"\u276f {SUBJECT}\n\n  {BODY}\n\n  MARK\n\u25cf On it.\n\u276f "
 
 
 @pytest.mark.parametrize("delivery", ["force", "idle-only"])
 @pytest.mark.parametrize(
     ("screen", "read_ok", "state"),
     [
-        (f"\u276f {SUBJECT}\n\n  {BODY}\n\u25cf On it.\n\u276f ", True, "delivered"),
-        (QUEUED, True, "delivered"),
+        (TYPED, True, "delivered"),
+        (QUEUED.replace(BODY, f"{BODY}\n\nMARK"), True, "delivered"),
         ("\u276f ", True, "held"),
-        (f"\u276f {SUBJECT}\n\n{BODY}", True, "held"),
+        (TYPED.replace("MARK", "and more"), True, "held"),
+        (f"\u276f {SUBJECT}\n\n{BODY}\n\nMARK", True, "held"),
         ("", False, "held"),
     ],
 )
@@ -497,13 +524,13 @@ def test_timed_out_prompt_is_never_sent_again(
     state: str,
 ) -> None:
     agent = worker(status="idle", ready=True)
-    logdir = install_herdr(tmp_path, monkeypatch, agent, read_ok=True)
-    _timing_out(tmp_path, screen="\u276f ")
+    logdir = install_herdr(tmp_path, monkeypatch, agent, screen="\u276f ", read_ok=True)
+    _prompt_fails(tmp_path)
     request = DeliveryRequest(WORKER, SUBJECT, BODY)
     first = send(request, SendOptions(delivery, direct_idle=True))
     assert (first.receipt_state, first.result.status) == ("held", "uncertain")
     sent = prompt_count(logdir)
-    _ = (logdir / "screen.txt").write_text(screen, encoding="utf-8")
+    _screen(logdir, screen, first.receipt_id)
     monkeypatch.setenv("FAKE_READ_OK", "1" if read_ok else "0")
     again = send(
         request, SendOptions(delivery, receipt_id=first.receipt_id, direct_idle=True)
@@ -515,3 +542,121 @@ def test_timed_out_prompt_is_never_sent_again(
     if state == "held":
         assert stored.status == "uncertain"
         assert "not resent" in finding(stored)
+
+
+@pytest.mark.parametrize("delivery", ["force", "idle-only"])
+@pytest.mark.parametrize(
+    ("code", "error", "status"),
+    [
+        (127, "", ""),
+        *(
+            (1, json.dumps({"id": "c", "error": {"code": name, "message": "m"}}), "")
+            for name in (
+                "empty_agent_prompt",
+                "agent_blocked",
+                "agent_not_ready",
+                "agent_not_found",
+                "agent_target_ambiguous",
+            )
+        ),
+        (1, '{"id":"c","error":{"code":"timeout","message":"m"}}', "uncertain"),
+        (1, '{"error":{"code":"agent_prompt_failed","message":"m"}}', "uncertain"),
+        (1, '{"error":"agent_blocked"}', "uncertain"),
+        (1, "not json", "uncertain"),
+    ],
+)
+def test_only_a_refusal_before_typing_stays_retryable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    delivery: str,
+    code: int,
+    error: str,
+    status: str,
+) -> None:
+    agent = worker(status="idle", ready=True)
+    logdir = install_herdr(tmp_path, monkeypatch, agent, screen="\u276f ", read_ok=True)
+    _prompt_fails(tmp_path, code=code, error=error)
+    request = DeliveryRequest(WORKER, SUBJECT, BODY)
+    first = send(request, SendOptions(delivery, direct_idle=True))
+    assert first.receipt_state == "held"
+    stored = message_receipts.load_receipt(first.receipt_id)
+    assert stored is not None
+    assert stored.status == status
+    _ = send(
+        request, SendOptions(delivery, receipt_id=first.receipt_id, direct_idle=True)
+    )
+    assert prompt_count(logdir) == (1 if status else 2)
+
+
+def test_accepted_prompt_with_an_unreadable_pane_is_not_retyped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    logdir = install_herdr(tmp_path, monkeypatch, screen="", read_ok=False)
+    request = DeliveryRequest(WORKER, SUBJECT, BODY)
+    first = send(request, SendOptions("force"))
+    assert (first.receipt_state, first.result.status) == ("held", "uncertain")
+    _screen(logdir, "\u276f ")
+    monkeypatch.setenv("FAKE_READ_OK", "1")
+    _ = send(request, SendOptions("force", receipt_id=first.receipt_id))
+    assert prompt_count(logdir) == 1
+
+
+@pytest.mark.parametrize("delivery", ["force", "idle-only"])
+def test_a_kill_while_typing_leaves_the_receipt_uncertain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, delivery: str
+) -> None:
+    agent = worker(status="idle", ready=True)
+    logdir = install_herdr(tmp_path, monkeypatch, agent, screen="\u276f ", read_ok=True)
+    typed: list[str] = []
+
+    def killed(_herdr: object, _name: str, text: str) -> str:
+        typed.append(text)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(message_hold, "prompt_agent", killed)
+    monkeypatch.setattr(message_idle, "prompt_agent", killed)
+    request = DeliveryRequest(WORKER, SUBJECT, BODY)
+    options = SendOptions(delivery, receipt_id="m-killed", direct_idle=True)
+    with pytest.raises(KeyboardInterrupt):
+        _ = send(request, options)
+    again = send(request, options)
+    assert (again.receipt_state, again.result.status) == ("held", "uncertain")
+    assert len(typed) == 1
+    assert typed[0].endswith("\n\n[notice m-killed]")
+    assert prompt_count(logdir) == 0
+
+
+def test_a_new_body_under_an_uncertain_key_is_typed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    logdir = install_herdr(tmp_path, monkeypatch, screen="\u276f ", read_ok=True)
+    _prompt_fails(tmp_path)
+    options = SendOptions("force", receipt_id="m-keyed")
+    _ = send(DeliveryRequest(WORKER, SUBJECT, BODY), options)
+    newer = DeliveryRequest(WORKER, SUBJECT, "a different body for the worker")
+    second = send(newer, options)
+    third = send(newer, options)
+    assert second.receipt_id == third.receipt_id != "m-keyed"
+    assert prompt_count(logdir) == 2
+    old = message_receipts.load_receipt("m-keyed")
+    assert old is not None
+    assert (old.body, old.status) == (BODY, "uncertain")
+
+
+def test_uncertain_receipt_is_reported_and_escalated(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    agent = worker(status="idle", ready=True)
+    _ = install_herdr(tmp_path, monkeypatch, agent, screen="\u276f ", read_ok=True)
+    _prompt_fails(tmp_path)
+    request = DeliveryRequest(WORKER, SUBJECT, BODY)
+    first = send(request, SendOptions(direct_idle=True, now=0.0))
+    assert deliver_held("", 1.0) == 1
+    assert first.receipt_id in capsys.readouterr().err
+    _ = check_stale(now=3600.0)
+    _ = check_stale(now=3660.0)
+    filed = briefs.list_briefs(owner_division(WORKER))
+    assert any("not resent" in item.summary for item in filed)

@@ -72,6 +72,9 @@ def deliver_held(scope: str, now: float) -> int:
             continue
         if current.state in {"delivered", "expired"}:
             _out(finding(current))
+        elif current.status == "uncertain":
+            _err(finding(current))
+            failed = True
         elif current.state == "failed":
             _err(f"message: failed {rec.id} — {rec.target}: {current.detail}")
             failed = True

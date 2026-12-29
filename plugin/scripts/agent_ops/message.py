@@ -10,7 +10,7 @@ from agent_ops.herdr_panes import herdr_rows
 from agent_ops.message_walky import is_oversee_name as is_oversee_name
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from agent_ops.commands import Runner
     from agent_ops.jsontypes import JsonObject
@@ -51,6 +51,10 @@ class MessageResult:
         return payload
 
 
+def _no_record() -> None:
+    """A request with no receipt records nothing before it types."""
+
+
 @dataclass(frozen=True)
 class DeliveryRequest:
     target: str
@@ -62,6 +66,10 @@ class DeliveryRequest:
     priority: MessagePriority = "normal"
     hold: tuple[str, ...] = ()
     """Non-empty on a timer's retry: paused desks get only sent messages."""
+    # Set for a tracked notice: the line that identifies it in a pane, and the
+    # write that marks its receipt uncertain before the first keystroke.
+    marker: str = ""
+    before_prompt: Callable[[], object] = _no_record
 
 
 @dataclass(frozen=True)
