@@ -16,7 +16,6 @@ from agent_ops import (
     clean_stale_guard,
     clean_stale_save,
     clean_stale_store,
-    cleanup_events,
     dispatch_worktree,
 )
 
@@ -29,7 +28,6 @@ if TYPE_CHECKING:
 
     type Notify = Callable[[str, str, str], object]
 
-_DAMAGED = "clean-damaged-briefs.json"
 _FAILED = "clean-retry-errors.json"
 
 
@@ -192,16 +190,3 @@ def retry(sweep: Sweeper) -> list[str]:
             errors.append(f"{dispatch}: {why}")
     clean_stale_store.alert_once(sweep.state_dir / _FAILED, failed, sweep.notify)
     return errors
-
-
-def alert_damaged_briefs(state_dir: Path, notify: Notify) -> None:
-    """Alert once for each damaged brief file, which stops worktree cleanup."""
-    found = {
-        f"briefs-damaged:{path}": (
-            f"agent-ops clean cannot read the brief file {path} "
-            f"(changed {path.stat().st_mtime_ns}). No worktree is removed on "
-            "this machine until it is repaired."
-        )
-        for path in cleanup_events.damaged_briefs(state_dir)
-    }
-    clean_stale_store.alert_once(state_dir / _DAMAGED, found, notify)
