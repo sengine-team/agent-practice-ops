@@ -110,7 +110,7 @@ def _changed(rec: DispatchWorktree, ev: Evidence) -> str:
         return "it holds a nested repository or submodule"
     now = clean_archive.work_state(rec)
     if now is None or ev.saved is None:
-        return "worktree state unreadable"
+        return f"worktree state unreadable{clean_archive.unsaved_note(rec.worktree)}"
     if now.head_ref != f"refs/heads/{rec.branch}":
         return "worktree is not on its branch"
     return "" if now == ev.saved else "worktree changed since it was saved"

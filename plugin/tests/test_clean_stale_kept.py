@@ -619,13 +619,67 @@ def test_force_added_file_under_a_new_symlink_does_not_block_archiving(
     assert rig.archived("new.txt")
 
 
-def test_folder_replacing_a_force_added_file_is_not_archived(rig: Rig) -> None:
-    _forced(rig, "forced.log")
-    (rig.wt / "forced.log").unlink()
-    (rig.wt / "forced.log").mkdir()
-    _ = (rig.wt / "forced.log" / "inner.log").write_text("ignored", encoding="utf-8")
-    assert rig.close() == []
-    assert "inner.log" not in _tree_names(rig)
+def _becomes_a_folder(rig: Rig) -> Path:
+    (rig.wt / "dir/forced.log").unlink()
+    (rig.wt / "dir/forced.log").mkdir()
+    return rig.wt / "dir/forced.log/inner.log"
+
+
+def _moves_behind_a_link(rig: Rig) -> Path:
+    _ = (rig.wt / "dir").rename(rig.wt / "moved")
+    (rig.wt / "dir").symlink_to("moved")
+    return rig.wt / "moved/forced.log"
+
+
+def _is_deleted(rig: Rig) -> Path:
+    (rig.wt / "dir/forced.log").unlink()
+    return rig.wt / "new.txt"
+
+
+@pytest.mark.parametrize(
+    "change", [_becomes_a_folder, _moves_behind_a_link, _is_deleted]
+)
+def test_a_force_added_path_that_cannot_be_archived_keeps_the_tree(
+    rig: Rig, change: Callable[[Rig], Path]
+) -> None:
+    _forced(rig, "dir/forced.log")
+    survivor = change(rig)
+    _ = survivor.write_text("only copy\n", encoding="utf-8")
+    herdr = Herdr()
+    for _ in range(4):
+        sweep = sweep_at(rig.state, herdr, "uncommitted worktree changes", rig.at)
+        clean_stale_reap.reap_stale(sweep, row(rig.tmp), rig.hooks.build())
+        rig.at += STEP
+    assert herdr.closed == []
+    assert survivor.read_text(encoding="utf-8") == "only copy\n"
+    [(division, _, body)] = rig.hooks.notices
+    assert division == "agent-practice"
+    assert "dir/forced.log" in body
+
+
+def test_a_path_that_stops_being_archivable_during_the_close_is_named(
+    rig: Rig,
+) -> None:
+    _forced(rig, "dir/forced.log")
+    _ = rig.close(lambda: _becomes_a_folder(rig).write_text("x", encoding="utf-8"))
+    assert rig.wt.is_dir()
+    assert "dir/forced.log" in _bodies(rig)
+
+
+def test_a_notice_that_raises_does_not_stop_the_sweep(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_args: object) -> None:
+        msg = "cannot"
+        raise OSError(msg)
+
+    monkeypatch.setattr("agent_ops.clean_stale_save.save", broken)
+    hooks = replace(rig.hooks.build(), notify=broken)
+    for _ in range(2):
+        sweep = sweep_at(rig.state, Herdr(), "uncommitted worktree changes", rig.at)
+        clean_stale_reap.reap_stale(sweep, row(rig.tmp), hooks)
+        rig.at += STEP
+    assert "w:1" in clean_orphans.load_tracker(rig.state)
 
 
 def test_a_tree_that_fails_to_archive_does_not_stop_the_sweep(
@@ -647,6 +701,7 @@ def test_a_tree_that_fails_to_archive_does_not_stop_the_sweep(
     assert any(error.startswith("w:1:") for error in sweep.acc.errors)
     assert rig.wt.is_dir()
     assert "w:1" in clean_orphans.load_tracker(rig.state)
+    assert len(rig.hooks.notices) == 1
 
 
 def test_damaged_brief_file_rewritten_while_damaged_alerts_once(rig: Rig) -> None:

@@ -45,6 +45,13 @@ class Sweeper:
     notify: Notify
 
 
+def send(division: str, key: str, body: str, notify: Notify) -> bool:
+    """Tell ``division``'s lead, or Oversee when that cannot be queued."""
+    fallback = clean_stale_store.FALLBACK
+    leads = dict.fromkeys((division or fallback, fallback))
+    return any(notify(lead, key, body) is not False for lead in leads)
+
+
 def _settle(
     state_dir: Path, item: clean_stale_store.Kept, division: str, notify: Notify
 ) -> clean_stale_store.Kept:
@@ -52,10 +59,7 @@ def _settle(
     if text := clean_stale_store.owing(item):
         # The lead's queue drops a repeated key, so the key names this exact text.
         key = f"clean-reap:{item.dispatch}:{sha256(text.encode()).hexdigest()[:16]}"
-        sent = notify(division or clean_stale_store.FALLBACK, key, text) is not False
-        if not sent and division not in {"", clean_stale_store.FALLBACK}:
-            sent = notify(clean_stale_store.FALLBACK, key, text) is not False
-        if sent:
+        if send(division, key, text, notify):
             item = replace(item, body="", owed="")
     clean_stale_store.put(
         state_dir,

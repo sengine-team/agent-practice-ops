@@ -12,6 +12,7 @@ import logging
 import os
 from dataclasses import dataclass, field, replace
 from functools import partial
+from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -64,6 +65,15 @@ class ReapHooks:
     notify: Notify = _default_notify
 
 
+class _UnsavedError(RuntimeError):
+    """A tree's work could not be archived; ``reason`` is the same each sweep."""
+
+    def __init__(self, reason: str, division: str) -> None:
+        super().__init__(reason)
+        self.reason: str = reason
+        self.division: str = division
+
+
 @dataclass
 class _Plan:
     pid: str
@@ -75,7 +85,7 @@ class _Plan:
 
 
 def is_stale_reason(reason: str) -> bool:
-    return any(r in reason for r in (LIVE_CHILD, *_WORK_REASONS))
+    return any(map(reason.__contains__, (LIVE_CHILD, *_WORK_REASONS)))
 
 
 def _plan(sweep: Sweep, pid: str, reason: str, row: JsonObject) -> _Plan | None:
@@ -113,25 +123,24 @@ def _reapable(sweep: Sweep, rec: DispatchWorktree) -> bool:
     return check(rec, rec.dispatch_id, clean_receipt.waiting_briefs(state))
 
 
-def _save_work(
-    sweep: Sweep, plan: _Plan, old: clean_stale_store.Kept | None
-) -> tuple[bool, str]:
-    """Return ``(ok, archive ref)``; an empty ref means nothing needed saving."""
+def _save_work(sweep: Sweep, plan: _Plan, old: clean_stale_store.Kept | None) -> str:
+    """Return the archive ref; empty means nothing needed saving."""
     rec, git = plan.rec, sweep.env.hold.git
     if rec is None:
-        return True, ""
+        return ""
     if sweep.opts.dry_run:
         plan.notes.append(clean_stale_save.preview(git, rec))
-        return True, ""
+        return ""
     found = clean_stale_save.save(
         git, rec, sweep.env.moment, clean_stale_store.prior(old)
     )
     if found is None:
-        sweep.acc.errors.append(f"{plan.pid}: could not archive {rec.dispatch_id}")
-        return False, ""
+        note = clean_archive.unsaved_note(rec.worktree)
+        msg = f"could not archive {rec.dispatch_id} at {rec.worktree}{note}"
+        raise _UnsavedError(msg, rec.division)
     plan.saved = found.state
     plan.notes.append(found.note)
-    return True, found.ref
+    return found.ref
 
 
 def _finish(
@@ -166,9 +175,7 @@ def _finish(
 def _act(sweep: Sweep, plan: _Plan, hooks: ReapHooks) -> None:
     item, state = None, sweep.env.hold.state_dir
     old = clean_stale_store.load(state).get(plan.rec.dispatch_id) if plan.rec else None
-    ok, ref = _save_work(sweep, plan, old)
-    if not ok:
-        return
+    ref = _save_work(sweep, plan, old)
     if plan.rec is not None and not sweep.opts.dry_run:
         item = clean_stale_store.begin(state, plan.rec, ref, plan.saved)
     if plan.groups:
@@ -195,11 +202,25 @@ def _act(sweep: Sweep, plan: _Plan, hooks: ReapHooks) -> None:
 _LIVE_HOOKS = ReapHooks()
 
 
+def _report(sweep: Sweep, pid: str, exc: Exception, notify: Notify) -> None:
+    """Record a pane that failed, and tell a lead once for each reason."""
+    sweep.acc.errors.append(f"{pid}: could not close or archive: {exc}")
+    division: object = getattr(exc, "division", "")
+    why: object = getattr(exc, "reason", type(exc).__name__)
+    # The queue drops a repeated key, so a standing failure is sent once.
+    key = f"clean-reap-failed:{pid}:{sha256(str(why).encode()).hexdigest()[:16]}"
+    body = f"agent-ops clean kept the stale worker pane {pid} and its tree: {why}."
+    try:
+        _ = clean_stale_kept.send(str(division), key, body, notify)
+    except Exception:  # a failed notice must not stop the rest of the sweep
+        logging.getLogger(__name__).exception("notice for pane %s failed", pid)
+
+
 def reap_stale(
     sweep: Sweep, pane_rows: list[JsonObject], hooks: ReapHooks = _LIVE_HOOKS
 ) -> None:
     """Close local panes held for stale reasons once their agent is gone 5 minutes."""
-    if sweep.env.machine or sweep.opts.shutdown_all or sweep.opts.force:
+    if any((sweep.env.machine, sweep.opts.shutdown_all, sweep.opts.force)):
         return
     # Ticks, the cleanup service and the garden can sweep at the same time.
     folder = sweep.env.hold.state_dir / "clean-stale-sweep"
@@ -242,8 +263,8 @@ def _reap(sweep: Sweep, pane_rows: list[JsonObject], hooks: ReapHooks) -> None:
             if (plan := _plan(sweep, pid, reason, row)) is not None:
                 plan.groups = procs.orphan_groups
                 _act(sweep, plan, hooks)
-        except Exception:  # one broken tree must not stop the rest of the sweep
+        except Exception as exc:  # one tree must not stop the sweep
             logging.getLogger(__name__).exception("closing stale pane %s failed", pid)
-            sweep.acc.errors.append(f"{pid}: could not close or archive; see the log")
+            _report(sweep, pid, exc, hooks.notify)
     if not sweep.opts.dry_run:
         clean_orphans.save_tracker(sd, nxt, now)
