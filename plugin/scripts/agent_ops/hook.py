@@ -112,6 +112,10 @@ HOST_ENV = "AGENT_RUNS_HOOK_HOST"
 STAMP_SECONDS = 30.0
 WRAP_BLOCKS = 2  # Stop blocks while wrapping up, before the hook lets it stop
 SWEPT_FOLDERS = ("sessions", "pending", "children", "newcomers")
+SWEEP_INTERVAL_SECONDS = 3600.0
+SWEEP_BUDGET_SECONDS = 0.25
+SWEEP_STAMP = ".session-sweep-stamp"
+SWEEP_FORCE_ENV = "AGENT_OPS_FORCE_SWEEP"
 
 # Plan 2b hooks in here: each runs at every Stop of a session bound to a run.
 # They run under the session and run locks, so one that needs git queues
@@ -698,21 +702,59 @@ def _judge(
 # ------------------------------------------------------------------ the hook
 
 
-def _sweep() -> None:
-    """Delete session, pending, child and lock files untouched for 7 days."""
-    root = paths.state_dir()
-    now = time.time()  # file times are wall-clock, whatever the event says
-    for folder in SWEPT_FOLDERS:
-        try:
-            entries = list(os.scandir(root / folder))
-        except FileNotFoundError:
-            continue
+def _sweep_due(root: Path, now: float, *, forced: bool) -> bool:
+    if forced:
+        return True
+    try:
+        return now - (root / SWEEP_STAMP).stat().st_mtime >= SWEEP_INTERVAL_SECONDS
+    except FileNotFoundError:
+        return True
+
+
+def _touch_sweep_stamp(root: Path, now: float) -> None:
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        stamp = root / SWEEP_STAMP
+        stamp.touch(exist_ok=True)
+        os.utime(stamp, (now, now))
+    except OSError as exc:
+        log_event("sweep-stamp-error", error=str(exc))
+
+
+def _sweep_folder(folder: Path, cutoff: float, deadline: float | None) -> bool:
+    try:
+        scan = os.scandir(folder)
+    except FileNotFoundError:
+        return False
+    with scan as entries:
         for entry in entries:
+            if deadline is not None and time.monotonic() >= deadline:
+                return True
             try:
-                if entry.is_file() and now - entry.stat().st_mtime > KEEP_SECONDS:
+                if (
+                    entry.is_file(follow_symlinks=False)
+                    and entry.stat(follow_symlinks=False).st_mtime < cutoff
+                ):
                     Path(entry.path).unlink(missing_ok=True)
             except FileNotFoundError:
                 continue  # another hook removed it first
+    return False
+
+
+def _sweep(*, force: bool = False) -> bool:
+    """Delete session, pending, child and lock files untouched for 7 days."""
+    root = paths.state_dir()
+    now = time.time()  # file times are wall-clock, whatever the event says
+    forced = force or os.environ.get(SWEEP_FORCE_ENV) == "1"
+    if not _sweep_due(root, now, forced=forced):
+        return False
+    _touch_sweep_stamp(root, now)
+    cutoff = now - KEEP_SECONDS
+    deadline = None if forced else time.monotonic() + SWEEP_BUDGET_SECONDS
+    for folder in SWEPT_FOLDERS:
+        if _sweep_folder(root / folder, cutoff, deadline):
+            break
+    return True
 
 
 def _may_checkpoint(call: HookInput) -> bool:

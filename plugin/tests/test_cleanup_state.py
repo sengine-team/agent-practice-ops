@@ -54,18 +54,33 @@ def test_state_prune_dry_run_apply_and_keeps_live(
         _age(folder)
     garden = _aged(root / "garden" / "2020-01-01.md", "old digest\n")
     latest = _aged(root / "garden" / "latest.md", "keep\n")
+    old_session = _aged(root / "sessions" / "old.json", "{}\n")
+    fresh_session = root / "sessions" / "fresh.json"
+    fresh_session.write_text("{}\n", encoding="utf-8")
     applied = cleanup.run_cleanup(
         cleanup.CleanupOptions(dry_run=False, apply=True, state_dir=root)
     )
     kept = events.read_text(encoding="utf-8")
     assert (applied.dry_run, "old" in kept, "new" in kept) == (False, False, True)
-    checks = (dispatch, run_dir, live, missing, prompt, garden, latest)
+    checks = (
+        dispatch,
+        run_dir,
+        live,
+        missing,
+        prompt,
+        garden,
+        latest,
+        old_session,
+        fresh_session,
+    )
     assert [p.exists() for p in checks] == [
         False,
         False,
         True,
         True,
         False,
+        False,
+        True,
         False,
         True,
     ]

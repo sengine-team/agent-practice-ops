@@ -11,15 +11,21 @@ from typing import TYPE_CHECKING
 import pytest
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from collections.abc import Iterator
 
 
-@pytest.fixture(autouse=True)
-def _roomy_meminfo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.fixture(scope="session", autouse=True)
+def _roomy_meminfo(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
     if find_spec("fcntl") is None:
+        yield
         return
     from agent_ops import dispatch_gate_checks
 
-    meminfo = tmp_path / "meminfo"
+    meminfo = tmp_path_factory.mktemp("meminfo") / "meminfo"
     _ = meminfo.write_text("MemAvailable: 1073741824 kB\n", encoding="utf-8")
-    monkeypatch.setattr(dispatch_gate_checks, "MEMINFO", meminfo)
+    original = dispatch_gate_checks.MEMINFO
+    dispatch_gate_checks.MEMINFO = meminfo
+    try:
+        yield
+    finally:
+        dispatch_gate_checks.MEMINFO = original

@@ -36,7 +36,7 @@ test *args:
         esac
     done
     if ((! has_workers)) && [[ -x .venv/bin/python ]] && .venv/bin/python -c 'import xdist' 2>/dev/null; then
-        export PYTEST_ADDOPTS="${PYTEST_ADDOPTS:+$PYTEST_ADDOPTS }-n auto"
+        export PYTEST_ADDOPTS="${PYTEST_ADDOPTS:+$PYTEST_ADDOPTS }-n ${PYTEST_WORKERS:-8}"
     fi
     if [[ -n ${OPS_CI_TMP:-} && $OPS_CI_TMP == "${TMPDIR:-}" ]]; then
         exec uv run --locked pytest "$@"
@@ -50,7 +50,7 @@ test *args:
     done
     [[ -n ${work:-} ]] || exit 1
     cleanup() {
-        find "$work" -type d -exec chmod u+rwx -- {} +
+        find "$work" -type d ! -perm -u=rwx -exec chmod u+rwx -- {} ';'
         rm -rf -- "$work"
     }
     trap cleanup EXIT

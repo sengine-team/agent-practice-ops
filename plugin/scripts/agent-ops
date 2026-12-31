@@ -24,6 +24,8 @@ def _run() -> int:
         from agent_ops import tick_runner
 
         return tick_runner.main(_load_cli)
+    if sys.version_info >= (3, 15) and hasattr(sys, "set_lazy_imports"):
+        sys.set_lazy_imports("all")
     from agent_ops.cli import main
 
     try:

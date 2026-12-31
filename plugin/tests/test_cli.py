@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import argparse
+import ast
+import importlib
 import json
 import os
 import re
@@ -412,3 +415,26 @@ def test_cli_without_curses(args: list[str], code: int, message: str) -> None:
     assert result.returncode == code
     assert message in result.stdout + result.stderr
     assert "Traceback" not in result.stderr
+
+
+def test_every_registered_subcommand_imports_cleanly() -> None:
+    parser = cli._parser()
+    subparsers = [
+        action
+        for action in parser._actions
+        if isinstance(action, argparse._SubParsersAction)
+    ]
+    assert len(subparsers) == 1
+    registered = set(subparsers[0].choices)
+    assert registered == set(cli._COMMANDS) | {"events"}
+    source = Path(cli.__file__).read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            if not node.module.startswith("agent_ops"):
+                continue
+            mod = importlib.import_module(node.module)
+            for alias in node.names:
+                if hasattr(mod, alias.name):
+                    continue
+                _ = importlib.import_module(f"{node.module}.{alias.name}")

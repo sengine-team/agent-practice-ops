@@ -15,11 +15,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import (
     artifact_store,
-    brief_audit,
-    brief_records,
-    briefs,
     build_monitor,
-    build_reports,
     chat_cli,
     clean_cli,
     codegraph_cli,
@@ -33,19 +29,14 @@ from agent_ops import (
     desk_cli,
     dispatch_cleanup,
     dispatch_queue,
-    dispatch_worktree_store,
     division_pause,
     division_status,
-    divisions,
     events_view,
-    executor_recovery,
     garden,
-    handoffs,
     handoffs_cli,
     hook_change_cli,
     host_clean_cli,
     merge_holds_cli,
-    offload,
     offload_cli,
     ops_telemetry,
     oversee,
@@ -54,51 +45,33 @@ from agent_ops import (
     pipeline_cli,
     preempt_cli,
     recipe_exec,
-    release_drift,
     release_fleet,
     routing_trial,
     scope_publish,
-    standing_desk,
-    telemetry_store,
     token_usage,
     transcript_archive_cli,
-    units,
     verification_cli,
-    workshop_health,
 )
 from agent_ops import cli_parallel as par
 from agent_ops import message_cli as msg
 from agent_ops import prebrief_audit as prebrief
 from agent_ops import summary_format as summary_format
 from agent_ops.auth_status import command as auth_cmd
-from agent_ops.cli_divisions import cmd_divisions, dispatch_brief, register_commands
+from agent_ops.cli_divisions import register_commands
 from agent_ops.cli_io import err as _err
 from agent_ops.cli_io import out as _out
 from agent_ops.cli_runs import LIVE as LIVE
 from agent_ops.cli_runs import RESUMABLE as RESUMABLE
-from agent_ops.cli_runs import end as _end
-from agent_ops.cli_runs import list_runs as _list
-from agent_ops.cli_runs import resume as _resume
-from agent_ops.cli_runs import status as _status
-from agent_ops.commands import make_runner, receipts_enforced, verify_receipt
-from agent_ops.declare import DEFAULT_DRAIN_GRACE_S, describe, parse_short
-from agent_ops.maintenance.cli import cmd_args as maintenance_cmd
+from agent_ops.commands import make_runner
+from agent_ops.declare import DEFAULT_DRAIN_GRACE_S
 from agent_ops.maintenance.cli import configure_parser as configure_maintenance
-from agent_ops.quota_desks import check_codex_config
-from agent_ops.quota_select import OverrideError, SelectContext, select_host
-from agent_ops.runs import (
-    ENV_RUN_ID,
-    bind_pending,
-    create_run,
-    log_event,
-)
 from agent_ops.spawn import KINDS
 from agent_ops.tiers import MODES
-from agent_ops.titles import run_title
-from agent_ops.worker_models import WorkerPolicyError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
+
+    from agent_ops import briefs
 
 
 PENDING_LINE = "Bound when this session's next tool call runs."
@@ -106,58 +79,65 @@ _SINCE = re.compile(r"(\d+(?:\.\d+)?)([smhd])", re.IGNORECASE)
 _UNIT_SECONDS = {"s": 1.0, "m": 60.0, "h": 3600.0, "d": 86400.0}
 
 
-class _Args(build_monitor.Arguments, release_fleet.Arguments):
-    """Typed results; each subcommand sets only the fields it defines."""
+if TYPE_CHECKING:
 
-    telemetry_action: str
-    accounting: Path | None
-    scope_dispatch: str
-    scope_result: str
-    scope_note: str
-    tip: str
-    consolidate_apply: bool
-    consolidate_command: str | None
-    archive_source: Path
-    archive_cold_days: float
-    archive_apply: bool
-    command: str
-    words: list[str]
-    id: str | None
-    since: str | None
-    units_command: str
-    plan: str
-    unit: str
-    claim_unit: str | None
-    kind: str | None
-    model: str | None
-    codex_config: list[str]
-    keep_going: bool
-    checks: list[str] | None
-    integrator_command: str
-    owner_said: str | None
-    hold_cmd: str
-    report: bool
-    grace: float
-    reason: str
-    verdict: str
-    note: str
-    dry_run: bool
-    mode: str
-    base: str | None
-    tick: bool
-    spawn_route: bool
-    title: str
-    description: str
-    json_out: bool
-    permissions: str | None
-    handoff: str
-    show_all: bool
-    raw: bool
-    limit: int | None
-    target: str
-    subject: str
-    body: str
-    preempted: bool
+    class _Args(build_monitor.Arguments, release_fleet.Arguments):
+        """Typed results; each subcommand sets only the fields it defines."""
+
+        telemetry_action: str
+        accounting: Path | None
+        scope_dispatch: str
+        scope_result: str
+        scope_note: str
+        tip: str
+        consolidate_apply: bool
+        consolidate_command: str | None
+        archive_source: Path
+        archive_cold_days: float
+        archive_apply: bool
+        command: str
+        words: list[str]
+        id: str | None
+        since: str | None
+        units_command: str
+        plan: str
+        unit: str
+        claim_unit: str | None
+        kind: str | None
+        model: str | None
+        codex_config: list[str]
+        keep_going: bool
+        checks: list[str] | None
+        integrator_command: str
+        owner_said: str | None
+        hold_cmd: str
+        report: bool
+        grace: float
+        reason: str
+        verdict: str
+        note: str
+        dry_run: bool
+        mode: str
+        base: str | None
+        tick: bool
+        spawn_route: bool
+        title: str
+        description: str
+        json_out: bool
+        permissions: str | None
+        handoff: str
+        show_all: bool
+        raw: bool
+        limit: int | None
+        target: str
+        subject: str
+        body: str
+        preempted: bool
+
+else:
+
+    class _Args(argparse.Namespace):
+        pass
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -354,6 +334,13 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _start(args: _Args, now: float, cwd: str) -> int:
+    from agent_ops import units
+    from agent_ops.declare import describe, parse_short
+    from agent_ops.quota_desks import check_codex_config
+    from agent_ops.quota_select import SelectContext, select_host
+    from agent_ops.runs import ENV_RUN_ID, bind_pending, create_run, log_event
+    from agent_ops.titles import run_title
+
     try:
         run = parse_short(" ".join(args.words), now)
         handoffs_cli.require_open_order(args.handoff)
@@ -431,6 +418,8 @@ def _refile_brief(existing: briefs.Brief, created: briefs.Brief) -> briefs.Brief
 
 
 def _consolidate(args: _Args, now: float) -> int:
+    from agent_ops import brief_records, divisions
+
     division = args.division
     config = (
         divisions.find_division(division, divisions.load_divisions())
@@ -449,6 +438,8 @@ def _consolidate(args: _Args, now: float) -> int:
 
 
 def _division_pause_cmd(args: _Args) -> int:
+    from agent_ops import workshop_health
+
     status = division_pause.cmd_args(args)
     if status == 0 and args.pause_cmd == "resume":
         _ = workshop_health.report(workshop_health.stderr, include_watchdog=True)
@@ -456,6 +447,8 @@ def _division_pause_cmd(args: _Args) -> int:
 
 
 def _resume_cmd(args: _Args, moment: float) -> int:
+    from agent_ops.cli_runs import resume as _resume
+
     if args.preempted:
         return preempt_cli.cmd_resume_preempted(args, moment, _out)
     if not args.id:
@@ -471,6 +464,8 @@ def _file_dispatch_archive_evidence(
     archive: Path,
     evidence: str,
 ) -> str:
+    from agent_ops import briefs, offload
+
     remote_status = offload.return_statuses(repo).get(ident)
     machine = row.get("machine")
     if machine == "local" and remote_status is not None:
@@ -511,6 +506,9 @@ def _file_dispatch_archive_evidence(
 
 def _maintenance(args: argparse.Namespace) -> int:
     """Run maintenance; the nightly all-repo run also reports release drift."""
+    from agent_ops import briefs, release_drift
+    from agent_ops.maintenance.cli import cmd_args as maintenance_cmd
+
     code = maintenance_cmd(args)
     if getattr(args, "all_repos", False) and not getattr(args, "dry_run", False):
         for title, summary in release_drift.nightly_alerts():
@@ -522,6 +520,8 @@ def _maintenance(args: argparse.Namespace) -> int:
 
 
 def _dispatch_archive(args: argparse.Namespace) -> int:
+    from agent_ops import divisions, offload
+
     if denied := divisions.require_orchestrator(os.environ):
         _err(f"agent-ops: {denied}")
         return 1
@@ -530,22 +530,109 @@ def _dispatch_archive(args: argparse.Namespace) -> int:
     )
 
 
+def _telemetry_cmd(args: _Args) -> int:
+    from agent_ops import telemetry_store
+
+    return telemetry_store.command(args.telemetry_action, args.accounting)
+
+
+def _build_progress_cmd(args: _Args) -> int:
+    from agent_ops import dispatch_worktree_store
+
+    return build_monitor.command(
+        args, paths.state_dir(), dispatch_worktree_store.build_lifecycles()
+    )
+
+
+def _status_cmd(args: _Args, moment: float) -> int:
+    from agent_ops.cli_runs import status as _status
+
+    return _status(args.id, moment, json_out=args.json_out)
+
+
+def _end_cmd(args: _Args) -> int:
+    from agent_ops.cli_runs import end as _end
+
+    return _end(args.id or "")
+
+
+def _list_cmd(args: _Args, moment: float) -> int:
+    from agent_ops.cli_runs import list_runs as _list
+
+    return _list(moment, json_out=args.json_out)
+
+
+def _dispatch_cmd(args: _Args) -> int:
+    from agent_ops import handoffs
+
+    return oversee.cmd_dispatch_args(args, par.perm_spec, handoffs.link_task_handoffs)
+
+
+def _workshop_health_cmd() -> int:
+    from agent_ops import workshop_health
+
+    return workshop_health.report(workshop_health.stderr)
+
+
+def _divisions_cmd(args: _Args) -> int:
+    if args.pause_cmd:
+        return _division_pause_cmd(args)
+    if args.report:
+        return division_status.cmd_divisions_report(args)
+    from agent_ops.cli_divisions import cmd_divisions
+
+    return cmd_divisions(json_out=args.json_out)
+
+
+def _brief_cmd(args: _Args, moment: float) -> int:
+    if args.brief_command == "audit":
+        from agent_ops import brief_audit
+
+        return brief_audit.command(args)
+    from agent_ops.cli_divisions import dispatch_brief
+
+    return dispatch_brief(args, moment, _refile_brief)
+
+
+def _executor_recovery_cmd(moment: float) -> int:
+    from agent_ops import executor_recovery
+
+    return executor_recovery.tick(moment)
+
+
+def _decisions_cmd(args: _Args, moment: float) -> int:
+    from agent_ops.runs import log_event
+
+    return desk_cli.decisions(
+        lambda: decisions_cli.run_command(args, moment, _out, _err, log_event),
+        args,
+        moment,
+    )
+
+
+def _check_worker_cmd(args: _Args, cwd: str | None) -> int:
+    from agent_ops.commands import receipts_enforced, verify_receipt
+
+    return prebrief.cmd_args(
+        args,
+        _here(cwd),
+        verify=verify_receipt,
+        enforce=receipts_enforced(paths.config_file()),
+    )
+
+
 _COMMANDS: Mapping[str, _Handler] = {
     "codegraph": lambda a, _m, c: codegraph_cli.cmd_args(a, Path(_here(c))),
     "artifact": lambda a, _m, _c: artifact_store.command(a),
-    "telemetry": lambda a, _m, _c: telemetry_store.command(
-        a.telemetry_action, a.accounting
-    ),
+    "telemetry": lambda a, _m, _c: _telemetry_cmd(a),
     "routing-trial": lambda a, _m, _c: routing_trial.command(a),
-    "build-progress": lambda a, _m, _c: build_monitor.command(
-        a, paths.state_dir(), dispatch_worktree_store.build_lifecycles()
-    ),
+    "build-progress": lambda a, _m, _c: _build_progress_cmd(a),
     "start": lambda a, m, c: desk_cli.start_cmd(_start, a, m, _here(c)),
-    "status": lambda a, m, _c: _status(a.id, m, json_out=a.json_out),
+    "status": lambda a, m, _c: _status_cmd(a, m),
     "pause": lambda a, m, _c: preempt_cli.cmd_pause(a, m, _out, _err),
     "resume": lambda a, m, _c: _resume_cmd(a, m),
-    "end": lambda a, _m, _c: _end(a.id or ""),
-    "list": lambda a, m, _c: _list(m, json_out=a.json_out),
+    "end": lambda a, _m, _c: _end_cmd(a),
+    "list": lambda a, m, _c: _list_cmd(a, m),
     "claim": lambda a, m, c: par.cmd_claim(a.claim_unit, _here(c), os.environ, m),
     "release": lambda a, m, c: (
         release_fleet.command(a, paths.state_dir(), Path(_here(c)))
@@ -584,26 +671,12 @@ _COMMANDS: Mapping[str, _Handler] = {
         a, par.perm_spec, m, chat_cli.owner_chat_hook(par.perm_spec)
     ),
     "dispatch-batch": lambda a, _m, _c: oversee.cmd_batch(preview=a.dry_run),
-    "dispatch": lambda a, _m, _c: oversee.cmd_dispatch_args(
-        a, par.perm_spec, handoffs.link_task_handoffs
-    ),
+    "dispatch": lambda a, _m, _c: _dispatch_cmd(a),
     "layout": lambda a, _m, _c: oversee.cmd_layout_args(a),
     "relabel": lambda a, _m, _c: oversee.cmd_relabel_args(a),
-    "workshop-health": lambda _a, _m, _c: workshop_health.report(
-        workshop_health.stderr
-    ),
-    "divisions": lambda a, _m, _c: (
-        _division_pause_cmd(a)
-        if a.pause_cmd
-        else division_status.cmd_divisions_report(a)
-        if a.report
-        else cmd_divisions(json_out=a.json_out)
-    ),
-    "brief": lambda a, m, _c: (
-        brief_audit.command(a)
-        if a.brief_command == "audit"
-        else dispatch_brief(a, m, _refile_brief)
-    ),
+    "workshop-health": lambda _a, _m, _c: _workshop_health_cmd(),
+    "divisions": lambda a, _m, _c: _divisions_cmd(a),
+    "brief": lambda a, m, _c: _brief_cmd(a, m),
     "clean": lambda a, _m, _c: clean_cli.cmd_clean_args(
         a, restart_oversee=lambda: oversee.cmd_oversee(oversee.OverseeOptions())
     ),
@@ -623,11 +696,9 @@ _COMMANDS: Mapping[str, _Handler] = {
     ),
     "pipeline": lambda a, _m, _c: pipeline_cli.cmd_pipeline_args(a, par.perm_spec),
     "codex-hook-incidents": lambda a, m, _c: codex_hook_incidents.tick(a, m),
-    "executor-recovery": lambda _a, m, _c: executor_recovery.tick(m),
+    "executor-recovery": lambda _a, m, _c: _executor_recovery_cmd(m),
     "dashboard": lambda a, _m, _c: a.dashboard_handler(a),
-    "decisions": lambda a, m, _: desk_cli.decisions(
-        lambda: decisions_cli.run_command(a, m, _out, _err, log_event), a, m
-    ),
+    "decisions": lambda a, m, _: _decisions_cmd(a, m),
     "consolidate": lambda a, m, _c: _consolidate(a, m),
     "garden": lambda a, m, _c: desk_cli.garden(
         garden.cmd_garden_args,
@@ -656,12 +727,7 @@ _COMMANDS: Mapping[str, _Handler] = {
     ),
     "usage": lambda a, m, _c: token_usage.cmd_usage_args(a, m),
     "trust-codex-hooks": lambda a, _m, _c: codex_trust_cli.cmd_args(a),
-    "check-worker": lambda a, _, c: prebrief.cmd_args(
-        a,
-        _here(c),
-        verify=verify_receipt,
-        enforce=receipts_enforced(paths.config_file()),
-    ),
+    "check-worker": lambda a, _, c: _check_worker_cmd(a, c),
 }
 
 _UNITS_COMMANDS: Mapping[str, _Handler] = {
@@ -725,6 +791,10 @@ def main(
 
 
 def _execute_command(args: _Args, now: float | None, cwd: str | None) -> int:
+    from agent_ops import briefs, divisions, standing_desk
+    from agent_ops.quota_select import OverrideError
+    from agent_ops.worker_models import WorkerPolicyError
+
     moment = time.time() if now is None else now
     with standing_desk.detached_bindings(
         os.environ, enabled=not _must_keep_agent_binding(args)
@@ -741,6 +811,8 @@ def _execute_command(args: _Args, now: float | None, cwd: str | None) -> int:
 
 
 def _scope_verdict(args: _Args, now: float) -> int:
+    from agent_ops import build_reports
+
     reason = build_reports.verdict(
         args.scope_dispatch, args.tip, args.scope_result, args.scope_note, now
     )

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import tomllib
 from typing import TYPE_CHECKING, get_args
 
 import pytest
@@ -409,3 +411,44 @@ def test_pre_tool_systemd_run_guard_applies_across_all_hosts(tmp_path: Path) -> 
             )
             == ""
         )
+
+
+def test_load_config_caches_and_invalidates_on_mtime_size_and_delete(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    parses = 0
+    real_loads = tomllib.loads
+
+    def counting_loads(text: str) -> dict[str, object]:
+        nonlocal parses
+        parses += 1
+        return real_loads(text)
+
+    monkeypatch.setattr(tomllib, "loads", counting_loads)
+    write('mode = "observe"\n')
+    first = load_config()
+    second = load_config()
+    assert first == second
+    assert first.default_mode == "observe"
+    assert parses == 1
+
+    path = paths.config_file()
+    path.write_text('mode = "enforce"\n[desks]\nsleep_after_minutes = 35\n')
+    third = load_config()
+    assert third.default_mode == "enforce"
+    assert third.desk_sleep_minutes == 35
+    assert parses == 2
+
+    same_len = 'mode = "observe"\n[desks]\nsleep_after_minutes = 40\n'
+    assert len(same_len) == path.stat().st_size
+    path.write_text(same_len)
+    bumped = path.stat().st_mtime + 2.0
+    os.utime(path, (bumped, bumped))
+    fourth = load_config()
+    assert fourth.default_mode == "observe"
+    assert fourth.desk_sleep_minutes == 40
+    assert parses == 3
+
+    path.unlink()
+    assert load_config() == Config()
+    assert parses == 3

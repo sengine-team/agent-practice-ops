@@ -456,6 +456,32 @@ def test_session_start_removes_week_old_state(tmp_path: Path) -> None:
     assert fresh.exists()
 
 
+def test_session_start_rate_limits_sweep_until_stale_or_forced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = paths.state_dir()
+    old = time.time() - 8 * 86400
+    send("claude-session-start.json", tmp_path, at=NOW)
+    stamp = root / hook.SWEEP_STAMP
+    assert stamp.is_file()
+    later = root / "sessions" / "later.json"
+    later.parent.mkdir(parents=True, exist_ok=True)
+    later.write_text("{}")
+    os.utime(later, (old, old))
+    send("claude-session-start.json", tmp_path, at=NOW + 1)
+    assert later.exists()
+    stale_stamp = time.time() - hook.SWEEP_INTERVAL_SECONDS - 60
+    os.utime(stamp, (stale_stamp, stale_stamp))
+    send("claude-session-start.json", tmp_path, at=NOW + 2)
+    assert not later.exists()
+    forced = root / "sessions" / "forced.json"
+    forced.write_text("{}")
+    os.utime(forced, (old, old))
+    monkeypatch.setenv(hook.SWEEP_FORCE_ENV, "1")
+    send("claude-session-start.json", tmp_path, at=NOW + 3)
+    assert not forced.exists()
+
+
 def test_progress_stamp_only_after_work_and_at_most_every_30s(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

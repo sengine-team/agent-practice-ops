@@ -8,7 +8,7 @@ import time
 from contextlib import closing
 from dataclasses import replace
 from threading import RLock
-from typing import TYPE_CHECKING, final
+from typing import TYPE_CHECKING, Literal, final
 
 from agent_ops.dashboard_index_live import UsageCollector as UsageCollector
 from agent_ops.dashboard_index_query import query_usage
@@ -61,6 +61,10 @@ if TYPE_CHECKING:
     from types import TracebackType
 
 
+WAL_SIZE_LIMIT_BYTES = 16 * 1024 * 1024
+CHECKPOINT_INTERVAL_SECONDS = 300.0
+
+
 @final
 class DashboardIndex:
     """The sole writer of derived dashboard facts, keys, and checkpoints."""
@@ -72,13 +76,39 @@ class DashboardIndex:
         self._write_lock = RLock()
         self._connection.execute("PRAGMA journal_mode=WAL")
         self._connection.execute("PRAGMA synchronous=NORMAL")
+        self._connection.execute(f"PRAGMA journal_size_limit={WAL_SIZE_LIMIT_BYTES}")
+        self._closed = False
+        self._last_checkpoint = time.monotonic()
         self._rates = rate_book or RateBook()
         self._create_schema()
 
-    def close(self) -> None:
-        """Close the local database connection."""
+    def checkpoint(
+        self, mode: Literal["PASSIVE", "TRUNCATE"] = "PASSIVE"
+    ) -> tuple[int, int, int]:
+        """Flush WAL frames into the main database file."""
+        if mode not in ("PASSIVE", "TRUNCATE"):
+            raise ValueError(f"unsupported checkpoint mode: {mode!r}")
         with self._write_lock:
-            self._connection.close()
+            row = self._connection.execute(f"PRAGMA wal_checkpoint({mode})").fetchone()
+            self._last_checkpoint = time.monotonic()
+        if row is None:
+            return (0, 0, 0)
+        return (int(row[0]), int(row[1]), int(row[2]))
+
+    def _maybe_checkpoint(self, *, idle: bool = False) -> None:
+        if time.monotonic() - self._last_checkpoint >= CHECKPOINT_INTERVAL_SECONDS:
+            _ = self.checkpoint("TRUNCATE" if idle else "PASSIVE")
+
+    def close(self) -> None:
+        """Checkpoint and close the local database connection."""
+        with self._write_lock:
+            if self._closed:
+                return
+            self._closed = True
+            try:
+                _ = self._connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            finally:
+                self._connection.close()
 
     def __enter__(self) -> DashboardIndex:
         return self
@@ -128,6 +158,7 @@ class DashboardIndex:
                     observed_at=now,
                 )
             )
+        self._maybe_checkpoint()
         return IngestResult(
             source_id=spec.source_id,
             offset=batch.offset,
@@ -151,6 +182,7 @@ class DashboardIndex:
         with self._write_lock, self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
             inserted, duplicate = self._replace_source(source_id, facts, moment)
+        self._maybe_checkpoint()
         return IngestResult(
             source_id=source_id,
             offset=0,
@@ -177,13 +209,19 @@ class DashboardIndex:
         observed_at: float,
     ) -> None:
         """Publish one refresh, including source removals, in a single commit."""
+        changed_items = tuple(changed)
+        removed_items = tuple(removed)
+        if not changed_items and not removed_items:
+            self._maybe_checkpoint(idle=True)
+            return
         with self._write_lock, self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
-            for source in changed:
+            for source in changed_items:
                 _ = self._replace_source(source.source_id, source.facts, observed_at)
                 self._store_fact_checkpoint(source)
-            for source_id in removed:
+            for source_id in removed_items:
                 self._delete_source(source_id)
+        self._maybe_checkpoint()
 
     def fact_checkpoints(self, lookup_keys: Iterable[str]) -> dict[str, FactCheckpoint]:
         """Return durable pre-parse checkpoints in bounded SQLite reads."""

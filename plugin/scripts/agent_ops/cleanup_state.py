@@ -1,15 +1,17 @@
 from __future__ import annotations
 
+import os
 import shutil
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops.cleanup_events import StateCleanup, prune_events
 from agent_ops.jsontypes import loads_object
+from agent_ops.runs import KEEP_SECONDS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
-    from pathlib import Path
 
 from agent_ops.cleanup_protection import DispatchSnapshot as DispatchSnapshot
 from agent_ops.cleanup_protection import cleanup_state_dir as cleanup_state_dir
@@ -18,6 +20,7 @@ from agent_ops.cleanup_protection import (
 )
 
 _LIVE = frozenset({"running", "paused", "draining", "wrapping-up"})
+_SESSION_FOLDERS = ("sessions", "pending", "children", "newcomers")
 
 
 def _old(path: Path, cutoff: float) -> bool:
@@ -83,8 +86,47 @@ def _dir_items(state_dir: Path, name: str) -> list[Path]:
     return sorted(folder.iterdir()) if folder.is_dir() else []
 
 
+def _is_expired_file(entry: os.DirEntry[str], cutoff: float) -> bool:
+    try:
+        return (
+            entry.is_file(follow_symlinks=False)
+            and entry.stat(follow_symlinks=False).st_mtime < cutoff
+        )
+    except FileNotFoundError:
+        return False
+
+
+def _prune_session_dir(folder: Path, cutoff: float, *, apply: bool) -> int:
+    try:
+        scan = os.scandir(folder)
+    except FileNotFoundError:
+        return 0
+    removed = 0
+    with scan as entries:
+        for entry in entries:
+            if not _is_expired_file(entry, cutoff):
+                continue
+            if apply and not _drop(Path(entry.path)):
+                continue
+            removed += 1
+    return removed
+
+
+def _prune_session_folders(
+    state_dir: Path, cutoff: float, *, apply: bool
+) -> StateCleanup:
+    return StateCleanup(
+        sum(
+            _prune_session_dir(state_dir / name, cutoff, apply=apply)
+            for name in _SESSION_FOLDERS
+        )
+    )
+
+
 def prune_state(state_dir: Path, retention_days: float, *, apply: bool) -> StateCleanup:
-    cutoff = time.time() - max(0.0, retention_days) * 86400.0
+    now = time.time()
+    cutoff = now - max(0.0, retention_days) * 86400.0
+    session_cutoff = now - min(max(0.0, retention_days) * 86400.0, KEEP_SECONDS)
     keep_ids = protected_dispatch_ids(state_dir)
     garden = state_dir / "garden"
     garden_files = (
@@ -94,6 +136,7 @@ def prune_state(state_dir: Path, retention_days: float, *, apply: bool) -> State
     )
     parts = (
         prune_events(state_dir / "events.jsonl", cutoff, apply=apply),
+        _prune_session_folders(state_dir, session_cutoff, apply=apply),
         _prune(
             sorted((state_dir / "dispatches").iterdir())
             if (state_dir / "dispatches").is_dir()

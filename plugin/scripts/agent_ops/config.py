@@ -28,6 +28,7 @@ from __future__ import annotations
 import shlex
 import tomllib
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import TYPE_CHECKING, Literal, cast
 
 from agent_ops import paths
@@ -64,6 +65,7 @@ __all__ = [
     "matched_deny_command",
     "shell_deny_reason",
 ]
+
 
 Mode = Literal["observe", "enforce"]
 Rule = Literal[
@@ -139,18 +141,12 @@ class Config:
         return self.modes.get(rule, self.default_mode)
 
 
+_MODE_BY_NAME: Mapping[object, Mode] = {mode: mode for mode in MODES}
+_RULE_BY_NAME: Mapping[str, Rule] = {rule: rule for rule in RULES}
+
+
 def _as_mode(value: object) -> Mode | None:
-    for mode in MODES:
-        if value == mode:
-            return mode
-    return None
-
-
-def _as_rule(name: str) -> Rule | None:
-    for rule in RULES:
-        if name == rule:
-            return rule
-    return None
+    return _MODE_BY_NAME.get(value) if isinstance(value, str) else None
 
 
 def _table(raw: Mapping[str, object], key: str) -> Mapping[str, object]:
@@ -211,16 +207,7 @@ def _parse_tiers(raw: Mapping[str, object]) -> dict[Tier, tuple[TierTarget, ...]
     return parsed
 
 
-def load_config(path: Path | None = None) -> Config:
-    """Read the config file, falling back to the defaults."""
-    source = path or paths.config_file()
-    try:
-        raw: dict[str, object] = tomllib.loads(source.read_text())
-    except FileNotFoundError:
-        return Config()
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
-        log_event("config-error", path=str(source), error=str(exc))
-        return Config()
+def _parse_config(raw: Mapping[str, object]) -> Config:
     default_mode: Mode = "observe"
     if "mode" in raw:
         chosen = _as_mode(raw["mode"])
@@ -230,7 +217,7 @@ def load_config(path: Path | None = None) -> Config:
             default_mode = chosen
     modes: dict[Rule, Mode] = {}
     for name, value in _table(raw, "rules").items():
-        rule = _as_rule(name)
+        rule = _RULE_BY_NAME.get(name)
         mode = _as_mode(value)
         if rule is None or mode is None:
             log_event(
@@ -252,6 +239,26 @@ def load_config(path: Path | None = None) -> Config:
         oversee_inbox_pointer=_table(raw, "oversee").get("inbox_pointer") is not False,
         guards=_table(raw, "guards"),
     )
+
+
+@lru_cache(maxsize=32)
+def _read_config(source: Path, _stamp: tuple[int, int, int, int]) -> Config:
+    raw: dict[str, object] = tomllib.loads(source.read_text())
+    return _parse_config(raw)
+
+
+def load_config(path: Path | None = None) -> Config:
+    """Read the config file, falling back to the defaults."""
+    source = path or paths.config_file()
+    try:
+        info = source.stat()
+        stamp = (info.st_mtime_ns, info.st_ctime_ns, info.st_size, info.st_ino)
+        return _read_config(source, stamp)
+    except FileNotFoundError:
+        return Config()
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        log_event("config-error", path=str(source), error=str(exc))
+        return Config()
 
 
 def shell_deny_reason(

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import os
 import signal
+import subprocess
 import sys
-import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -16,7 +16,7 @@ from agent_ops import host_os, tick_runner
 forks = pytest.mark.skipif(host_os.DARWIN, reason="only Linux preloads and forks")
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Sequence
     from typing import NoReturn
 
 
@@ -59,32 +59,33 @@ def test_division_report_remains_the_only_suppressed_step() -> None:
     assert hidden == ["divisions"]
 
 
-def _await_one_thread() -> None:
-    """Give a just-joined thread time to leave /proc, which ``main`` counts."""
-    deadline = time.monotonic() + 1.0
-    while len(list(Path("/proc/self/task").iterdir())) > 1:
-        if time.monotonic() > deadline:
-            return  # ``main`` then refuses to fork, and the test says so
-        time.sleep(0.01)
-
-
 @forks
 def test_preload_once_and_preserve_schedule(tmp_path: Path) -> None:
     record = tmp_path / "schedule"
-    loads: list[int] = []
-
-    def command(argv: Sequence[str]) -> int:
-        with record.open("a", encoding="utf-8") as stream:
-            _ = stream.write(" ".join(argv) + "\n")
-        return 3 if argv[0] == "clean" else 0
-
-    def load() -> Callable[[Sequence[str]], int]:
-        loads.append(1)
-        return command
-
-    _await_one_thread()
-    assert tick_runner.main(load) == 0
-    assert loads == [1]
+    scripts = Path(tick_runner.__file__).resolve().parents[1]
+    probe = (
+        "from pathlib import Path\n"
+        "from agent_ops import tick_runner\n"
+        f"record = Path({str(record)!r})\n"
+        "loads = []\n"
+        "def command(argv):\n"
+        "    with record.open('a', encoding='utf-8') as s:\n"
+        "        s.write(' '.join(argv) + '\\n')\n"
+        "    return 3 if argv[0] == 'clean' else 0\n"
+        "def load():\n"
+        "    loads.append(1)\n"
+        "    return command\n"
+        "assert tick_runner.main(load) == 0\n"
+        "assert loads == [1]\n"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", probe],
+        env={**os.environ, "PYTHONPATH": str(scripts)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
     assert record.read_text(encoding="utf-8").splitlines() == [
         "codex-hook-incidents",
         "executor-recovery",

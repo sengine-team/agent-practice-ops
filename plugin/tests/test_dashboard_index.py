@@ -9,6 +9,8 @@ from dataclasses import replace
 
 import pytest
 from agent_ops.dashboard_index import (
+    CHECKPOINT_INTERVAL_SECONDS,
+    WAL_SIZE_LIMIT_BYTES,
     DashboardIndex,
     DecodedLine,
     ModelRate,
@@ -255,3 +257,23 @@ def test_replacement_restarts_at_zero_and_replaces_source_facts(tmp_path):
         assert index.query_usage(query, as_of=AS_OF).totals.calls == 1
         index.replace_source("feed", ())
         assert index.query_usage(query, as_of=AS_OF).totals.calls == 1
+
+
+def test_wal_size_limit_and_checkpoint_hygiene(tmp_path):
+    database = tmp_path / "usage.sqlite"
+    wal = tmp_path / "usage.sqlite-wal"
+    with DashboardIndex(database) as index:
+        limit = index._connection.execute("PRAGMA journal_size_limit").fetchone()
+        assert limit == (WAL_SIZE_LIMIT_BYTES,)
+        index.replace_source("feed", (BUILD, REVIEW), observed_at=AS_OF)
+        assert wal.exists()
+        assert wal.stat().st_size > 0
+        busy, log_frames, checkpointed = index.checkpoint("PASSIVE")
+        assert (busy, log_frames >= checkpointed >= 0) == (0, True)
+        index.replace_source("feed", (BUILD,), observed_at=AS_OF + 1)
+        index._last_checkpoint -= CHECKPOINT_INTERVAL_SECONDS + 1.0
+        index.refresh_sources((), (), observed_at=AS_OF + 2)
+        assert wal.stat().st_size == 0
+        with pytest.raises(ValueError, match="unsupported checkpoint mode"):
+            index.checkpoint("INVALID")
+    assert not wal.exists() or wal.stat().st_size == 0
