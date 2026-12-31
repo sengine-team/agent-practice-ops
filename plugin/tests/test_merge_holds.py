@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from _dispatch_helpers import fake_herdr, git, init_repo
+from _dispatch_helpers import fake_herdr, git, git_runner, init_repo
 from _prebrief_helpers import receipt_verifier
 from agent_ops import (
     briefs,
@@ -459,15 +459,16 @@ def test_an_owner_pipeline_hold_blocks_and_is_never_auto_released(
     reason = "pipeline:repo:review"
     merge_hold_gate.pipeline_hold("d-1", reason)
     [lead] = merge_holds.load_holds()
-    scope = (("d-1",), str(tmp_path), ("a", "b"), reason)
+    repo = init_repo(tmp_path)
+    base = git(repo, "rev-parse", "HEAD")
+    _ = (repo / "README.md").write_text("updated\n")
+    _ = git(repo, "commit", "-am", "Update README")
+    scope = (("d-1",), str(repo), (base, git(repo, "rev-parse", "HEAD")), reason)
 
-    def quiet(_args: Sequence[str]) -> CommandResult:
-        return CommandResult(1, "", "")
-
-    assert merge_hold_gate.refusal_for(scope, quiet) is None
+    assert merge_hold_gate.refusal_for(scope, git_runner) is None
     assert _retier(lead.id, "owner") == 0
     owner = merge_holds.load_holds()[-1]
-    assert merge_hold_gate.refusal_for(scope, quiet) == owner
+    assert merge_hold_gate.refusal_for(scope, git_runner) == owner
 
     merge_hold_gate.pipeline_hold("d-1", reason, release=True)
 

@@ -404,7 +404,6 @@ may_import = [
 ]
 consumers = [
     "agent_ops.authority",
-    "agent_ops.build_progress",
     "agent_ops.build_reports",
     "agent_ops.claims",
     "agent_ops.clean_pane_retirement",
@@ -5431,7 +5430,7 @@ tests = ["plugin/tests/test_build_progress.py"]
 budget_lines = 300
 reason = "Synthetic evidence unit approved in b-20261221-0630-36f1 with expert review b-20261221-0629-7f46."
 owns = "Build evidence, sampling continuity and the evidence-to-status transition."
-may_import = ["agent_ops.base"]
+may_import = []
 consumers = ["agent_ops.build_monitor"]
 capabilities = []
 

@@ -929,9 +929,6 @@
     "boundary-edges-full": {},
     "clones": {},
     "edges": {
-      "agent_ops.adhoc -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
-        "value": 1
-      },
       "agent_ops.chat -> agent_ops.dispatch : plugin/scripts/agent_ops/dispatch_worker.py": {
         "expires": "2027-03-13",
         "reason": "lead grant b-20261214-0009-87a9 (agent-practice overseer, delegation b-20261213-2136-2d1b, expert b-20261214-0008-d5ef, recorded in sprawl-approvals.json): agent_ops.chat edges for owner chats keyed by subject",
@@ -947,16 +944,7 @@
         "reason": "lead grant b-20261214-0009-87a9 (agent-practice overseer, delegation b-20261213-2136-2d1b, expert b-20261214-0008-d5ef, recorded in sprawl-approvals.json): agent_ops.chat edges for owner chats keyed by subject",
         "value": 1
       },
-      "agent_ops.claims -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
-        "value": 1
-      },
-      "agent_ops.claims -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
-        "value": 1
-      },
       "agent_ops.claims -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
-        "value": 1
-      },
-      "agent_ops.claims -> agent_ops.base : plugin/scripts/agent_ops/tiers.py": {
         "value": 1
       },
       "agent_ops.claims -> agent_ops.gitrun : plugin/scripts/agent_ops/gitrun.py": {
@@ -1001,11 +989,6 @@
       "agent_ops.clean -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
         "value": 1
       },
-      "agent_ops.cleanup -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
-        "expires": "2027-03-12",
-        "reason": "cleanup reads Agent Ops state paths from the base module",
-        "value": 1
-      },
       "agent_ops.cleanup -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
         "expires": "2027-03-12",
         "reason": "event prune shares the events.jsonl lock with log_event",
@@ -1026,16 +1009,7 @@
         "reason": "Guarded host tmp cleanup shares pane_tmp_locks procfs reader under lead grant b-20261214-0428-7500 and owner ruling b-20261214-0919-81d3 (b-20261214-0523-fb52)",
         "value": 1
       },
-      "agent_ops.cli -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
-        "value": 1
-      },
-      "agent_ops.cli -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
-        "value": 1
-      },
       "agent_ops.cli -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
-        "value": 1
-      },
-      "agent_ops.cli -> agent_ops.base : plugin/scripts/agent_ops/tiers.py": {
         "value": 1
       },
       "agent_ops.cli -> agent_ops.chat : plugin/scripts/agent_ops/chat_cli.py": {
@@ -1507,9 +1481,6 @@
         "reason": "Lead decision b-20261215-2241-5eb6 and expert b-20261215-2242-43f8 approve the division state, Herdr launch, and runner imports. Decision b-20261215-2259-14e0 and expert b-20261215-2301-eb33 approve the bounded cap.",
         "value": 1
       },
-      "agent_ops.fleet -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
-        "value": 1
-      },
       "agent_ops.fleet -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
         "value": 1
       },
@@ -1543,9 +1514,6 @@
       "agent_ops.garden -> agent_ops.authority : plugin/scripts/agent_ops/authority.py": {
         "expires": "2027-03-13",
         "reason": "practice:ovr pre-grant for dispatch d-20261213-1715-50d1 on the approval authority plan (docs/plans/2026-12-13-approval-authority-table.md, owner answers b-20261213-1704-8cf7): the new pure agent_ops.authority imports agent_ops.tools and is consumed by decisions and garden",
-        "value": 1
-      },
-      "agent_ops.garden -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
         "value": 1
       },
       "agent_ops.garden -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
@@ -1619,9 +1587,6 @@
       "agent_ops.handoff_messages -> agent_ops.inbox_cutover : plugin/scripts/agent_ops/inbox_cutover.py": {
         "value": 1
       },
-      "agent_ops.handoffs -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
-        "value": 1
-      },
       "agent_ops.handoffs -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
         "value": 1
       },
@@ -1671,19 +1636,7 @@
       "agent_ops.hook -> agent_ops.adhoc : plugin/scripts/agent_ops/adhoc.py": {
         "value": 1
       },
-      "agent_ops.hook -> agent_ops.base : plugin/scripts/agent_ops/adopt.py": {
-        "value": 1
-      },
-      "agent_ops.hook -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
-        "value": 1
-      },
-      "agent_ops.hook -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
-        "value": 1
-      },
       "agent_ops.hook -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
-        "value": 1
-      },
-      "agent_ops.hook -> agent_ops.base : plugin/scripts/agent_ops/tiers.py": {
         "value": 1
       },
       "agent_ops.hook -> agent_ops.claims : plugin/scripts/agent_ops/claims.py": {
@@ -1776,19 +1729,10 @@
         "reason": "Owner answer b-20261214-0220-db16 on b-20261214-0015-60d0: chartered host-clean module edges and weakening digest dd00d8bb90a6.",
         "value": 1
       },
-      "agent_ops.hosts -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
-        "value": 1
-      },
-      "agent_ops.hosts -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
-        "value": 1
-      },
       "agent_ops.hosts -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
         "value": 1
       },
       "agent_ops.hosts -> agent_ops.rules : plugin/scripts/agent_ops/decide.py": {
-        "value": 1
-      },
-      "agent_ops.inbox_cutover -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
         "value": 1
       },
       "agent_ops.inbox_cutover -> agent_ops.handoff_records : plugin/scripts/agent_ops/handoff_records.py": {
@@ -1805,13 +1749,7 @@
       "agent_ops.isolation -> agent_ops.release : plugin/scripts/agent_ops/release_mode.py": {
         "value": 1
       },
-      "agent_ops.landing -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
-        "value": 1
-      },
       "agent_ops.landing -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
-        "value": 1
-      },
-      "agent_ops.landing -> agent_ops.base : plugin/scripts/agent_ops/tiers.py": {
         "value": 1
       },
       "agent_ops.landing -> agent_ops.claims : plugin/scripts/agent_ops/claims.py": {
@@ -1931,11 +1869,6 @@
       "agent_ops.message -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
         "value": 1
       },
-      "agent_ops.offload -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
-        "expires": "2027-03-12",
-        "reason": "Offload cursor persistence uses the shared state directory",
-        "value": 1
-      },
       "agent_ops.offload -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
         "expires": "2027-03-12",
         "reason": "Offload enable and disable reuse atomic host.toml writes",
@@ -2021,11 +1954,6 @@
         "reason": "Remote briefs write the prompt body through the prompt helper",
         "value": 1
       },
-      "agent_ops.offload_guard -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
-        "expires": "2027-03-13",
-        "reason": "practice:ovr grant b-20261213-1737-1fe9 on b-20261213-1736-d2f2 (limit-weakening digest 39b442320a40): the new agent_ops.offload_guard and agent_ops.offload_return modules import existing internal modules, no cycle (d-20261213-1705-9e39)",
-        "value": 1
-      },
       "agent_ops.offload_guard -> agent_ops.projects_root : plugin/scripts/agent_ops/projects_root.py": {
         "expires": "2027-03-13",
         "reason": "practice:ovr grant b-20261213-1737-1fe9 on b-20261213-1736-d2f2 (limit-weakening digest 39b442320a40): the new agent_ops.offload_guard and agent_ops.offload_return modules import existing internal modules, no cycle (d-20261213-1705-9e39)",
@@ -2062,11 +1990,6 @@
       "agent_ops.plugin_scope -> agent_ops.divisions_io : plugin/scripts/agent_ops/divisions_io.py": {
         "expires": "2027-03-13",
         "reason": "practice:ovr grant b-20261213-1319-8909: plugin scoping split into agent_ops.plugin_scope; offload launches through it and it uses tools and divisions_io.atomic_write",
-        "value": 1
-      },
-      "agent_ops.preempt -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
-        "expires": "2027-03-14",
-        "reason": "Reuse run records, host-aware dispatch lookup, worktree state, and division pause state (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
         "value": 1
       },
       "agent_ops.preempt -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
@@ -2131,16 +2054,7 @@
         "reason": "practice:ovr grant b-20261213-1459-c4e2: six modules import the new agent_ops.projects_root leaf instead of hardcoding the projects path",
         "value": 1
       },
-      "agent_ops.rules -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
-        "value": 1
-      },
-      "agent_ops.rules -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
-        "value": 1
-      },
       "agent_ops.rules -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
-        "value": 1
-      },
-      "agent_ops.rules -> agent_ops.base : plugin/scripts/agent_ops/tiers.py": {
         "value": 1
       },
       "agent_ops.rules -> agent_ops.gitrun : plugin/scripts/agent_ops/gitrun.py": {
@@ -2177,9 +2091,6 @@
       "agent_ops.standing_desk -> agent_ops.divisions_io : plugin/scripts/agent_ops/divisions_io.py": {
         "value": 1
       },
-      "agent_ops.summary -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
-        "value": 1
-      },
       "agent_ops.summary -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
         "value": 1
       },
@@ -2201,19 +2112,10 @@
       "agent_ops.summary -> agent_ops.units : plugin/scripts/agent_ops/units.py": {
         "value": 1
       },
-      "agent_ops.token_usage -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
-        "value": 1
-      },
       "agent_ops.token_usage -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
         "value": 1
       },
-      "agent_ops.units -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
-        "value": 1
-      },
       "agent_ops.units -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
-        "value": 1
-      },
-      "agent_ops.units -> agent_ops.base : plugin/scripts/agent_ops/tiers.py": {
         "value": 1
       },
       "agent_ops.units -> agent_ops.gitrun : plugin/scripts/agent_ops/gitrun.py": {
@@ -2231,13 +2133,7 @@
       "agent_ops.wake -> agent_ops.inbox_cutover : plugin/scripts/agent_ops/inbox_cutover.py": {
         "value": 1
       },
-      "agent_ops.workers -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
-        "value": 1
-      },
       "agent_ops.workers -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
-        "value": 1
-      },
-      "agent_ops.workers -> agent_ops.base : plugin/scripts/agent_ops/tiers.py": {
         "value": 1
       },
       "agent_ops.workers -> agent_ops.claims : plugin/scripts/agent_ops/claims.py": {
