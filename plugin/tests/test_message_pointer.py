@@ -8,7 +8,12 @@ import os
 import subprocess
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 import pytest
 from agent_ops import (
@@ -1894,18 +1899,33 @@ def test_an_unreadable_send_count_is_capped_and_alerted(desk: Desk) -> None:
 
 def test_two_passes_at_once_file_one_owner_brief(monkeypatch: MP) -> None:
     _cap("oversee", _inbox("oversee", "A"))
-    real = briefs.add_brief
+    real_brief, real_lock = briefs.add_brief, wake.alert_lock
+    in_brief, second_at_lock = threading.Event(), threading.Event()
+
+    @contextmanager
+    def gated_lock() -> Iterator[None]:
+        if in_brief.is_set():
+            second_at_lock.set()
+        with real_lock():
+            yield
 
     def slow(item: briefs.BriefInput) -> object:
-        time.sleep(0.2)
-        return real(item)
+        in_brief.set()
+        assert second_at_lock.wait(timeout=5.0)
+        return real_brief(item)
 
+    monkeypatch.setattr(wake, "alert_lock", gated_lock)
     monkeypatch.setattr(briefs, "add_brief", slow)
-    passes = [threading.Thread(target=_alert_pass) for _ in range(2)]
-    for one in passes:
-        one.start()
-    for one in passes:
-        one.join(timeout=30)
+    first = threading.Thread(target=_alert_pass)
+    second = threading.Thread(target=_alert_pass)
+    first.start()
+    try:
+        assert in_brief.wait(timeout=5.0)
+        second.start()
+        second.join(timeout=30)
+    finally:
+        second_at_lock.set()
+        first.join(timeout=30)
 
     assert len(briefs.list_briefs("oversee")) == 1
 

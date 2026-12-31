@@ -72,6 +72,8 @@ def test_garden_unit_sets_memory_max() -> None:
 
 def test_kill_group_stops_child_processes_on_timeout(tmp_path: Path) -> None:
     import os
+    import select
+    import threading
     import time
 
     from agent_ops.commands import TIMED_OUT, make_runner
@@ -86,15 +88,28 @@ def test_kill_group_stops_child_processes_on_timeout(tmp_path: Path) -> None:
     )
     assert result.returncode == TIMED_OUT
     child_pid = int(pid_file.read_text(encoding="utf-8").strip())
-    deadline = time.monotonic() + 2.0
-    alive = True
-    while time.monotonic() < deadline:
+    if hasattr(os, "pidfd_open"):
         try:
-            os.kill(child_pid, 0)
+            pidfd = os.pidfd_open(child_pid)
         except ProcessLookupError:
             alive = False
-            break
-        time.sleep(0.05)
+        else:
+            try:
+                ready, _, _ = select.select([pidfd], [], [], 2.0)
+                alive = not ready
+            finally:
+                os.close(pidfd)
+    else:
+        waiter = threading.Event()
+        deadline = time.monotonic() + 2.0
+        alive = True
+        while time.monotonic() < deadline:
+            try:
+                os.kill(child_pid, 0)
+            except ProcessLookupError:
+                alive = False
+                break
+            waiter.wait(0.01)
     assert not alive
 
 

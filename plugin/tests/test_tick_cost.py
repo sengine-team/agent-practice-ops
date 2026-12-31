@@ -78,8 +78,17 @@ def test_sampling_does_not_reap_the_child(tmp_path: Path) -> None:
     _ = (tmp_path / "memory.stat").write_text("anon 450\nfile 400\n")
     watch = Memory(tmp_path, 0)
     with subprocess.Popen(
-        [sys.executable, "-c", "import time; time.sleep(.1); raise SystemExit(4)"]
+        [sys.executable, "-c", "import sys; sys.stdin.read(); raise SystemExit(4)"],
+        stdin=subprocess.PIPE,
     ) as proc:
+        real_sample = watch.sample
+
+        def sample_and_release() -> None:
+            real_sample()
+            if proc.stdin is not None and not proc.stdin.closed:
+                proc.stdin.close()
+
+        watch.sample = sample_and_release
         watch.observe(proc.pid)
         assert proc.wait() == 4
     assert watch.sampled == 900
