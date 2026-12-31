@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from agent_ops import (
     desk_hook,
     message_ceiling,
+    message_held,
     message_hold,
     pointer_retire,
     wake,
@@ -123,6 +124,7 @@ def send(req: DeliveryRequest, options: SendOptions | None = None) -> TrackedRes
             )
             cur = _rcpt.load_receipt(cur.id, root=opts.root) or cur
             st = _store_result(cur, res, root=opts.root)
+            message_held.list_waiting(req, st, opts.root)
         return TrackedResult(
             res,
             st.id,

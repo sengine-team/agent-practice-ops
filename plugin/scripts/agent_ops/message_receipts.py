@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Literal, TypeGuard
 from agent_ops import briefs
 from agent_ops.jsontypes import loads_object
 from agent_ops.message import MessagePriority, priority_rank
+from agent_ops.message_receipt_time import settle
 
 if TYPE_CHECKING:
     from contextlib import AbstractContextManager
@@ -63,6 +64,7 @@ class MessageReceipt:
     detail: str = ""
     status: str = ""
     priority: MessagePriority = "normal"
+    delivered_at: float = 0.0  # 0 when undelivered, or stored before this field
 
 
 def _xdg_path(env_var: str, fallback_dir: str, *parts: str) -> Path:
@@ -163,11 +165,10 @@ def save_receipt(rec: MessageReceipt, *, root: Path | None = None) -> MessageRec
         if live is not None:
             if live.state == "expired":
                 return live
-            if live.state == "delivered":
-                stored = replace(stored, state="delivered")
             esc_i = ESCALATION_STATES.index
             if esc_i(live.escalation_state) > esc_i(stored.escalation_state):
                 stored = replace(stored, escalation_state=live.escalation_state)
+        stored = settle(stored, live)
         atomic_write(path, json.dumps(asdict(stored), separators=(",", ":")) + "\n")
         return stored
 

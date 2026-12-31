@@ -22,6 +22,11 @@ def config_file() -> Path:
     return _base("XDG_CONFIG_HOME", (".config",)) / APP / "config.toml"
 
 
+def host_file() -> Path:
+    """This host's settings, shared by the agent-practice tools."""
+    return _base("XDG_CONFIG_HOME", (".config",)) / "agent-practice" / "host.toml"
+
+
 def state_dir() -> Path:
     return _base("XDG_STATE_HOME", (".local", "state")) / APP
 

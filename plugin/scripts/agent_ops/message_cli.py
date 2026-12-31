@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import json
 import sys
-import time
-from dataclasses import asdict
 from typing import TYPE_CHECKING, Protocol
 
 from agent_ops import (
@@ -11,9 +9,9 @@ from agent_ops import (
     message_delivery,
     message_receipt_parse,
     message_stale,
+    message_verbs,
     wake,
 )
-from agent_ops import message_receipts as receipts
 from agent_ops.cli_io import err as _err
 from agent_ops.cli_io import out as _out
 from agent_ops.message import (
@@ -44,7 +42,10 @@ _KINDS: tuple[MessageKind, ...] = ("auto", "followup", "wake")
 
 
 def configure_parser(cmd: ArgumentParser) -> None:
-    _ = cmd.add_argument("target", help="oversee, worker, peer, pane id, or address")
+    _ = cmd.add_argument(
+        "target",
+        help="oversee, worker, peer, pane id, address, check-stale, or read",
+    )
     _ = cmd.add_argument("words", nargs="*", help="optional body words")
     _ = cmd.add_argument("--subject", default="", help="4 to 6 words, max 48 chars")
     _ = cmd.add_argument("--body", default="", help="message body")
@@ -70,8 +71,8 @@ def configure_parser(cmd: ArgumentParser) -> None:
 def cmd_message(
     args: MessageArgs, *, on_oversee: Callable[[], None] | None = None
 ) -> int:
-    if args.target.strip() == "check-stale":
-        return _check_stale(json_out=args.json_out)
+    if args.target.strip() in {"check-stale", "read"}:
+        return message_verbs.run(args)
     kinds: dict[str, MessageKind] = {"followup": "followup", "wake": "wake"}
     kind = kinds.get(args.kind or "auto", "auto")
     text = _resolve_body(args.body, args.words)
@@ -132,25 +133,6 @@ def _record_info(
             True, args.target, "info", "brief", "recorded", False, "", brief_id=brief.id
         )
     return _emit_result(result, json_out=args.json_out)
-
-
-def _check_stale(*, json_out: bool) -> int:
-    scan = message_stale.check_stale()
-    left = [
-        message_stale.finding(rec)
-        for rec in receipts.list_receipts()
-        if receipts.stale(rec, time.time())
-    ]
-    shown = (*left, *scan.errors)
-    if json_out:
-        payload = {**asdict(scan), "ok": not shown, "findings": left}
-        _out(json.dumps(payload, separators=(",", ":")))
-    elif shown:
-        for line in shown:
-            _err(line)
-    else:
-        _out(f"checked {scan.checked} receipts; none stale")
-    return int(bool(shown))
 
 
 def _usage_error(subject: str, body: str) -> str:

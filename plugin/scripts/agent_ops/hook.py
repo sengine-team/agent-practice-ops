@@ -778,6 +778,24 @@ def _inbox_reply(call: HookInput, now: float) -> str:
     return inbox_hooks.reply(call.session_id, call.name, now)
 
 
+def _waiting_notice(call: HookInput, environ: Mapping[str, str]) -> str:
+    """Tell a busy Claude worker, once per message, that one is waiting for it."""
+    dispatch_id = environ.get("AGENT_OPS_DISPATCH_ID", "").strip()
+    if call.host != "claude" or call.agent_id or call.subagent or not dispatch_id:
+        return ""
+    from agent_ops import message_waiting
+
+    try:
+        text = message_waiting.notice(dispatch_id)
+    except (OSError, ValueError) as exc:
+        log_event("message-notice-error", dispatch=dispatch_id, error=str(exc))
+        return ""
+    if not text:
+        return ""
+    note = {"hookEventName": call.name, "additionalContext": text}
+    return json.dumps({"hookSpecificOutput": note})
+
+
 def _prebrief_denial(call: HookInput, environ: Mapping[str, str], begun: float) -> str:
     """The pre-brief audit's block text; the call began at monotonic ``begun``."""
     from agent_ops import prebrief_audit as prebrief
@@ -867,9 +885,11 @@ def handle(
                 return _inbox_reply(call, now)
             if call.name == "Stop" and not reply:
                 return _finish_stop(call, payload, environ, now, begun)
-            return reply
         finally:
             _after_locks()
+    if call.name == "PostToolUse" and not reply:
+        return _waiting_notice(call, environ)  # last: it marks messages as announced
+    return reply
 
 
 def _locked_step(

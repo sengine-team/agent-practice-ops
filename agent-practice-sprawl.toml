@@ -267,6 +267,7 @@ consumers = [
     "agent_ops.list_views",
     "agent_ops.merge_holds",
     "agent_ops.message",
+    "agent_ops.message_waiting",
     "agent_ops.native_reports",
     "agent_ops.offload",
     "agent_ops.offload_probe",
@@ -756,6 +757,7 @@ consumers = [
     "agent_ops.decision_dashboard_actions",
     "agent_ops.division_panes",
     "agent_ops.divisions",
+    "agent_ops.message_waiting",
     "agent_ops.plugin_scope",
     "agent_ops.ready_plans",
     "agent_ops.standing_desk",
@@ -2111,6 +2113,7 @@ may_import = [
     "agent_ops.isolation",
     "agent_ops.leader_lifecycle",
     "agent_ops.message",
+    "agent_ops.message_waiting",
     "agent_ops.module_scope",
     "agent_ops.plan_provenance",
     "agent_ops.prebrief_audit",
@@ -3897,9 +3900,11 @@ paths = [
     "plugin/scripts/agent_ops/message_deliver.py",
     "plugin/scripts/agent_ops/message_delivery.py",
     "plugin/scripts/agent_ops/message_guard.py",
+    "plugin/scripts/agent_ops/message_held.py",
     "plugin/scripts/agent_ops/message_hold.py",
     "plugin/scripts/agent_ops/message_idle.py",
     "plugin/scripts/agent_ops/message_receipt_parse.py",
+    "plugin/scripts/agent_ops/message_receipt_time.py",
     "plugin/scripts/agent_ops/message_receipts.py",
     "plugin/scripts/agent_ops/message_shell.py",
     "plugin/scripts/agent_ops/message_walky.py",
@@ -3910,6 +3915,7 @@ tests = [
     "plugin/tests/test_codegraph_cli.py",
     "plugin/tests/test_message.py",
     "plugin/tests/test_message_receipts.py",
+    "plugin/tests/test_message_waiting.py",
     "plugin/tests/test_pointer_retire.py",
 ]
 # Lead grant b-20261214-0704-b6ae covers the measured closed-worker routing and durable receipts.
@@ -3930,6 +3936,7 @@ may_import = [
     "agent_ops.divisions",
     "agent_ops.herdr_launch",
     "agent_ops.message_pointer",
+    "agent_ops.message_waiting",
     "agent_ops.tools",
     "agent_ops.wake",
 ]
@@ -4020,6 +4027,27 @@ consumers = [
     "agent_ops.message",
 ]
 public = ["plugin/scripts/agent_ops/message_pointer.py"]
+
+[[module]]
+name = "agent_ops.message_waiting"
+paths = ["plugin/scripts/agent_ops/message_waiting.py"]
+tests = ["plugin/tests/test_message_waiting.py"]
+# The owner approved this build on 2026-12-30: docs/plans/2026-12-18-reliable-inbox-phase1.md.
+budget_lines = 709
+reason = "New leaf for the unread-message notice; budget is the measured size, source plus tests, plus 15%."
+owns = "The per-dispatch list of held messages, its lock, the host switch, and the one-line unread notice for a busy local Claude worker."
+capabilities = []
+may_import = [
+    "agent_ops.divisions_io",
+    "agent_ops.runtime_paths",
+    "agent_ops.tools",
+]
+consumers = [
+    "agent_ops.hook",
+    "agent_ops.message",
+    "agent_ops.message_cli",
+]
+public = ["plugin/scripts/agent_ops/message_waiting.py"]
 
 [[module]]
 name = "agent_ops.message_screen"
@@ -8124,6 +8152,7 @@ consumers = [
     "agent_ops.hook",
     "agent_ops.hosts",
     "agent_ops.inbox_cutover",
+    "agent_ops.message_waiting",
     "agent_ops.offload",
     "agent_ops.offload_guard",
     "agent_ops.parallel_cli",
@@ -8666,6 +8695,7 @@ name = "agent_ops.message_cli"
 paths = [
     "plugin/scripts/agent_ops/message_cli.py",
     "plugin/scripts/agent_ops/message_stale.py",
+    "plugin/scripts/agent_ops/message_verbs.py",
 ]
 tests = [
     "plugin/tests/test_brief_self_echo.py",
@@ -8678,6 +8708,7 @@ tests = [
     "plugin/tests/test_hook_loops.py",
     "plugin/tests/test_message.py",
     "plugin/tests/test_message_receipts.py",
+    "plugin/tests/test_message_waiting.py",
     "plugin/tests/test_pointer_retire.py",
     "plugin/tests/test_ready_notice_evidence.py",
     "plugin/tests/test_ready_work_independent.py",
@@ -8691,6 +8722,7 @@ may_import = [
     "agent_ops.brief_records",
     "agent_ops.briefs",
     "agent_ops.message",
+    "agent_ops.message_waiting",
     "agent_ops.parallel_cli",
     "agent_ops.wake",
 ]

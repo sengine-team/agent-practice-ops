@@ -2,7 +2,7 @@
 kind: feature
 status: active
 date: 2026-12-12
-last_verified: 2026-12-27
+last_verified: 2026-12-30
 actors: [human, llm]
 surfaces: [cli, hook]
 ---
@@ -15,7 +15,7 @@ Use `agent-ops message` to reach a worker, a peer, or `oversee` without typing i
 
 - **Kind:** feature
 - **Status:** active
-- **Last verified:** 2026-12-27
+- **Last verified:** 2026-12-30
 - **Read when:** sending a follow-up or wake, refusing WalkyTalky to `oversee`, or checking why a raw `herdr agent prompt` was denied.
 - **Search terms:** agent-ops message, WalkyTalky, oversee, wake, inbox receipt, inbox pointer, herdr agent prompt, PreToolUse, idle-only, force, check-stale, delivery receipt.
 
@@ -29,6 +29,7 @@ Use `agent-ops message` to reach a worker, a peer, or `oversee` without typing i
 | `feat.message-wake` | Queue a durable inbox receipt with an immutable wake ID, and point an idle desk at it. | human, llm | cli |
 | `feat.message-hook-guard` | Deny raw `herdr agent prompt` and WalkyTalky to `oversee` in hooked sessions. | llm | hook |
 | `feat.message-delivery-mode` | Hold a follow-up until the pane is idle with an empty composer, or force an urgent interrupt. | human, llm | cli |
+| `feat.message-read` | Tell a busy local Claude worker that a message is waiting, and let it read the message mid-turn. | llm | cli, hook |
 | `feat.message-stale-check` | Detect undelivered messages past the timeout and escalate once per threshold. | human, llm | cli |
 
 ## How to get to it
@@ -58,6 +59,9 @@ The body may also come from remaining words or stdin. Pass `--kind auto|followup
 7. Run `agent-ops handoff deliver` to process held idle-only messages on demand. It retries held messages even after their timeout. Delivery still requires an idle, interactive-ready pane with an empty composer and follows the normal focus checks. The command reports deliveries and failures by receipt ID. Use `--division NAME` to limit processing to receipts assigned to that division.
 8. `agent-ops message check-stale` retries pending, held, or failed receipts, then escalates a still-undelivered message once per threshold: retry, then a division-leader blocker brief, then an `oversee` inbox receipt. The command exits 0 when a retry delivers every stale receipt and the scan records no errors. `--json` keeps leftover stale receipts in `findings` and scan failures, including unreadable receipt files, in `errors`. `agent-ops clean`, `agent-ops garden`, and `agent-ops tick` run the same check. Garden, clean, and tick dry-run report stale receipts and scan errors, and they do not retry or escalate. An all-runs `agent-ops tick` or `tick-schedule` pass escalates once. The timer runs `handoff deliver --skip-messages` so its handoff step leaves receipt processing to the stale check. A targeted `agent-ops tick RUN` reports stale receipts and does not escalate. A tick with no running runs still reports those stale receipts and scan errors. Escalation reloads the receipt under the send lock and skips a receipt that is already `delivered` or `expired` before it files a leader brief or an `oversee` wake.
 9. Read `--json` for `ok`, `target`, `kind`, `route`, `status`, `retryable`, `detail`, `address`, `wake_id`, `brief_id`, `refused_walkytalky`, `receipt_id`, `delivery_mode`, `receipt_state`, `timeout_minutes`, `escalation_state`, and `priority`.
+10. Run `agent-ops message read` inside a dispatched worker to print its waiting messages, labelled as untrusted peer text. Each printed message becomes `delivered`, so the idle retry does not type it again. Long output is split: the command says how many messages are left, and they stay held until the next read. A message longer than 20,000 characters is not printed. The command prints the path of its stored file instead, marks it `delivered`, and the worker reads the `body` field there. `--json` prints one object per message.
+
+    To have the hook announce waiting messages, set `mid_task_notice = true` under `[message]` in the local host file. It is off by default. After a tool call, a local Claude worker then sees one line with the count and the read command. The line appears once for each new message and never for a subagent's calls. The list of waiting messages for each worker is `messages/waiting/<dispatch-id>.json`. Launch instructions, offloaded workers and other agent kinds are not listed. Receipts store `delivered_at` from this version on. In older receipts it is missing and reads as 0.
 
 ## Gotchas
 

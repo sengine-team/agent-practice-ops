@@ -167,7 +167,9 @@ later write keeps the later escalation state. `agent-ops message check-stale` re
 and escalates a message still undelivered past its timeout. Escalation reloads under the send lock and skips a delivered
 receipt before a leader brief or oversee wake. Unreadable receipt files are scan errors. A delivered receipt is not sent
 again. An all-runs tick or tick-schedule pass escalates once. A targeted tick reports stale receipts and scan errors
-without escalating. Tick still reports those findings when no run is active. Worker and peer follow-ups use Collie
+without escalating. Tick still reports those findings when no run is active. A worker reads its held messages mid-turn
+with `agent-ops message read`. With `mid_task_notice = true` under `[message]` in the host file, a hook tells a busy
+local Claude worker that messages are waiting. The switch is off by default. Worker and peer follow-ups use Collie
 WalkyTalky when `collie` is on `PATH`, otherwise an idle-gated Herdr prompt. `oversee` never receives WalkyTalky or a
 PTY prompt. `--kind wake` writes a durable inbox receipt, then types one short inbox pointer into the desk only when it
 is idle, interactive-ready, unfocused, and its composer is empty. `agent-ops handoff deliver` does the same for division

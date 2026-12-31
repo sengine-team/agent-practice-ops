@@ -117,7 +117,7 @@ After Phase 1, enable cross-machine retry, then roll out one session at a time.
 
 ## Proposed: show an unread count between tool calls
 
-Status on 2026-12-30: the owner approved the build. The live install still needs a separate approval. This work is separate from Phase 1. A busy worker should learn that a message is waiting without having to finish its turn first. The turn-boundary offers above cannot do that, because a dispatched worker often runs as one long turn.
+Status on 2026-12-30: built with the switch off by default. The live install still needs the owner's approval. This work is separate from Phase 1. A busy worker should learn that a message is waiting without having to finish its turn first. The turn-boundary offers above cannot do that, because a dispatched worker often runs as one long turn.
 
 The records show the cost. Between 12 and 30 December, 293 of 891 follow-ups to workers and peers (33%) were never marked delivered, against 4% for desks. A notice could not have fixed all of them: 121 were sent after the worker had filed its first report. Some of the 293 did arrive, so 33% is an upper estimate.
 
