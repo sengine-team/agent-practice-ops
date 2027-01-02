@@ -694,13 +694,30 @@ if [[ -x /usr/lib/systemd/systemd ]] && command -v dbus-run-session >/dev/null &
 			--setenv="XDG_CONFIG_HOME=$manager_root/config" \
 			--setenv="SYSTEMD_UNIT_PATH=$manager_root/units:/usr/lib/systemd/user" \
 			/usr/bin/dbus-run-session -- /usr/bin/bash -eu <<'BASH'
-/usr/lib/systemd/systemd --user --log-target=console &
+notify_sock="$XDG_RUNTIME_DIR/sd-notify.sock"
+ready_fifo="$XDG_RUNTIME_DIR/sd-notify.fifo"
+mkfifo "$ready_fifo"
+python3 -B -c '
+import socket, sys
+sock_path, fifo_path = sys.argv[1], sys.argv[2]
+with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+    s.bind(sock_path)
+    s.settimeout(10.0)
+    with open(fifo_path, "w") as f:
+        f.write("bound\n")
+        f.flush()
+    while True:
+        data = s.recv(4096).decode("utf-8", "replace")
+        if "READY=1" in data.splitlines():
+            break
+' "$notify_sock" "$ready_fifo" &
+waiter=$!
+read -r _ <"$ready_fifo"
+NOTIFY_SOCKET="$notify_sock" /usr/lib/systemd/systemd --user --log-target=console &
 manager=$!
-trap 'kill "$manager" 2>/dev/null || :; wait "$manager" || :' EXIT
-for attempt in {1..100}; do
-	if /usr/bin/systemctl --user show --property=Version >/dev/null 2>&1; then break; fi
-	sleep 0.05
-done
+trap 'kill "$manager" "$waiter" 2>/dev/null || :; wait "$manager" || :' EXIT
+wait "$waiter"
+/usr/bin/systemctl --user show --property=Version >/dev/null
 marker="$XDG_CONFIG_HOME/systemd/user/.agent-ops-desk-sleep-disabled"
 touch "$marker"
 /usr/bin/systemctl --user start agent-ops-workshop.target

@@ -138,9 +138,8 @@ test_wrong_ancestry() {
 	git -C "$stale_workspace" commit-tree 'HEAD^{tree}' -m 'Unrelated root' >"${stale_workspace%/checkout}/completed"
 	git -C "$stale_workspace" update-ref "$stale_ref" "$(<"${stale_workspace%/checkout}/completed")"
 	expect_failure "does not descend" "$script" collect "$stale_attempt" "$base"
-	if git show-ref --verify --quiet "$stale_ref"; then
-		exit 1
-	fi
+	[[ -z $(git show-ref "$stale_ref" || true) ]]
+	[[ $(git rev-parse HEAD) == "$main" ]]
 }
 
 test_result_changed_during_collection() {
@@ -159,8 +158,11 @@ test_result_changed_during_collection() {
 test_lock_and_input() {
 	local lock=$REMOTE_HOME/.local/state/agent-ops/remote-git/lock
 	expect_failure "attempt" "$script" prepare '../unit/a4' "$base"
-	expect_failure "object ID" "$script" prepare run/unit/a4 HEAD
+	[[ ! -e "$REMOTE_HOME/.local/state/agent-ops/unit" ]]
+	expect_failure "object ID" "$script" prepare run/unit/a6 HEAD
+	[[ ! -e "$REMOTE_HOME/.local/state/agent-ops/remote-git/run/unit/a6" ]]
 	expect_failure 'busy' flock "$lock" "$script" status "$attempt" "$base"
+	[[ $(git rev-parse HEAD) == "$main" ]]
 }
 
 test_round_trip
