@@ -27,22 +27,36 @@ def test_multi_item_arrays_are_one_per_line() -> None:
     assert not bad, f"split these arrays one item per line: {bad}"
 
 
-def test_multi_line_arrays_are_sorted() -> None:
-    lines = CONFIG.read_text().splitlines()
-    bad: list[str] = []
+_UNSORTED_KEYS = frozenset({"command"})
+
+
+def _array_groups(lines: list[str]) -> list[tuple[int, list[str]]]:
+    groups: list[tuple[int, list[str]]] = []
     block: list[str] = []
     start = 0
     for no, line in enumerate(lines, 1):
         if line.endswith("= ["):
-            block, start = [], no
-        elif start and (m := _ITEM.match(line)):
+            key = line.partition(" = ")[0].strip()
+            block, start = [], 0 if key in _UNSORTED_KEYS else no
+            continue
+        if not start:
+            continue
+        if m := _ITEM.match(line):
             block.append(tomllib.loads(f"x = {m[1]}")["x"])
-        elif start and line.lstrip().startswith("#"):
-            if block != sorted(block):
-                bad.append(f"{start}: {lines[start - 1]}")
+        elif line.lstrip().startswith("#"):
+            groups.append((start, block))
             block = []
-        elif start and line == "]":
-            if block != sorted(block):
-                bad.append(f"{start}: {lines[start - 1]}")
+        elif line == "]":
+            groups.append((start, block))
             start = 0
+    return groups
+
+
+def test_multi_line_arrays_are_sorted() -> None:
+    lines = CONFIG.read_text().splitlines()
+    bad = [
+        f"{start}: {lines[start - 1]}"
+        for start, block in _array_groups(lines)
+        if block != sorted(block)
+    ]
     assert not bad, f"sort these arrays: {bad}"

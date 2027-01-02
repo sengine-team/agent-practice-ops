@@ -126,8 +126,8 @@ _ci-tests:
     @if [ -n "${TEST_AGREEMENT_BASE:-}" ]; then just test-agreement "$TEST_AGREEMENT_BASE"; else just test; fi
 
 lint:
-    uv run --locked ruff check plugin/scripts plugin/hooks plugin/tests scripts/selection_coverage.py tests/test_selection_coverage.py tests/codex_rollout_smoke.py tests/oversee_wake_smoke.py tests/native_replay.py
-    uv run --locked ruff format --check plugin/scripts plugin/hooks plugin/tests scripts/selection_coverage.py tests/test_selection_coverage.py tests/codex_rollout_smoke.py tests/oversee_wake_smoke.py tests/native_replay.py
+    uv run --locked ruff check plugin/scripts plugin/hooks plugin/tests scripts/selection_coverage.py tests/test_selection_coverage.py tests/codex_rollout_smoke.py tests/oversee_wake_smoke.py tests/native_replay.py tests/perf/hot_path_work.py
+    uv run --locked ruff format --check plugin/scripts plugin/hooks plugin/tests scripts/selection_coverage.py tests/test_selection_coverage.py tests/codex_rollout_smoke.py tests/oversee_wake_smoke.py tests/native_replay.py tests/perf/hot_path_work.py
     shfmt -d install.sh scripts/install.bash plugin/hooks/grok/install_grok_hooks.sh tests/install-smoke.bash tests/test_agreement.bash tests/pytest-scratch.bash scripts/remote-workspace.bash tests/remote-workspace.bash scripts/ci-macos.bash scripts/ci-isolated.bash
     shellcheck install.sh scripts/install.bash plugin/hooks/grok/install_grok_hooks.sh tests/install-smoke.bash tests/test_agreement.bash tests/pytest-scratch.bash scripts/remote-workspace.bash tests/remote-workspace.bash scripts/ci-macos.bash scripts/ci-isolated.bash
 
@@ -164,6 +164,14 @@ sprawl *args:
 sprawl-audit *args:
     @agent-practice-sprawl audit "$@"
 
+[doc("Run deterministic Sprawl performance budgets.")]
+sprawl-perf *args:
+    agent-practice-sprawl perf --no-update "$@"
+
+[doc("Run static test-suite audit (pass flags such as --profile audit or --exit-zero).")]
+test-audit *args:
+    audit-tests "$@"
+
 test-install:
     bash tests/pytest-scratch.bash
     bash tests/test_agreement.bash
@@ -197,7 +205,7 @@ _test-isolated:
     bash scripts/ci-isolated.bash suite
 
 [doc("Run CI with the sandbox-sensitive tests in a Linux guest and all others locally.")]
-ci-isolated: lint typecheck _selection-check _test-isolated test-install test-remote-workspace docs sprawl
+ci-isolated: lint typecheck _selection-check _test-isolated test-install test-remote-workspace docs sprawl sprawl-perf
 
 ci:
     @base="${TMPDIR:-}"; \
@@ -213,7 +221,7 @@ ci:
     just ci-checks
 
 [private]
-ci-checks: lint typecheck _selection-check _ci-tests test-install test-remote-workspace docs sprawl
+ci-checks: lint typecheck _selection-check _ci-tests test-install test-remote-workspace docs sprawl sprawl-perf
 
 [doc("Run ci.yml's macos-latest job in the SimBox macOS guest: Intel macOS, not arm64, and only while the owner is logged in. Leaves it running; pass --stop to shut it down.")]
 ci-macos *args:
