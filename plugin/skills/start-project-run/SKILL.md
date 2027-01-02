@@ -7,7 +7,7 @@ description: Use when the owner asks to kick off project work or start a bounded
 
 Route project work through its standing division leader in `<short>:ovr`. Reuse the live leader or start one if needed. Workers run in the division's `<short>:ao` workspace.
 
-Use the installed `agent-ops` command on `PATH`. The default for `agy` workers is `gemini-4-neon-low`.
+Use the installed `agent-ops` command on `PATH`. The default `agy` worker model comes from `~/.config/agent-ops/config.toml` (configured lightweight tier).
 
 ## Pick the entry path
 
