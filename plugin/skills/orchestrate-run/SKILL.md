@@ -1,6 +1,6 @@
 ---
 name: orchestrate-run
-description: Use when the owner requests a time-boxed batch split across parallel workers.
+description: Use when acting as the orchestrator (route) of an owner-requested time-boxed batch split across parallel worktree workers using a plan.md with ## Units, agent-ops spawn, integrate, and tick. Do not use for routine standing division dispatch (use oversee), single-session unattended declarations (use declare-run), or kicking off a project run via its division lead (use start-project-run).
 ---
 
 # Split a plan across parallel workers
@@ -45,8 +45,8 @@ folders above this skill's folder. As orchestrator, never claim a unit or write 
      `agent-ops tick` script, not a unit tier). `irreversibility` is `0..5` (`0`–`2` reversible or
      module-local; `3` cross-module/schema/contract, requiring a recorded `consult` approval before
      spawn; `4`–`5` external/destructive, hard stop).
-   - Workers spawned in `herdr` are isolated into a dedicated per-project `agent-ops:<project>`
-     workspace and tagged via `herdr {workspace,pane} report-metadata` (`managed=agent-ops`).
+   - Workers spawned in `herdr` are isolated into a dedicated `<short>:ao` workspace
+     (`<repo>:ao` for standalone repos) and tagged via `herdr {workspace,pane} report-metadata` (`managed=agent-ops`).
    - For unattended backlog refill, add an optional `## Run policy` section with key-value bullets
      (`allow_proposed_up_to_rev`, `allow_proposed_research`, `max_workers`, `max_t3_consults`,
      `backlog_paths`, `backlog_cmd`, `hard_stops`). Additive units within the policy auto-approve
@@ -64,7 +64,7 @@ folders above this skill's folder. As orchestrator, never claim a unit or write 
    - **When the owner is available during a run:** follow **push via `route`, pull into specialists**.
      Workers log blockers via `agent-ops need` and never interrupt the owner directly; `route`
      surfaces one prioritized decision at a time. The owner may drop directly into a `consult`,
-     `intake`, or `review` pane in `agent-ops:<project>` whenever they want direct back-and-forth,
+     `intake`, or `review` pane in `<short>:ao` (`<repo>:ao` for standalone repos) whenever they want direct back-and-forth,
      and record outcomes via `agent-ops consult record`, the intake graph, or `plan.md`.
 4. **Confirm a changed plan.** Run `units init` again only after the plan changed. Show the
    owner the revised units table and wait for the owner to reply `approve`. Do not confirm it

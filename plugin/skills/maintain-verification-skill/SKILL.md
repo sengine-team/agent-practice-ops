@@ -1,6 +1,6 @@
 ---
 name: maintain-verification-skill
-description: Use when running periodic upkeep on a repository's .agents/skills/verify-app/SKILL.md and docs/features/ map, or when running post-release verification against a live deployed revision after an authorized install or release, without masking product regressions.
+description: Use when running periodic upkeep on a repo's .agents/skills/verify-app/SKILL.md and docs/features/ map, or running read-only post-release verification against a live deployed revision after an authorized install or release without masking regressions. Do not use to fix product code bugs (escalate as blocked), prune agent prose (use prune-agent-prose), or triage overnight systemd or garden alerts (use triage-alerts).
 ---
 
 # Maintain a project verification skill and feature map

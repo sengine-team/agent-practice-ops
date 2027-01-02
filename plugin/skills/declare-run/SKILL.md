@@ -1,6 +1,6 @@
 ---
 name: declare-run
-description: Use when the owner asks for work to continue unattended, overnight, for some hours, until a time, or in a loop or goal.
+description: Use when the owner asks the current interactive session to continue working unattended, overnight, for a stated duration, or until a clock time via one agent-ops start call. Do not use to route project work through a division leader (use start-project-run), split a multi-worker plan with ## Units (use orchestrate-run), or handle an already-paused run (use agent-ops).
 ---
 
 # Declare an unattended run

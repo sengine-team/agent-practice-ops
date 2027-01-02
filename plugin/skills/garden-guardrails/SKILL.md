@@ -1,6 +1,6 @@
 ---
 name: garden-guardrails
-description: Use after a run, during a weekly review, or when agents keep making the same mistake or burn uncached tokens. Reads run traces, stalls, review findings, and token/cache telemetry and turns recurring failures and cache-efficiency regressions into Layer 1-3 deterministic guardrails instead of longer prose.
+description: Use after a run, during a weekly review, or when agents repeat mistakes or burn uncached tokens to analyze usage, events, and ad-hoc traces and turn recurring failures into Layer 1-3 deterministic guardrails. Do not use to audit and ablate existing AGENTS.md or skill prose with blinded evals (use prune-agent-prose) or triage overnight service outages (use triage-alerts).
 ---
 
 # Garden guardrails from real traces

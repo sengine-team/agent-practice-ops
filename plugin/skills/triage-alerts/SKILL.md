@@ -1,6 +1,6 @@
 ---
 name: triage-alerts
-description: Use when a garden-digest, failed systemd unit, desktop notification, or nightly review alert arrives in oversee (or before the owner wakes up). Maps each failure to its owning repository, dispatches read-only investigate workers, and assembles a Morning Brief ready for owner approval.
+description: Use when a garden-digest, failed systemd --user unit, desktop alert, or nightly review alert arrives in oversee (or overnight before the owner wakes up) to run read-only root-cause investigations and assemble a Morning Brief. Do not use to edit code, restart services, run pkexec, or dispatch build fixes (route approved fixes via oversee), or for post-release live feature verification (use maintain-verification-skill).
 ---
 
 # Triage alerts into a Morning Brief (read-only)
@@ -33,7 +33,7 @@ Group multiple failures that share the same owning repo into a single investigat
 
 For each distinct failing repo (cap at **4 concurrent** workers):
 
-1. Open or reuse a tab in `agent-ops:<project>` (`--no-focus`).
+1. Open a new tab in `<short>:ao` (`<repo>:ao` for standalone repos, or `oversee:ao` for General Staff triage) with `--no-focus`, or dispatch via `agent-ops dispatch <repo> ... --mode investigate`. Never reuse or close an existing tab or pane.
 2. Start a read-only worker (`agy` default, or the owner's configured host) briefed with the **`investigate`** skill, the failing unit/test names, the tagged **deployed revision**, and the `journalctl` excerpt.
 3. Ask the worker to return **only**: (a) root cause with file/line citations (noting whether it affects the deployed revision and/or current `master`), (b) severity (`high | medium | low`), and (c) a 1-sentence proposed fix.
 

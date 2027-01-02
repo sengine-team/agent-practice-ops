@@ -1,6 +1,6 @@
 ---
 name: agent-ops
-description: Use when a run pauses, when asked why an agent stopped, or before unattended work.
+description: Use when an active run pauses, winds down on a drain, or hits a deadline, when asked why an agent stopped, or to inspect, pause, drain, or hold running work. Do not use to declare a new unattended run (use declare-run), route project work through a division leader (use start-project-run), orchestrate a parallel unit plan (use orchestrate-run), or act as General Staff or a division leader (use oversee).
 ---
 
 # Agent runs: pauses, reports and why a run stopped
@@ -83,7 +83,7 @@ These commands are for that run:
 | `agent-ops claim [unit]` | worker | Claims a unit, the first claimable one when none is named. |
 | `agent-ops release` | worker | Gives the claim up. |
 | `agent-ops need <text>` | worker | Notes in the ledger what the unit needs from outside it. |
-| `agent-ops spawn <unit> [--kind claude\|codex\|grok] [--resume]` | route / T0 | Makes the unit's worktree and starts a worker in the project's `agent-ops:<project>` herdr workspace (`--resume` sends the brief after a startup prompt). |
+| `agent-ops spawn <unit> [--kind claude\|codex\|grok] [--resume]` | route / T0 | Makes the unit's worktree and starts a worker in the division's `<short>:ao` herdr workspace (`<repo>:ao` for standalone repos; `--resume` sends the brief after a startup prompt). |
 | `agent-ops integrate [--continue] [--check CMD]` | integrator | Merges done units into `run/<id>/integration`, producers first. |
 | `agent-ops integrator reset <run>` | owner | Clears the run's integrator session, from a plain terminal or with `--owner-said`. |
 | `agent-ops drain <run> [--grace S]` | owner or orchestrator | Tells every worker to commit WIP, release and stop. |

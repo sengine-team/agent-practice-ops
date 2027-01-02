@@ -1,6 +1,6 @@
 ---
 name: prune-agent-prose
-description: Use when auditing AGENTS.md, skills, rules, or architecture markdown docs for context bloat, converting enforceable prose into lints, types, or tests, or running a blinded A/B/C ablation eval to prove which agent-facing text actually earns its context window.
+description: Use when auditing AGENTS.md, skills, rules, or architecture markdown docs for context bloat, converting enforceable prose into lints, types, or tests, or running a blinded A/B/C ablation eval to prove which agent-facing text earns its context window. Do not use to mine runtime traces and cache telemetry for new guardrails (use garden-guardrails) or edit docs/features/** and .agents/skills/verify-app/SKILL.md (use maintain-verification-skill).
 ---
 
 # Prune and empirically ablate agent-facing prose

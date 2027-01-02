@@ -1,6 +1,6 @@
 ---
 name: start-project-run
-description: Use when the owner asks to start a bounded run or kick off work on a project, routing through its standing division leader (<short>:ovr) while spawning workers in <short>:ao.
+description: Use when the owner asks to kick off project work or start a bounded run routed through its standing division leader (<short>:ovr) with workers in <short>:ao. Do not use to bind only the current session for unattended work (use declare-run), operate as the standing General Staff or division desk (use oversee), or orchestrate unit merges directly (use orchestrate-run).
 ---
 
 # Start a project run through its division leader

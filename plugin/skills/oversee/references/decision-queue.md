@@ -1,6 +1,59 @@
 # Decision queue reference for `oversee`
 
-The [oversee skill](../SKILL.md) links here from step 3 of "How both desks work the decision queue". Read this before recording a scoped Sprawl grant or clearing expired Monitor records.
+The [oversee skill](../SKILL.md) links here from "How both desks work the decision queue". Read this for full `agent-ops decisions` CLI flag grammar, scoped Sprawl grants, interactive `--owner-said` overrides, and expired Monitor cleanup.
+
+## Queue discovery, qualification, and authority flags
+
+- **Discover and recover active question:**
+  - `agent-ops decisions scan` — discover open decision briefs and Herdr dialogs.
+  - `agent-ops decisions next` — recover the active, qualified owner question (ID and revision).
+- **Pre-escalation evidence record:** Before escalating a decision brief or dialog, record who checked it, exact old and new terms, verified evidence, recommendation, and remaining owner choice. For a claimed approval gate, cite the exact section of the binding rule or original owner record, the action covered, and its consequence. Apply the same check when drafting a plan; an approval clause added by a plan author needs independent authority. Return unsupported gates to the owning lead.
+- **Sprawl contract & remit check:** A supported CLI input or output can establish a contract even when local. For the Sprawl budget, count new protocols or wire formats relied on by independently maintained consumers; when one tool owns both format and consumers, include it in plan scope/estimates. Escalate express owner reservations, work beyond verified remit, and independent-session approval decisions.
+- **Local routine disposition:**
+  - The owning lead records its disposition in an info brief with expert, evidence, scope, and decision.
+  - For a Sprawl dialog already in the owner queue, include the absolute repo path in the info brief and put the decision ID and exact Sprawl scope on separate lines in its summary.
+  - General Staff verifies the disposition and matching scoped grant, runs `agent-ops decisions local ID BRIEF --scope SCOPE [--class CLASS]` while the dialog is current, then coordinates clearing the dialog.
+- **Qualifying an owner question:**
+  - Herdr questions first produce a review handoff to the owning division; an open decision brief supplies its own queue ID.
+  - Command:
+    ```sh
+    agent-ops decisions qualify ID \
+      --basis reserved-action|owner-record|binding-rule|owner-choice \
+      --expert WHO --source REFERENCE --action ACTION \
+      --consequence EFFECT --recommendation RECOMMENDATION \
+      [--class CLASS]
+    ```
+    - `reserved-action`: binding policy reserves the action to the human.
+    - `owner-record`: an owner record establishes the gate.
+    - `binding-rule`: another binding rule establishes the gate.
+    - `owner-choice`: genuine open creative/product choice (uses the base fields).
+  - Return incomplete evidence to the owning lead and continue other items.
+- **Claimed approval gate verification flags (on `decisions qualify`):**
+  - `--lead-review REFERENCE` — owning lead's review record for the exact action.
+  - `--authority FINDING` — cited check of existing lead or operator authority.
+  - `--equivalent-route FINDING` — cited check of routes preserving required evidence (same inputs, scope, stamp, and separate check receipts; keep worker native permission prompts in force on every route).
+  - `--disposition authorized-route` — lead verified an equivalent route within existing authority; the tick returns the action to the owning lead.
+  - `--disposition division-review` — authority or route availability remains unverified, or a technical gap blocks required evidence.
+  - `--disposition owner-required` — only for the remaining action covered by the binding owner basis in `--source`.
+  - Unanswered legacy gates lacking a cited review go back to the owning lead. If the owner already replied, keep the reply and record it once the same dialog revision qualifies and becomes active.
+- **Approval authority table and closing briefs:**
+  - `agent-ops decisions authority CLASS` shows the lowest approving tier for one class (`--list` shows all rows).
+  - `agent-ops decisions close BRIEF --class CLASS --evidence REFERENCE` closes a decision or blocker brief with approver evidence. Pass `--class CLASS` to `decisions qualify` or `decisions local` when known. (These checks currently run in observe mode: would-refuse logs to the garden digest and prints the reason.)
+- **Reusing prior owner rulings:** Reuse an owner ruling only within its original scope and conditions (a one-off approval covers only the original action). Verify with `agent-ops decisions verify ID` and record with `agent-ops decisions answer ID ANSWER --evidence REFERENCE`.
+
+## Presenting, tabling, and answering owner questions
+
+- **Single active question via `oversee`:** Check active ID and revision with `agent-ops decisions next`. An authorized Claude presenter asks one multiple-choice question with `AskUserQuestion`, recommendation first, putting `agent-ops-decision:<id>` only in `metadata.source` and keeping internal IDs out of visible text.
+- **Routing from clients without verified hidden metadata** (Antigravity `ask_question`, Grok, etc.):
+  - Request an authorized presenter via General Staff: `agent-ops decisions route-question ID REVISION` (use `staff_choice_revision` when present, else `revision_id`).
+  - Recheck both ID and revision before presenting. If no presenter is available, record a blocker and leave the question pending.
+- **Pending and tabled questions:**
+  - Keep the turn open while a tool question is pending; cancellation, timeout, and empty replies leave the decision unresolved.
+  - When the owner holds a question until they reopen its desk: `agent-ops decisions table ID --desk DESK` so another qualified question can take the slot. Reopen later with `agent-ops decisions reopen --desk DESK`.
+- **Recording answers and reusable knowledge:**
+  - For reusable answers, ask the owning lead for the canonical decision or project note, link an existing verified fact when it answers the question, or use `knowledge-remember propose` for new project rules (citing the proposal alongside its target while pending).
+  - File an info brief linking the owner's answer to the decision ID before routing, then run `agent-ops decisions answer ID ANSWER [--knowledge REFERENCE]`. The tick routes the answer to the owning lead and resolves a decision brief after lead acknowledgment.
+  - Reuse the handoff ID on retries, track delivery separately from acknowledgment, and carry open decision IDs, answers, routing receipts, and knowledge references into rotation handoffs.
 
 ## Scoped Sprawl grants
 
